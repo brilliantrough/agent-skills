@@ -497,6 +497,7 @@ if [ "$WITH_TESTS" = 1 ]; then
   t_case tests/discipline-block.py "$pwhy" python3 tests/discipline-block.py
   t_case tests/source-bench.py "$pwhy" python3 tests/source-bench.py
   t_case skills/ppt/nju-ppt/scripts/test_check_brief.py "$pwhy" python3 skills/ppt/nju-ppt/scripts/test_check_brief.py
+  t_case skills/research/exp-calibration/scripts/test_calibrate.py "$pwhy" python3 skills/research/exp-calibration/scripts/test_calibrate.py
 
   # Git Bash 上 ln -s 会复制文件,脚本自己打印 SKIP 并退出 0。
   t_case tests/merge-symlink-writethrough.sh "$pwhy" bash tests/merge-symlink-writethrough.sh

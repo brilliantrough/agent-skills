@@ -14,6 +14,7 @@ description: "短时高密度对齐后，先校准验证与评价基座并落盘
 | 场景 | 使用入口 | 边界 |
 | --- | --- | --- |
 | 从零启动重型目标，需要发散调研、高密度对齐与一键无人值守跑通 | `goal-run` | 含前段全量对齐与 M0 验证基座先行 |
+| 目标与诊断方法论已知、具体瓶颈随实验浮现的探索调优 | [`goal-explore`](../goal-explore/SKILL.md) | 产出方法论决策树与 Keep/Revert 探索闭环，不预先拆固定里程碑 |
 | 日常任务做到一半需要挂机或“跑到绿” | [`steady-do`](../steady-do/SKILL.md) | 沿用其第 6 节可判定谓词、原生唤醒与 `decisions.tsv` |
 | 只需要出方案或人工跨会话交接 | [`plan-brief`](../plan-brief/SKILL.md) | 不强绑定发散并发与无人值守预算 |
 | T3 Code 中跨 Gemini 与 OpenCode 双核协作 | [`t3-plan-execute`](../t3-plan-execute/SKILL.md) | 可作为 `goal-run` 阶段 3 的执行拓扑 |

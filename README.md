@@ -35,7 +35,7 @@
 
 表格里的共用能力都由脚本在开头统一选择并透传，宿主特有部分留在各自的 `*-setup.sh`。规范块写进各宿主的用户级文件（OpenCode `~/.config/opencode/AGENTS.md`、Pi `~/.pi/agent/AGENTS.md`、DSH `$DSH_HOME/AGENTS.md`、Codex `~/.codex/AGENTS.md`，Claude Code 为 `CLAUDE.md`），每个账号装一次、所有项目共用；项目自己的 `AGENTS.md` 不再被改写，项目规则仍写在仓库里。
 
-[快速安装](#快速安装) · [Skills](#skills本仓-51-个) · [首次部署](#首次部署只需要网关--6-个-key) · [Windows](#windowsgit-bash) · [Codex](#codex-插件配置best-effort) · [Pi](#pi-配置) · [DSH](dsh/README.md) · [OpenCode](#opencode-安装与迁移) · [更新](#更新) · [贡献](CONTRIBUTING.md)
+[快速安装](#快速安装) · [Skills](#skills本仓-53-个) · [首次部署](#首次部署只需要网关--6-个-key) · [Windows](#windowsgit-bash) · [Codex](#codex-插件配置best-effort) · [Pi](#pi-配置) · [DSH](dsh/README.md) · [OpenCode](#opencode-安装与迁移) · [更新](#更新) · [贡献](CONTRIBUTING.md)
 
 ## 快速安装
 
@@ -161,9 +161,9 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-skills/main/pi-setup.sh)"
 ```
 
-## Skills（本仓 51 个）
+## Skills（本仓 53 个）
 
-五组共 51 个，默认 base 32 个；科研／算法研究 9 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择、默认安装，Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
+五组共 53 个，默认 base 33 个；科研／算法研究 10 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择、默认安装，Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
 
 ### 工程技能
 
@@ -279,6 +279,7 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 | [`multi-agent`](skills/base/multi-agent/SKILL.md) | 独立分支、多 Agent、发散调研或 Swarm | 只读发散探索按信息维度并行 3-5 路；写入分片按模块或竞速派发、主会话集成；没有值得拆的分支就串行 |
 | [`plan-brief`](skills/base/plan-brief/SKILL.md) | 大框架、长程移植、多阶段任务 | 写清依赖、可并行分片和验收，规划完成后停下；用户可让原会话执行，指定跨会话时才生成启动 prompt、报告和审查 |
 | [`goal-run`](skills/base/goal-run/SKILL.md) | 高密度对齐后拉满预算无人值守跑通全任务 | 只读发散调研→统一对齐需求与验证基座→落盘并先校准 M0→一键全速跑通全里程碑（支持原生 `/goal` 与 `t3-plan-execute`） |
+| [`goal-explore`](skills/base/goal-explore/SKILL.md) | 方法论已知但瓶颈未知的多轮探索与无人值守调优 | 只读摸底并挂载领域方法论→Grilling 敲定决策树与自治边界→落盘《探索策略蓝图》→M0 门禁后逐轮观察／鉴别／Keep 或 Revert 直到收敛 |
 | [`t3-plan-execute`](skills/base/t3-plan-execute/SKILL.md) | T3 Code 的 Antigravity 主会话双核协作 | Gemini 规划并用原生只读子代理审结构、品味与观感；获授权后委派 OpenCode（默认 GPT）落地与功能复核 |
 
 按不确定性、耦合、风险与交接需求选择，不按字数分档：
@@ -286,7 +287,7 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 - quick/steady 难判：用 `steady-do`
 - 两个以上实质独立分支，或用户明确要求联合开发：用 `multi-agent`；少量查询、耦合编辑和串行依赖不强行拆分
 - 适合交接但用户未要求：先建议 `plan-brief` 并确认，不擅自把“现在实现”改成“只交计划”
-- 需短时高密度对齐、先落验证基座并一键无人值守跑完：用 [`goal-run`](skills/base/goal-run/SKILL.md)；普通任务中途挂机仍用 `steady-do` 第 6 节
+- 需短时高密度对齐、先落验证基座并一键无人值守跑完：用 [`goal-run`](skills/base/goal-run/SKILL.md)；目标与方法论已知但瓶颈需多轮实验揭示：用 [`goal-explore`](skills/base/goal-explore/SKILL.md)；普通任务中途挂机仍用 `steady-do` 第 6 节
 
 上述技能选择任务复杂度；标准档／轻量档选择验证深度，两者独立。只说 `quick-do` 不会自动选轻量档。标准档若缺少技能、Reviewer 或必要验证，必须说明未完成，不能把自审当独立复核。复核后有修改时，重验受影响部分。
 
@@ -324,6 +325,7 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 | `exp-probe` | 补数据点、失败重跑、sanity check、最小复现 | 一次聚焦检查；负结果也记录，不把代理结果外推成整模结论 |
 | `pytorch-perf-tuning` | PyTorch 评测慢、设备利用率低、显存浪费、批量预研 | 连续定位→实施→验收→重判剩余关键路径；按目标、预算或明确阻塞收口 |
 | `eval-time-estimate` | 全量 benchmark 要跑多久、短测外推 | 真实代表短测、分层计量、冷暖成本分列；只估时，不自动全量或重开调优 |
+| [`exp-calibration`](skills/research/exp-calibration/SKILL.md) | 代理指标怎么信、快慢实现解耦等价、早停稳定性 | 竞争区间锚点标定、TOST／2×2 与 CRN 分辨阈值、三区《信任契约》与强制升格门禁 |
 | `kernel-worker` | 有界算子任务的薄委派入口 | 真实负载、数值/计量契约、资源隔离与结果交接；专业能力按需引用独立kernel-knowledge |
 | [`research-evidence`](skills/research/research-evidence/SKILL.md) | 文献检索／精读、引用查证、真实实验数据图 | 按既有工作区调用 literature-search／light-chart；保留来源、独立单位与版本，不启用上游目录／记忆／总控 |
 
@@ -1143,7 +1145,7 @@ npm 缺失包在 OpenCode 启动时自动安装；已有包不会因重启自动
 | 组 | 策略 |
 |---|---|
 | base（品味/流程） | 每次随仓库刷新；本地有未回流改动先整目录备份到 `~/.local/share/agent-skills/.backups/` 再覆盖（回流后删备份） |
-| research（科研／算法研究，9） | 每次随仓库刷新；本地有未回流改动先按组备份再覆盖 |
+| research（科研／算法研究，10） | 每次随仓库刷新；本地有未回流改动先按组备份再覆盖 |
 | accel（算力平台模板，7） | 缺才装；本机特化后永不覆盖 |
 | kb（公共知识，2） | 每次随仓库刷新，不备份 |
 | ppt（南京大学PPT，1） | 默认不选；选中后刷新并先备份漂移，再补齐引擎和独立Python环境 |

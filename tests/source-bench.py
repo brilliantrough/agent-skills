@@ -73,7 +73,7 @@ def make_source(tmp):
     for skill in ("verification", "consolidator"):
         (repo / "skills/base" / skill).mkdir()
         (repo / "skills/base" / skill / "SKILL.md").write_text(f"{skill}\n", encoding="utf-8")
-    for skill in ("deepseek-efficiency", "unslop-changes", "t3-plan-execute", "verification-setup", "goal-run", "multi-agent"):
+    for skill in ("deepseek-efficiency", "unslop-changes", "t3-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
         shutil.copytree(ROOT / "skills/base" / skill, repo / "skills/base" / skill)
     (repo / "templates/pi").mkdir(parents=True)
     (repo / "templates/pi/settings.json").write_text('{"demo": true}\n', encoding="utf-8")
@@ -166,6 +166,7 @@ def entry_asset_closure():
         "skills/base/verification-setup/SKILL.md",
         "skills/base/verification-setup/references/domain-probes.md",
         "skills/base/goal-run/SKILL.md",
+        "skills/base/goal-explore/SKILL.md",
         "setup.sh", "scripts/update-hosts.sh", "scripts/runtime-deps.sh",
     }
     for line in text.splitlines():
@@ -360,7 +361,7 @@ def main():
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "codeload" not in proc.stdout and "tarball" not in proc.stdout, proc.stdout
         assert (sync_home / ".agents/skills/demo/SKILL.md").read_text() == "demo skill\n"
-        for skill in ("deepseek-efficiency", "unslop-changes", "t3-plan-execute", "verification-setup", "goal-run", "multi-agent"):
+        for skill in ("deepseek-efficiency", "unslop-changes", "t3-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
             assert (sync_home / f".agents/skills/{skill}/SKILL.md").read_bytes() == (ROOT / f"skills/base/{skill}/SKILL.md").read_bytes()
         t3_skill = (sync_home / ".agents/skills/t3-plan-execute/SKILL.md").read_text(encoding="utf-8")
         t3_header = t3_skill.split("---", 2)[1]
@@ -380,6 +381,27 @@ def main():
         assert "disable-model-invocation" not in gr_header
         for token in ("只读发散探索", "verification-setup", "可判定出口谓词", "禁止中途停下请示", "3 轮", "/goal", "t3-plan-execute"):
             assert token in gr_skill, token
+        ge_skill = (sync_home / ".agents/skills/goal-explore/SKILL.md").read_text(encoding="utf-8")
+        ge_header = ge_skill.split("---", 2)[1]
+        assert "disable-model-invocation" not in ge_header
+        for token in (
+            "探索策略蓝图",
+            "方法论决策树",
+            "Hard Gate",
+            "禁止中途停下请示",
+            "decisions.tsv",
+            "Keep/Revert",
+            "前沿态势",
+            "前沿态势报告",
+            "3 轮",
+            "/goal",
+            "exp-calibration",
+            "pytorch-perf-tuning",
+            "Escalate-only",
+            "unslop-changes",
+            "verification-reviewer",
+        ):
+            assert token in ge_skill, token
         ma_skill = (sync_home / ".agents/skills/multi-agent/SKILL.md").read_text(encoding="utf-8")
         ma_guide = (sync_home / ".agents/skills/multi-agent/references/guide.md").read_text(encoding="utf-8")
         assert ma_guide == (ROOT / "skills/base/multi-agent/references/guide.md").read_text(encoding="utf-8")
@@ -513,6 +535,7 @@ def main():
         assert (common_home / ".gemini/config/skills/t3-plan-execute/SKILL.md").is_file()
         assert (common_home / ".gemini/config/skills/verification-setup/SKILL.md").is_file()
         assert (common_home / ".gemini/config/skills/goal-run/SKILL.md").is_file()
+        assert (common_home / ".gemini/config/skills/goal-explore/SKILL.md").is_file()
         first = agy_link.lstat().st_mtime_ns, link.lstat().st_mtime_ns
         proc = common()
         assert proc.returncode == 0 and "linked:" not in proc.stdout, proc.stdout

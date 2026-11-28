@@ -134,6 +134,7 @@ def main():
             "skills/base/verification-setup/SKILL.md",
             "skills/base/verification-setup/references/domain-probes.md",
             "skills/base/goal-run/SKILL.md",
+            "skills/base/goal-explore/SKILL.md",
         ]
         for name in required:
             if name != "scripts/check.sh":

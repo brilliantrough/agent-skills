@@ -11,7 +11,7 @@ Apply `goal-first`: **invest in the evidence the research needs.** Exploratory m
 
 - A direction that needs an exploratory sweep, ablations, interactions, Pareto fronts, paper validation, or conditional staging.
   - A matrix may be justified precisely because the next best configuration is unknown.
-  - One bounded execution branch is `exp-batch`; one missing datapoint is `exp-probe`; an undefined research question goes to `exp-discuss` first.
+  - One bounded execution branch is `exp-batch`; one missing datapoint is `exp-probe`; an undefined research question goes to `exp-discuss` first; when factors are not yet enumerable and bottlenecks must emerge iteratively via a diagnostic decision tree in an unattended loop, use `goal-explore`.
 - The researcher's explicit choice wins; say so before switching skills. Judge by decision-tree depth and factor count, not by how long the experiments run (if unsure between probe and batch, use batch). Skill instructions are in English; deliverables follow the user's language (Chinese by default).
 
 ## 1. Observe before asking
@@ -49,7 +49,7 @@ Explain included coverage and material exclusions briefly. One favorable proxy o
 
 Compare information value, validity, and total cost. A bounded real-model matrix may give clearer evidence than repeated ambiguous proxy studies; propose it directly when appropriate, with the researcher's agreed scope and the full-model code-readiness check.
 
-- When a proxy can safely prune work, record the configuration, cost, observation, and the scope the pruning rule applies to. A measured equivalence holds for its supported conditions only.
+- When a proxy can safely prune work, record the configuration, cost, observation, and the scope the pruning rule applies to. A measured equivalence holds for its supported conditions only; use `exp-calibration` to establish Pre-flight TOST bounds, Green/Gray thresholds, or earliest stable stage.
 - When the matrix is itself the study, record the patterns/trade-offs to inspect, analysis method, budget, and stopping/confirmation rules. It needs no preliminary proxy and no per-cell predicted branch.
 - Probes follow the project's experiment conventions (preflight, run IDs, output layout); a probe outside protocol cannot support a pruning decision.
 - Use `exp-workflow` to co-design the evidence route.
@@ -109,5 +109,5 @@ The plan decides where code lives so every later branch lands consistently:
 ## Hard boundaries
 
 - Pruned means "not run, because probe P showed X". Never present pruned space as "ran and failed".
-- The plan claims two configurations equivalent only with a measured comparison.
+- The plan claims two implementations or proxies equivalent only with a measured comparison (use `exp-calibration` for TOST equivalence and proxy resolution bounds).
 - A campaign plan is not permission to launch formal runs; follow the project's rules on who runs what.
