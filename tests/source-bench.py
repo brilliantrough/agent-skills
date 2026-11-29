@@ -1158,6 +1158,142 @@ def main():
         assert failed.returncode != 0 and (repo / "package-real.json").is_file()
         (repo / "package.json").unlink()
         (repo / "package-real.json").rename(repo / "package.json")
+
+        # 解耦 PI_UPDATE=0 与本仓包刷新：已登记副本在 PLAN_WRITE_CFG=1 下照常从本地树更新并移除已退役目录；
+        # PLAN_WRITE_CFG=0 时不得写入，report_repo_pi_pkg 也不得虚报 ← SOURCE_ROOT。
+        (vendor / "pi/extensions/pretty-tui").mkdir(parents=True, exist_ok=True)
+        (vendor / "pi/extensions/pretty-tui/index.ts").write_text("legacy\n", encoding="utf-8")
+        (repo / "pi/extensions/ui").mkdir(parents=True, exist_ok=True)
+        (repo / "pi/extensions/ui/index.ts").write_text("// updated\n", encoding="utf-8")
+        sync_probe = tmp / "sync-probe.sh"
+        sync_body = (
+            "set -euo pipefail\nIS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
+            f"AGENT_DIR={shlex.quote(str(tmp / 'pi-agent'))}\nSOURCE_ROOT={shlex.quote(str(repo))}\n"
+            'REPO_PI_SPEC="$AGENT_DIR/vendor/agent-skills"\nREPO_PI_PKG="$REPO_PI_SPEC"\n'
+            + function(ROOT / "pi-setup.sh", "prepare_repo_pi_pkg")
+            + "\n"
+            + function(ROOT / "pi-setup.sh", "report_repo_pi_pkg")
+            + '\nprepare_repo_pi_pkg "${1:-}"\nreport_repo_pi_pkg\n'
+        )
+        sync_probe.write_text(sync_body, encoding="utf-8")
+        bak_before = len(list((tmp / "pi-agent/vendor").glob("agent-skills.bak-*")))
+        synced = subprocess.run(
+            ["bash", str(sync_probe)],
+            capture_output=True, text=True,
+            env=dict(env, PLAN_PI_PKGS="0", PLAN_PI_UPDATE="0", PLAN_WRITE_CFG="1"),
+            check=False,
+        )
+        assert synced.returncode == 0, synced.stdout + synced.stderr
+        assert not (vendor / "pi/extensions/pretty-tui/index.ts").exists(), "旧版 pretty-tui 未随本仓刷新清理"
+        assert (vendor / "pi/extensions/ui/index.ts").read_text(encoding="utf-8") == "// updated\n"
+        assert "updated: 本仓库 Pi 本地包" in synced.stdout and "← " in synced.stdout
+        assert len(list((tmp / "pi-agent/vendor").glob("agent-skills.bak-*"))) == bak_before + 1
+        rerun = subprocess.run(
+            ["bash", str(sync_probe)],
+            capture_output=True, text=True,
+            env=dict(env, PLAN_PI_PKGS="0", PLAN_PI_UPDATE="0", PLAN_WRITE_CFG="1"),
+            check=False,
+        )
+        assert rerun.returncode == 0 and "unchanged: 本仓库 Pi 本地包" in rerun.stdout and "← " in rerun.stdout
+        assert len(list((tmp / "pi-agent/vendor").glob("agent-skills.bak-*"))) == bak_before + 1
+
+        (repo / "pi/extensions/ui/index.ts").write_text("// should-not-sync\n", encoding="utf-8")
+        ro = subprocess.run(
+            ["bash", str(sync_probe)],
+            capture_output=True, text=True,
+            env=dict(env, PLAN_PI_PKGS="1", PLAN_PI_UPDATE="1", PLAN_WRITE_CFG="0"),
+            check=False,
+        )
+        assert ro.returncode == 0, ro.stdout + ro.stderr
+        assert (vendor / "pi/extensions/ui/index.ts").read_text(encoding="utf-8") == "// updated\n"
+        assert "未在本轮刷新，保留旧副本" in ro.stdout and "← " not in ro.stdout
+
+        # npm ci 失败时必须把前置 REPO_PI_SYNCED=1 复位为 0 并保留旧副本。
+        fail_npm_bin = tmp / "fail-npm-bin"
+        fail_npm_bin.mkdir()
+        (fail_npm_bin / "npm").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+        (fail_npm_bin / "npm").chmod(0o755)
+        (repo / "package-lock.json").write_text('{"lockfileVersion":3,"fail":true}\n', encoding="utf-8")
+        fail_sync = tmp / "fail-sync.sh"
+        fail_sync.write_text(
+            "set -euo pipefail\nIS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
+            f"AGENT_DIR={shlex.quote(str(tmp / 'pi-agent'))}\nSOURCE_ROOT={shlex.quote(str(repo))}\n"
+            'REPO_PI_SPEC="$AGENT_DIR/vendor/agent-skills"\nREPO_PI_PKG="$REPO_PI_SPEC"\n'
+            + function(ROOT / "pi-setup.sh", "prepare_repo_pi_pkg")
+            + "\n"
+            + function(ROOT / "pi-setup.sh", "report_repo_pi_pkg")
+            + '\nREPO_PI_SYNCED=1\nrc=0\nprepare_repo_pi_pkg || rc=$?\nreport_repo_pi_pkg\nexit "$rc"\n',
+            encoding="utf-8",
+        )
+        fail_res = subprocess.run(
+            ["bash", str(fail_sync)],
+            capture_output=True, text=True,
+            env=dict(os.environ, PATH=f"{fail_npm_bin}:{os.environ['PATH']}", PLAN_PI_PKGS="0", PLAN_PI_UPDATE="0", PLAN_WRITE_CFG="1"),
+            check=False,
+        )
+        assert fail_res.returncode != 0 and "未在本轮刷新，保留旧副本" in fail_res.stdout and "← " not in fail_res.stdout
+        assert (vendor / "pi/extensions/ui/index.ts").read_text(encoding="utf-8") == "// updated\n"
+        (repo / "package-lock.json").write_text('{"lockfileVersion":3,"changed":true}\n', encoding="utf-8")
+        (repo / "pi/extensions/ui/index.ts").write_text("// updated\n", encoding="utf-8")
+
+        # 真实 install_repo_pi_pkg + 冷机 PLAN_PI_UPDATE=1 且 PLAN_PI_PKGS=0 不得落盘未登记副本。
+        cold_vendor = tmp / "cold-agent/vendor/agent-skills"
+        cold_probe = tmp / "cold-probe.sh"
+        cold_probe.write_text(
+            sync_body.replace(shlex.quote(str(tmp / "pi-agent")), shlex.quote(str(tmp / "cold-agent"))),
+            encoding="utf-8",
+        )
+        cold_fail = subprocess.run(
+            ["bash", str(cold_probe)],
+            capture_output=True, text=True,
+            env=dict(env, PLAN_PI_PKGS="0", PLAN_PI_UPDATE="1", PLAN_WRITE_CFG="1"),
+            check=False,
+        )
+        assert cold_fail.returncode != 0 and not cold_vendor.exists()
+
+        inst_dir = tmp / "inst-agent"
+        inst_dir.mkdir(parents=True)
+        inst_settings = inst_dir / "settings.json"
+        inst_settings.write_text('{"packages":["git:github.com/brilliantrough/agent-skills"]}\n', encoding="utf-8")
+        (fake_bin / "pi").write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            "cfg = os.environ['SETTINGS']\n"
+            "d = json.load(open(cfg, encoding='utf-8'))\n"
+            "pkgs = d.setdefault('packages', [])\n"
+            "cmd, spec = sys.argv[1], sys.argv[2]\n"
+            "if cmd == 'remove':\n"
+            "    d['packages'] = [p for p in pkgs if p != spec]\n"
+            "elif cmd == 'install' and spec not in pkgs:\n"
+            "    pkgs.append(spec)\n"
+            "json.dump(d, open(cfg, 'w', encoding='utf-8'))\n",
+            encoding="utf-8",
+        )
+        (fake_bin / "pi").chmod(0o755)
+        inst_probe = tmp / "inst-probe.sh"
+        inst_probe.write_text(
+            "set -euo pipefail\nIS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
+            f"AGENT_DIR={shlex.quote(str(inst_dir))}\nSETTINGS={shlex.quote(str(inst_settings))}\n"
+            f"SOURCE_ROOT={shlex.quote(str(repo))}\nPI_BIN={shlex.quote(str(fake_bin / 'pi'))}\n"
+            'REPO_PI_SPEC="$AGENT_DIR/vendor/agent-skills"\nREPO_PI_PKG="$REPO_PI_SPEC"\n'
+            + function(ROOT / "pi-setup.sh", "_pkg_registered") + "\n"
+            + function(ROOT / "pi-setup.sh", "pkg_installed") + "\n"
+            + function(ROOT / "pi-setup.sh", "prepare_repo_pi_pkg") + "\n"
+            + function(ROOT / "pi-setup.sh", "install_repo_pi_pkg") + "\n"
+            + function(ROOT / "pi-setup.sh", "report_repo_pi_pkg") + "\n"
+            + "pi_install() { :; }\ninstall_repo_pi_pkg\nreport_repo_pi_pkg\n",
+            encoding="utf-8",
+        )
+        inst_res = subprocess.run(
+            ["bash", str(inst_probe)],
+            capture_output=True, text=True,
+            env=dict(env, SETTINGS=str(inst_settings), PLAN_PI_PKGS="0", PLAN_PI_UPDATE="0", PLAN_WRITE_CFG="1"),
+            check=False,
+        )
+        assert inst_res.returncode == 0, inst_res.stdout + inst_res.stderr
+        assert (inst_dir / "vendor/agent-skills/pi/extensions/ui/index.ts").is_file()
+        assert json.loads(inst_settings.read_text(encoding="utf-8"))["packages"] == [str(inst_dir / "vendor/agent-skills")]
+        assert "← " in inst_res.stdout
         print("PASS Pi staged 包:本地树装配、依赖复用、候选树零写入")
 
 

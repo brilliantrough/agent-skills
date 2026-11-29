@@ -1786,12 +1786,18 @@ if [ -z "$PI_BIN" ]; then
 fi
 PI_OK=0
 # 本仓库 Pi 包先准备新副本；只有准备成功才切换旧登记。
+REPO_PI_SYNCED=0
 prepare_repo_pi_pkg() {
-  [ -f "$REPO_PI_PKG/package.json" ] || {
-    [ "${PLAN_PI_PKGS:-0}" = 1 ] || [ "${PLAN_PI_UPDATE:-0}" = 1 ] || return 1; }
-  [ "${PLAN_WRITE_CFG:-1}" = 1 ] || return 0
-  if [ "${PLAN_PI_PKGS:-0}" != 1 ] && [ "${PLAN_PI_UPDATE:-0}" != 1 ]; then
-    echo "跳过: 未选择更新本仓库 Pi 本地包"; return 0
+  REPO_PI_SYNCED=0
+  local has_existing=0
+  [ -f "$REPO_PI_PKG/package.json" ] && has_existing=1
+  if [ "$has_existing" != 1 ] && [ "${1:-}" = "--registered" ]; then has_existing=1; fi
+  if [ "${PLAN_WRITE_CFG:-1}" != 1 ]; then
+    echo "跳过: 未选择写入配置，保留现有本仓库 Pi 本地包"
+    [ -f "$REPO_PI_PKG/package.json" ] && return 0 || return 1
+  fi
+  if [ "$has_existing" != 1 ] && [ "${PLAN_PI_PKGS:-0}" != 1 ]; then
+    echo "跳过: 未选择安装本仓库 Pi 本地包"; return 1
   fi
   local source_dir stage backup backup_base diff_rc n
   for source_dir in pi context-rewrite image-gen; do
@@ -1845,7 +1851,7 @@ PY
     diff_rc=0
     diff -qr -x node_modules -x .git "$REPO_PI_PKG" "$stage" >/dev/null 2>&1 || diff_rc=$?
     if [ "$diff_rc" = 0 ]; then
-      rm -rf "$stage"; echo "unchanged: 本仓库 Pi 本地包"; return 0
+      rm -rf "$stage"; echo "unchanged: 本仓库 Pi 本地包"; REPO_PI_SYNCED=1; return 0
     elif [ "$diff_rc" != 1 ]; then
       rm -rf "$stage"; echo "WARN: Pi 副本比较失败，保留旧副本" >&2; return 1
     fi
@@ -1860,10 +1866,13 @@ PY
     [ ! -d "$backup" ] || mv "$backup" "$REPO_PI_PKG"
     rm -rf "$stage"; echo "WARN: Pi 本地包替换失败，已恢复旧副本" >&2; return 1
   fi
+  REPO_PI_SYNCED=1
+  echo "updated: 本仓库 Pi 本地包"
 }
 install_repo_pi_pkg() {
-  local old_spec="git:github.com/brilliantrough/agent-skills"
-  prepare_repo_pi_pkg || { echo "WARN: 本仓库 Pi 本地包未准备，保留现有登记" >&2; return 1; }
+  local old_spec="git:github.com/brilliantrough/agent-skills" prep_flag=""
+  if pkg_installed "$REPO_PI_SPEC" || _pkg_registered "$old_spec"; then prep_flag="--registered"; fi
+  prepare_repo_pi_pkg "$prep_flag" || { echo "WARN: 本仓库 Pi 本地包未准备，保留现有登记" >&2; return 1; }
   [ "${PLAN_WRITE_CFG:-1}" = 1 ] || return 0
   if _pkg_registered "$old_spec"; then
     if pkg_installed "$REPO_PI_SPEC"; then
@@ -1882,8 +1891,12 @@ install_repo_pi_pkg() {
 }
 report_repo_pi_pkg() {
   local now
-  now="$(git -C "$SOURCE_ROOT" rev-parse --short HEAD 2>/dev/null || true)"
-  echo "本仓库 Pi 插件: $REPO_PI_PKG ← $SOURCE_ROOT (${now:-工作树})"
+  if [ "${REPO_PI_SYNCED:-0}" = 1 ]; then
+    now="$(git -C "$SOURCE_ROOT" rev-parse --short HEAD 2>/dev/null || true)"
+    echo "本仓库 Pi 插件: $REPO_PI_PKG ← $SOURCE_ROOT (${now:-工作树})"
+  else
+    echo "本仓库 Pi 插件: $REPO_PI_PKG (未在本轮刷新，保留旧副本)"
+  fi
 }
 if [ -x "$PI_BIN" ]; then
   echo "pi 就绪: $("$PI_BIN" --version 2>/dev/null || echo 未知版本) ($PI_BIN)"
@@ -1922,7 +1935,7 @@ PYEOF
   else
     # 静默跳过会让人以为"检查过了、没有新版":本步骤不跑,后面报告的"本次无更新"就只是
     # 上次留下的 HEAD,并不代表已是最新。
-    echo "跳过: 未更新 pi 本体与已装包(含本仓库 Pi 插件);要更新请重跑并答 Y,或手动: $PI_BIN update --extensions"
+    echo "跳过: 未更新 pi 本体与第三方已装包(本仓库 Pi 插件随步骤 3 从本次源码树同步);要升级第三方包请重跑并答 Y,或手动: $PI_BIN update --extensions"
   fi
 else
   echo "WARN: 未找到 pi,跳过所有 Pi 相关配置(装好后重跑本脚本即可)" >&2
@@ -2471,7 +2484,11 @@ link_dev_types
 echo "本机自检:"
 PI_PKG_DIR="$REPO_PI_PKG"
 if [ -f "$PI_PKG_DIR/package.json" ]; then
-  echo "  UI 包(local): $PI_PKG_DIR ← $(git -C "$SOURCE_ROOT" rev-parse --short HEAD 2>/dev/null || echo 工作树)"
+  if [ "${REPO_PI_SYNCED:-0}" = 1 ]; then
+    echo "  UI 包(local): $PI_PKG_DIR ← $(git -C "$SOURCE_ROOT" rev-parse --short HEAD 2>/dev/null || echo 工作树)"
+  else
+    echo "  UI 包(local): $PI_PKG_DIR (未在本轮刷新，保留旧副本)"
+  fi
 else
   echo "  UI 包(local): 未安装 -> 检查步骤 3 的 $REPO_PI_SPEC"
 fi
