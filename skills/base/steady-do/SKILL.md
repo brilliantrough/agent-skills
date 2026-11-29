@@ -28,14 +28,15 @@ Apply `goal-first`: anchor work to the agreed outcome, current uncertainty, next
 Use the round-based method below; it is self-contained and needs no separate skill or document workflow.
 
 - **Find facts yourself; ask the user for decisions.** Consult code, config, project memory, and docs first. For uncertain external APIs or platform limits, check upstream docs, source, or issues before stating a constraint.
-- Ask only questions that affect behavior, scope, compatibility, risk, or acceptance. Give a recommendation and a brief trade-off for each. Resolve ordinary implementation details using project conventions.
+- Ask only questions that involve irreversible actions, breaking external contracts, or material scope/product acceptance splits. Give a recommendation and a brief trade-off for each. Resolve ordinary implementation details using project conventions.
 - Group independently answerable questions in one round; defer questions that depend on unanswered ones. Use structured questions when available, otherwise numbered questions in chat, then wait for answers.
-- After each round, recompute what its answers unblocked and ask the next round. Rounds continue while a further question would still change behavior, scope, compatibility, risk, or acceptance; stop when nothing material is left open, which may take more than one round or none at all.
+- After each round, recompute what its answers unblocked and ask the next round. Rounds continue while a further question would change one of those; stop once none remain, and pick the minimal reversible default for ordinary behavior/compatibility details—stating it in one recap line and starting.
 - Skip settled questions. If the request and context already resolve the decisions, proceed to the recap.
 - **Verification mode — mandatory decision; name it in the recap and justify it in one line:**
+  - **Standard engineering mode (default for ordinary software work)**: reuse the project's checks, run the smallest real path, and keep one minimal executable regression for any new feature.
   - **TDD mode** — when explicitly requested or required by project policy; use the `tdd` skill and choose a seam that actually verifies the requirement.
-  - **Smoke-and-read mode** (default for research, long-running, or heavy-compute work): the smallest real execution path + rereading your own change + checking the adjacent behavior it touches; the user runs the real workload afterwards. No test scaffolding, no wrapper harnesses.
-  - Rule of thumb: if writing and running the test costs more than the failures it would catch, don't write it.
+  - **Smoke-and-read mode** (default for research, long-running, or heavy-compute work): the smallest real path + rereading your change + checking adjacent behavior; "the user runs the real workload afterwards" applies only when local compute/hardware is unavailable. No test scaffolding.
+  - Rule of thumb: if writing and running an extra test costs more than the failures it would catch, skip it—this never waives the minimal executable regression required for new features.
 - **Acceptance and responsibility** — what is observed, the expected result, and who runs/verifies what at the end. Reuse an agreed verification approach instead of asking again.
 - Grill what the current requirement needs: implementation-critical and acceptance-critical ambiguity. Future requirements and per-function design stay out.
 
@@ -47,17 +48,17 @@ Use the round-based method below; it is self-contained and needs no separate ski
 - For ordinary development, use the session todo without a plan, launcher or separate report. When executing someone’s plan, deliver the evidence and artifacts it calls for.
 - Run the project's agreed audits and checks, then continue to the task endpoint without asking about each covered action. A request to open a PR stops short of merge. Neither endpoint requires multiple workers.
 - Work in coherent units: keep current exact source plus callers/contracts available through the edit, group independent lookups, and reuse unchanged evidence. Reread the affected unit after a match failure instead of retrying from a summary. For generated or minified output, find the editable source and generation path first.
-- If new evidence invalidates the agreed approach or requires broader scope or changed external behavior, pause the affected work and realign. Resolve ordinary local implementation issues yourself.
+- Pause affected work and realign only when external contracts, scope, or product acceptance change, or you hit an unauthorized irreversible step. If only the internal implementation approach fails while external behavior stays intact, switch directly to a reversible alternative and report the deviation.
 - Before destructive or irreversible actions, show the impact and obtain explicit authorization. Permission to start does not permit overwriting secrets or changing unrelated environments.
 
 ## 4. Keep ponytail taste
 
 - Keep the smallest complete change that satisfies the agreed outcome: reuse existing code, then stdlib/native features, then installed dependencies. Do not add dependencies for simple problems.
-- No over-encapsulation, speculative abstractions, defensive boilerplate, redundant checks, future scaffolding, or unrelated cleanup.
+- Run a minimal vertical slice on real input before building generic abstractions or multi-module config layers; no over-encapsulation, speculative abstractions, defensive boilerplate, redundant checks, future scaffolding, or unrelated cleanup.
 - Finish with a clean tree: scratch scripts, probes, temporary tests, logs and derived outputs either become a minimal real asset or are deleted. If a small detail is needed later, rebuild it then.
 - Fix root causes along the real call chain; inspect sibling callers of shared logic.
-- When the fix answers a repeated problem or a single costly mistake, read `trust-pyramid` and consider turning the spoken rule into an API shape, type, or check in the project's existing lint/check scripts.
-- Preserve necessary trust-boundary validation, security, accessibility, data protection, and error handling that prevents data loss.
+- When the fix answers a repeated problem (>=2 times) or a single costly mistake, read `trust-pyramid` and encode the rule in an API shape, type, or existing check by default (explain in one line only if static enforcement is infeasible).
+- Preserve real trust boundaries, security, data protection, and normal-path semantics (e.g. async GradScaler). Treat old comments, workarounds, and non-semantic hot-path diagnostic guards (per-step NaN/Inf/`.item()` checks, report-only asserts) as historical evidence—strip, downsample (every N steps), or debug-gate them in scope and report a risk list.
 
 ## 5. Verify and finish
 
@@ -84,4 +85,4 @@ Use the round-based method below; it is self-contained and needs no separate ski
 - **每轮只做证据支持的最小改动**，按谓词验证：推进了就保留并提交，没推进就丢弃，不留“可能有用”的护栏。一个工作单元一个绿灯，不把检查堆到末尾。
 - **途中发现**：支撑当前目标的能力缺口、坏掉的检查、登记漂移自己修，必要时单独提交；只有不可逆动作、产品取舍和真正的死路才交回用户，可回退的事不用提问工具。
 - **每轮一行记录**：追加到本地 `decisions.tsv`（时间、阶段、决定、原因、证据指针、结果），只记决策点和检查点，不记每个动作；默认不入库，需要复核时才提交。交接前按记录回看真实发生的事，不按记忆补写。
-- **停的条件**：谓词满足；或同一阻塞连续多轮无进展，把问题交回用户。平台期不是停的理由，原地旋转也不是进展。
+- **停的条件**：谓词满足；或同一阻塞换不同假设**连续 3 轮**无实质进展才熔断交回，禁止中途停下汇报进度或询问是否继续。平台期不是停的理由，原地旋转也不是进展。

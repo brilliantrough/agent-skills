@@ -47,11 +47,10 @@ ALWAYS settle the following, from investigation or an explicit user decision:
 - **Execution order** — dependencies, milestones, genuinely independent or parallel work.
 - **Document location** — the project's working-doc directory; default `docs/plans/YYYY-MM-DD-<slug>.md`. For a separate-session handoff, report and review live beside the plan.
 - **Verification mode — mandatory decision; name it in one line in the plan and justify it:**
+  - **Standard engineering mode (default for ordinary software work):** reuse existing checks, run the smallest real path, and keep one minimal executable regression for any new feature.
   - **TDD mode** — when explicitly requested or required by project policy; invoke the `tdd` skill and identify a meaningful verification seam.
-  - **Smoke-and-read mode** (default for research, long-running, or heavy-compute work): the smallest real execution path + rereading your own code + checking the adjacent behavior it touches.
-    - Reuse the project's checks; do not introduce another test harness for a smoke run.
-    - The user runs the real workload afterwards.
-  - Rule of thumb: if writing and running the test costs more than the failures it would catch, don't write it.
+  - **Smoke-and-read mode** (default for research, long-running, or heavy-compute work): the smallest real path + rereading your code + checking adjacent behavior; "the user runs the real workload afterwards" applies only when local compute/hardware is unavailable. Reuse existing checks; no extra test harness.
+  - Rule of thumb: if writing and running an extra test costs more than the failures it would catch, skip it—this never waives the minimal executable regression required for new features.
 - **Acceptance and responsibility** — what is observed, the expected result, cost and environment limits, and who runs/verifies what at the end.
 
 Recap the agreed scope, approach, and verification briefly, then write the plan without a separate approval gate — wait only if the recap introduced a new material choice.
@@ -71,11 +70,11 @@ One structured Markdown document in the user's language (Chinese headings by def
 2. **Current state** — what exists now and which parts get reused; Phase 1 findings.
 3. **Environment and prerequisites** — exact known commands, paths, versions; unresolved external blockers labeled as such.
 4. **Execution steps** — ordered; each step states what / the files or command / the expected result / its dependencies.
-   - Before bulk generation or a broad matrix, settle source/version and semantic contracts, then validate a representative vertical slice and shared components.
+   - **Minimal vertical slice first:** Step 1 (or M0) of any large framework, migration, bulk generation, or broad matrix must first pass an end-to-end vertical slice on real input; forbid planning generic abstractions or speculative multi-module config before that slice passes.
    - Design for possible parallel work: settle shared contracts first; for each independent slice name its prerequisites, write scope, output and acceptance evidence. Name the integration step. For example: agree on the API → port two adapters independently → test them together. Keep coupled steps serial; a slice does not require a worker.
    - Write only verified commands and API details.
 5. **Constraints and known pitfalls** — applicable user discipline, compatibility, risks, and the authorization gates from Phase 3.
-6. **Verification** — name the chosen mode (TDD / smoke-and-read) and why; concrete acceptance evidence and who runs what. Name the level of each check: static check, successful loading, local call, or real user interaction; a clean exit alone proves little.
+6. **Verification** — name the chosen mode (standard engineering / TDD / smoke-and-read) and why; concrete acceptance evidence and who runs what. Name the level of each check: static check, successful loading, local call, or real user interaction; a clean exit alone proves little.
 7. **Deliverables** — name the product and the requested endpoint (local verification, PR, or merge, as applicable). A separate-session handoff also requires `<plan-basename>.report.md`; same-session execution records results against the plan without a duplicate report unless requested.
 
 ## Execute an agreed plan
@@ -91,9 +90,9 @@ Append a self-contained launcher prompt to the plan inside a fenced block and pr
 - Point to the plan doc path; instruct the executor to read it plus AGENTS.md, including the active `user-discipline` block, and the relevant project docs before acting.
 - Carry the agreed scope, environment, step order and dependencies, ponytail taste, verification mode, authorization gates, and deliverables. Follow the plan instead of restarting workflow selection or re-grilling settled decisions.
 - Keep current constraints, evidence paths and the active edit unit in the existing todo/context; recover only missing or changed material. Read exact source before editing, refresh after a match failure, and edit the generator rather than giant generated output when a source path exists.
-- Hard constraints: activate the specified environment before running anything; follow the plan's step order; no scope creep; stop and ask when the plan is ambiguous, new evidence invalidates it, or scope must change; resolve ordinary local implementation details without repeated approval.
+- Hard constraints: activate the specified environment before running anything; follow step order; no scope creep; pause and hand back only if the goal, external contract, acceptance criteria, or authorized scope breaks. Resolve local ambiguity and reversible adjustments autonomously via Ponytail and log them in `<plan-basename>.report.md`.
 - **Development report is mandatory — even for partial work:** write `<plan-basename>.report.md` beside the plan, in the user's language, with 完成情况总表 (per plan step: 完成 / 部分 / 搁置 / 未动 + evidence), 做了什么, 没做什么与搁置原因, 规范遵循情况, 特殊处理与偏离, 遗留问题与建议.
-- **Partial completion is legitimate:** steps blocked by real constraints (missing dependencies, environment limits, out of scope) may be shelved. Never fake completion or silently skip; the report says exactly what was and was not done.
+- **Partial completion is legitimate:** shelve a step only after trying up to 3 distinct hypotheses on project-authorized dependency, config, or build failures and hitting a hard external gap, unauthorized system action, or out-of-scope blocker. Never fake completion or silently skip; report tried fixes and remaining blockers.
 - Evidence honesty: separate static checks, successful loading, injected input, and real end-to-end behavior. If something depends on the user's environment, give the concrete remaining check and the expected observation.
 - State the deliverables.
 

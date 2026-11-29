@@ -59,7 +59,7 @@ description: PyTorch训练与评测的连续优化闭环：按真实timeline定�
 | 不需要的工作 | eval 关梯度，去掉无用的 hidden、attention 和全词表输出；纯似然不用 KV，生成保留；训练／校准所需的图不删 |
 | 重复准备／常量 | 离线在线分开，缓存 tokenize／权重量化／静态规则与 mask；绑定版本、device、dtype；动态统计不能缓存 |
 | 冗余驻留／临时量 | 按 storage 去重权重与 packed 副本，缩短引用寿命，安全复用 buffer；保留训练 master／恢复所需；reserved 单独看，不计入活内存 |
-| 同步击穿流水 | 热循环里的取值、日志、标量上传、动态索引、重复 copy 移出或合批；后端内部同步以 trace 定因，保留正确依赖 |
+| 同步击穿流水 | 热循环里的取值、日志、标量上传、动态索引、重复 copy，以及每步 `isnan`/`isinf` 等只报错不修复的非语义诊断守卫，一律移除、改为每 N 步／日志边界抽检或迁入 debug 开关；仅保留真实依赖与异步语义控制（如 `GradScaler`），并在交付单列风险交用户裁决 |
 | 无效 batch／padding | 少量 batch 对照、长度分桶和动态 padding，看有效 tokens/s 及峰值；保持独立定标组，容量上限实测得出 |
 | 独立工作被串行化 | 向量化、batched／grouped、合并共享输入投影、预取；核对实际 dispatch（接口名带 fused 也要核对） |
 | 阶段间可重叠 | 数据准备与计算、独立分支、跨设备的不同完整 batch；保持 Event／tensor 寿命；复杂流水线按证据另作有界候选 |

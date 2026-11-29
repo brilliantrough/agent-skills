@@ -15,7 +15,7 @@ When asked to execute a [Plan Brief](../plan-brief/SKILL.md), start from its dep
 
 1. State the shared outcome, the primary-session critical path, each proposed branch, and the decision or artifact each branch will change. Include the budget and stopping condition in the existing session todo.
 2. Start only branches that satisfy the guide's independence and useful-reduction tests. Two substantial independent branches are a reason to use this skill, as are 3-5 distinct read-only axes in divergent exploration; a few lookups, coupled edits, sequential dependencies, or an unclear acceptance path are not.
-3. Default to one Agent when no branch qualifies. `quick-do` keeps implementation in one session; its default standard-quality `verification-reviewer` is independent review, not an implementation worker. Resolve an explicit multi-agent implementation request as a workflow conflict before launching workers. Other workflows keep their own scope and verification rules.
+3. Default to one Agent when no branch qualifies. `quick-do` keeps implementation in one session; its default standard-quality `verification-reviewer` is independent review, not an implementation worker. Resolve a workflow conflict only when the user explicitly names `quick-do` and multi-agent implementation together. Other workflows keep their own scope and verification rules.
 
 ## Launch with explicit ownership
 
@@ -34,7 +34,7 @@ When asked to execute a [Plan Brief](../plan-brief/SKILL.md), start from its dep
 
 ## Integrate and finish
 
-1. Consume completion notifications without polling. Do not repeat delegated work; spot-check decisive or conflicting findings. If contracts, ownership, resources, or the baseline break, stop the affected branches and re-plan before any retry.
+1. Consume completion notifications without polling. Do not repeat delegated work; spot-check decisive or conflicting findings. If internal contracts, write sets, or resource splits collide, re-partition and retry from the primary session; pause to ask the user only for external scope changes or unauthorized worktrees.
 2. Inspect each actual diff and evidence, then integrate serially through the project's normal file or Git path. Worker completion and local `PASS` are branch evidence, not final acceptance. Git mutations and external actions require their own current authorization.
 3. Run the project's relevant checks on the integrated result. Apply `verification` when its normal triggers apply; do not add a second Reviewer merely because several workers ran.
    - Run the agreed audit and delivery steps through the authorized endpoint. For “到 PR”, open and follow up on the task PR, leaving it unmerged; for “到合并”, check the current head, required approvals and final merged state. Neither Swarm nor plan approval grants those permissions by itself.

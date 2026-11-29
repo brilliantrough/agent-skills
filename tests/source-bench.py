@@ -372,14 +372,14 @@ def main():
         vs_skill = (sync_home / ".agents/skills/verification-setup/SKILL.md").read_text(encoding="utf-8")
         vs_probes = (sync_home / ".agents/skills/verification-setup/references/domain-probes.md").read_text(encoding="utf-8")
         assert vs_probes == (ROOT / "skills/base/verification-setup/references/domain-probes.md").read_text(encoding="utf-8")
-        for token in ("验证蓝图待确认", "同一层级", "红灯证明", "反推规划", "轻量版", "不是所有任务的必经门槛", "Evaluation", "references/domain-probes.md"):
+        for token in ("验证蓝图待确认", "同一层级", "红灯证明", "反推规划", "轻量版", "不是所有任务的必经门槛", "Evaluation", "references/domain-probes.md", "P0 极简封顶", "按需停顿"):
             assert token in vs_skill, token
         for token in ("PyTorch", "插件", "桌面", "反伪绿灯"):
             assert token in vs_probes, token
         gr_skill = (sync_home / ".agents/skills/goal-run/SKILL.md").read_text(encoding="utf-8")
         gr_header = gr_skill.split("---", 2)[1]
         assert "disable-model-invocation" not in gr_header
-        for token in ("只读发散探索", "verification-setup", "可判定出口谓词", "禁止中途停下请示", "3 轮", "/goal", "t3-plan-execute"):
+        for token in ("只读发散探索", "verification-setup", "可判定出口谓词", "禁止中途停下请示", "3 轮", "/goal", "t3-plan-execute", "最小垂直切片", "守卫改动与风险清单"):
             assert token in gr_skill, token
         ge_skill = (sync_home / ".agents/skills/goal-explore/SKILL.md").read_text(encoding="utf-8")
         ge_header = ge_skill.split("---", 2)[1]
@@ -398,10 +398,14 @@ def main():
             "exp-calibration",
             "pytorch-perf-tuning",
             "Escalate-only",
+            "反守卫锚定",
+            "守卫／校验改动与风险清单",
             "unslop-changes",
             "verification-reviewer",
         ):
             assert token in ge_skill, token
+        us_skill = (sync_home / ".agents/skills/unslop-changes/SKILL.md").read_text(encoding="utf-8")
+        assert "热路径非语义诊断守卫" in us_skill and "默认删除" in us_skill
         ma_skill = (sync_home / ".agents/skills/multi-agent/SKILL.md").read_text(encoding="utf-8")
         ma_guide = (sync_home / ".agents/skills/multi-agent/references/guide.md").read_text(encoding="utf-8")
         assert ma_guide == (ROOT / "skills/base/multi-agent/references/guide.md").read_text(encoding="utf-8")

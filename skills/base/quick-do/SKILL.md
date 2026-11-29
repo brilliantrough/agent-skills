@@ -10,7 +10,7 @@ Apply `goal-first`: keep the requested outcome and smallest sufficient check in 
 ## When this skill applies
 
 - Small, well-understood changes with a known verification path: localized fixes or features, mechanical edits, config tweaks, short scripts.
-- The user's explicit workflow choice wins; if the chosen one cannot fit the task, say why and ask before switching. Stuck on design, compatibility, or acceptance decisions → stop and propose `steady-do` (if unsure between quick and steady, use steady); a handoff to a separate session → propose `plan-brief`.
+- The user's explicit workflow choice wins; if explicitly invoked `quick-do` clearly fails to fit, say why and ask before switching. When auto-selected for a task that turns out multi-module, shift into `steady-do` in place without stopping just to ask about changing labels; a handoff to another session → propose `plan-brief`.
 - These workflows govern requested development work; explanations and read-only questions need no workflow. Skill instructions are in English; replies and deliverables follow the user's language (Chinese by default).
 
 ## Do the work
@@ -19,7 +19,7 @@ Apply `goal-first`: keep the requested outcome and smallest sufficient check in 
 - Read the request, applicable project rules, and affected files before editing. Establish the task baseline and distinguish existing user work from this task's changes. Inspect relevant callers when changing shared behavior. Reuse unchanged context, keep the exact edit unit available, and reread it after a match failure instead of guessing another patch.
 - **Look at the live site first (seconds, no approval):** env active, deps actually importable, files and callers as expected — one glance that prevents a whole round of avoidable errors. Skipping ceremony is the point here; skipping this look is not.
 - Fix the root cause: grep the callers of what you touch and fix where all of them route through. A guard repeated in every caller is a bigger diff and leaves siblings broken.
-- Take the obvious interpretation for ordinary implementation details. Ask at most one focused clarification on the quick path; if investigation reveals substantial ambiguity or risk, stop and propose `steady-do`.
+- Take the obvious reversible default for ordinary implementation details. Ask at most one clarifying question only on irreversible actions, external contract breaks, or product acceptance ambiguity; otherwise resolve local complexity in place (shifting to `steady-do` as needed) without pausing to ask permission.
 - No plan documents, grilling sessions, or implementation workers. Use a todo only when the work or host instructions warrant it. Quality is a separate choice: standard is the default; explicitly selected light quality keeps low-risk work in one session.
 - Keep the smallest complete change that satisfies the requested outcome: reuse existing code, then stdlib/native features, then installed dependencies. No over-encapsulation, speculative abstractions, defensive boilerplate, redundant checks, or unrelated cleanup. Preserve necessary trust-boundary validation, security, accessibility, and data protection.
 - Leave a clean tree: scratch scripts, probes, temporary tests, and outputs are deleted unless they become a minimal asset with a real consumer today.

@@ -133,7 +133,7 @@ Ascend 910B2／CANN9.0.0、PyTorch2.9.0／torch-npu2.9.0.post2、Triton-Ascend�
 | AllReduce 或通信条长 | 核实传输路径（直连、PCIe、网络或 host 中转），同 collective／桶配对各 rank 拆出等对端、真实 payload、反向末尾暴露通信与回写；慢 rank 先查供给与计算迟到 |
 | `non_blocking=True`／pinned copy | 从调用经 runtime 关联到设备任务与正确 stream 算同一时轴交叠；缺设备记录时结论未定 |
 | 数据供给慢 | 同窗看各 rank 取批等待、缓存驻留与物理读取（热缓存仍可能被解码／worker／上卡拖慢）；先定位最迟到 rank 再做保样本对照 |
-| 密集短空窗或 `.item()` 标量守卫 | 在实际发核 TID 找嵌套同步／回读并求与空窗的交并集；保留消费前有限值／正确性守卫 |
+| 密集短空窗或 `.item()`／NaN 标量守卫 | 在实际发核 TID 找嵌套同步／回读并求与空窗的交并集；**区分异步语义控制（如 AMP `GradScaler` 跳步）与只报错不修复的热路径体检**——后者不准挡住反传加速或图捕获，直接实测移除、每 N 步／日志边界抽检（训练发散具传染性）或 debug 开关隔离，并将风险列给用户裁决 |
 | 入队前时间长疑 CPU 抢占 | 认清生产者、队列 worker 与反向线程，必要时同阶段采 Linux 每线程 `schedstat` 区分 CPU 执行与 runnable wait，再用无 profiler 对照核实；**设备空窗、CPU 忙时、可回收整步时间是三种量** |
 
 交付最少包含逐 rank／stream 窗与分布、计算／拷贝／通信／共同空窗、归因覆盖与未知，以及原始 trace 指针。

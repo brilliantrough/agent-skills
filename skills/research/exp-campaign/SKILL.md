@@ -21,7 +21,7 @@ Apply `goal-first`: **invest in the evidence the research needs.** Exploratory m
 
 ## 2. Grill the researcher
 
-Ask bounded rounds of frontier questions, meaning only what the settled decisions have already unblocked, each with a recommended answer. Facts you can inspect are yours to find. Recompute the frontier after each round and ask the next. There is no round cap or question quota: stop when a further question would no longer move scope, claim, or acceptance.
+Ask bounded rounds of frontier questions on the scientific claim, critical axes, and budgets, with a recommended answer per item. Look up engineering conventions (splits, default seeds, paths) in the repo first and group them into a single confirmation table with `➡️` defaults instead of multi-round chat.
 
 Ask about and surface, in frontier order:
 
@@ -71,20 +71,20 @@ One Markdown document, tables over prose:
 5. **Coverage and pruning ledger:** assumptions, included/omitted conditions, evidence, and confidence. A sound matrix may have nothing to prune.
 6. **Failure handling:** what to do on OOM, NaN, inconclusive results, and eviction (a neighbour's job or the machine taking the card): capture evidence, isolate minimally, and record the run rather than skipping it.
    - These are the expected shapes; the executor decides unforeseen failures on the spot and records them as deviations.
-7. **Deliverables:** the plan file (project working-doc dir; default `docs/experiments/YYYY-MM-DD-<slug>.md`), one self-contained launcher prompt per stage (fenced in the plan and printed in chat), the gate decisions recorded in the pruning ledger, the mandatory per-stage executor reports (`<slug>.stage<N>.report.md`, written by `exp-batch`), and a results-merge step into the shared dashboard/table.
+7. **Deliverables:** the plan file (`docs/experiments/YYYY-MM-DD-<slug>.md` or project dir), a self-contained launcher prompt for Stage 1 if run in a separate session (later stages emit after gate review), pruning-ledger decisions, stage reports (`<slug>.stage<N>.report.md`), and dashboard results-merge.
 
 ## 6. Hand off and review
 
-- Execution happens in separate agent sessions, one per stage or branch. As in `plan-brief`, the campaign delivers a self-contained launcher prompt per stage; a fresh session reads the plan, adopts `exp-batch`, and implements and runs that stage.
-  - The planning session plans and reviews; it does not execute the campaign.
-- Each launcher prompt carries: the cells this stage must fill, exact configs/commands, the metric contract, stop conditions, and the gate observations to report back. The executor follows the plan on settled decisions, and stops to ask when evidence invalidates the plan.
-- State the waiting arrangement in every launcher prompt. Either the researcher has already delegated execution, in which case say so explicitly ("you may launch runs and use the `later` tool to wait unattended"), or the executing agent asks for delegation at stage start.
+- Authorized Stage 1 execution may proceed in the same session via `exp-batch` or native subagents when the user asks, or in separate sessions one stage/branch at a time using the stage launcher.
+  - The planning session plans and reviews; it does not execute separate-session stages itself.
+- Each stage brief carries target cells, configs/commands, metric contract, stop rules, and gate outputs. Escalate only if metric contract, pruning premise, irreversible shared behavior, or approved budget breaks; handle reversible local edits and non-breaking helpers autonomously and log deviations.
+- Settle background execution and `later` wake-up authorization during §2 alignment so execution launches immediately without a second prompt at stage start:
   - With delegation and a host that provides `later`, the executor runs long jobs in the background, schedules its own wake-up with ~10% margin (prompt written as a complete next-step instruction), and ends the turn.
   - Wake-ups chain until the stage's gate observations are collected, re-estimating from observed progress whenever a run overruns.
   - Without this arrangement the executor stops at every long run to wait for a human.
 - Who launches formal runs is the researcher's call. The executing agent implements code and preflights; the researcher either runs formal commands or grants execution permission explicitly. The plan states which commands are formal.
 - When a stage's report returns, this session owns the next move. The researcher is the courier and no automatic ping arrives.
-  - Read `<slug>.stage<N>.report.md` rather than relying on chat memory, compare predicted vs observed at every gate, write the decision into the pruning ledger (`gate N: observed X → keep / skip cells …`), reopen the cells that a failed probe assumption had pruned and say so prominently, then emit the stage N+1 launcher prompt, replacing the pre-written branch variant it supersedes.
+  - Read `<slug>.stage<N>.report.md` rather than relying on chat memory, compare predicted vs observed at every gate, record the decision in the pruning ledger (`gate N: observed X → keep / skip cells …`), reopen any branch whose probe failed, then emit the stage N+1 launcher prompt only for surviving branches if a separate session is used.
 - **Exit:** the campaign closes when every surviving cell has a row in the shared table and each figure in the figure list can be drawn from it.
   - Then record `Status: done (stages: N)` at the top of the plan, state what was pruned and by which evidence, hand the negative results to the researcher, and stop opening branches.
   - If a gate leaves the claim unresolved after the confirmatory stage, hand the open question back instead of adding stages.
@@ -102,7 +102,7 @@ The plan decides where code lives so every later branch lands consistently:
 - **Module placement:** name which existing module each piece belongs in and what stays in the experiment's own directory. One consumer does not justify a new shared abstraction; split concerns into separate modules when two branches would otherwise edit the same file in different ways.
 - **Experiment directory isolation:** each experiment gets its own directory with a predictable layout (scripts, configs, outputs mirror each other), so a run can be found by name alone. Experiments stay out of each other's directories.
 - **Loose coupling:** experiments consume stable shared libraries through their existing interfaces. Shared internals stay free of experiment-specific changes and branches; when the shared interface lacks something, that gap is a plan-level decision made here.
-- **Ponytail research code:** the minimum code that runs the experiment correctly, with no speculative input validation, "just in case" branches, or swallowed errors.
+- **Ponytail research code:** minimum code to run correctly, no speculative validation, "just in case" branches, or swallowed errors. Treat existing per-step non-semantic diagnostic checks (e.g. NaN/Inf/`.item()` asserts) in baseline runners as strip/downsample candidates under the hot-path rule rather than sacred gates, logging risks in the report.
   - On error, exit with the real error.
   - The post-mortem decides whether the fix is code or environment (device contention, full disk, stale cache); often the code is already right.
 

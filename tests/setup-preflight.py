@@ -1099,6 +1099,44 @@ def check_multi_agent_auto_trigger():
     for research_skill in ("exp-workflow", "exp-campaign", "pytorch-perf-tuning"):
         text = (ROOT / f"skills/research/{research_skill}/SKILL.md").read_text(encoding="utf-8")
         assert "`goal-explore`" in text, research_skill
+    assert "delete-by-default" in tail and "diagnostic guards" in tail
+    assert "GradScaler" in tail and "guard-change & risk list" in tail
+    goal_first = (ROOT / "skills/base/goal-first/SKILL.md").read_text(encoding="utf-8")
+    assert "守卫锚定" in goal_first
+    recipes = (ROOT / "skills/base/trust-pyramid/references/quality-recipes.md").read_text(encoding="utf-8")
+    assert "## 1. 注释与临时补丁" in recipes and "### 毒害性诊断守卫" in recipes and "（A 类）" not in recipes
+    consolidator = (ROOT / "skills/base/consolidator/SKILL.md").read_text(encoding="utf-8")
+    consolidator_rev = (ROOT / "skills/base/consolidator/references/reviewer.md").read_text(encoding="utf-8")
+    assert "热路径非语义诊断守卫" in consolidator and "热路径非语义诊断守卫" in consolidator_rev
+    perf_skill = (ROOT / "skills/research/pytorch-perf-tuning/SKILL.md").read_text(encoding="utf-8")
+    perf_train = (ROOT / "skills/research/pytorch-perf-tuning/references/training.md").read_text(encoding="utf-8")
+    assert "GradScaler" in perf_skill and "GradScaler" in perf_train
+    exec_chain = (ROOT / "skills/research/pytorch-perf-tuning/references/execution-chain.md").read_text(encoding="utf-8")
+    assert "保留消费前有限值／正确性守卫" not in exec_chain and "只报错不修复的热路径体检" in exec_chain
+    writing = (ROOT / "skills/base/writing-skill/SKILL.md").read_text(encoding="utf-8")
+    assert "意图与发行措辞分离" in writing
+    full_tail = (ROOT / "AGENTS.tail.md").read_text(encoding="utf-8")
+    assert "intent-and-calibration" not in full_tail
+    assert all(
+        "intent-and-calibration" not in p.read_text(encoding="utf-8")
+        for p in (*(ROOT / "skills").rglob("*.md"), *(ROOT / "templates").rglob("*"))
+        if p.is_file()
+    )
+    assert "连续 3 轮" in steady and "If new evidence invalidates the agreed approach" not in steady
+    assert "vertical slice" in plan and "up to 3 distinct hypotheses" in plan
+    ver_rev = (ROOT / "skills/base/verification/references/reviewer.md").read_text(encoding="utf-8")
+    assert "必须独立实跑至少 1 条当前改动核心真实路径" in ver_rev
+    exp_wf = (ROOT / "skills/research/exp-workflow/SKILL.md").read_text(encoding="utf-8")
+    assert "优化够用即停" not in exp_wf and "热路径非语义诊断守卫" in exp_wf
+    exp_cal = (ROOT / "skills/research/exp-calibration/SKILL.md").read_text(encoding="utf-8")
+    assert "定胜负级" in exp_cal and "淘汰级／筛选级出现了待定胜负的候选时" not in exp_cal
+    assert "等待够用就停" not in perf_train
+    ver_skill = (ROOT / "skills/base/verification/SKILL.md").read_text(encoding="utf-8")
+    assert "必须落盘为既有入口内的可执行回归" in ver_skill
+    exp_batch = (ROOT / "skills/research/exp-batch/SKILL.md").read_text(encoding="utf-8")
+    exp_camp = (ROOT / "skills/research/exp-campaign/SKILL.md").read_text(encoding="utf-8")
+    assert "Add non-breaking reversible helper options autonomously" in exp_batch
+    assert "launcher prompt for Stage 1" in exp_camp
     execution = plan.partition("\n## Execute an agreed plan\n")[2].partition("\n## ")[0]
     assert "../steady-do/SKILL.md" in execution and "../multi-agent/SKILL.md" in execution
 
