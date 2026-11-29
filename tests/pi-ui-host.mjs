@@ -8,7 +8,7 @@
  */
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const hostRoot = process.env.PI_HOST_DIR;
@@ -84,6 +84,7 @@ const jiti = jitiLoader.createJiti(import.meta.url, {
 
 const uiFactory = await jiti.import(join(root, "pi/extensions/ui/index.ts"), { default: true });
 const { createSplitPaneController } = await jiti.import(join(root, "pi/extensions/ui/atelier/src/split-pane.ts"));
+const { installedPackages } = await jiti.import(join(root, "pi/extensions/ui/panels.ts"));
 
 let failures = 0;
 const check = (name, ok, detail = "") => {
@@ -2285,6 +2286,41 @@ try {
       cmReinstalled.some((l) => l.includes("重装验证")) &&
       allPrototypesRestored(),
     JSON.stringify({ cleanRow1Idx, cleanRow2Idx, overlayCount: openedOverlays.length, amSubRowIdx, subRequestRenders, cmNoticeRow, j0k3rAllowedOther, cleanAfterSubShutdown, cleanBeforePreBind }),
+  );
+
+  for (const [rel, pkg] of [
+    ["vendor/agent-skills/package.json", { name: "agent-skills", version: "0.1.0" }],
+    ["vendor/context-mode/package.json", { name: "agent-skills-context-mode", version: "2.2.1" }],
+    ["npm/node_modules/@scope/demo/package.json", { name: "@scope/demo", version: "1.2.3" }],
+    ["vendor/obj-pkg/package.json", { name: "obj-pkg", version: "0.5.0" }],
+  ]) {
+    const target = join(agentDir, rel);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, JSON.stringify(pkg));
+  }
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      packages: [
+        "npm:@scope/demo@1.2.3",
+        "vendor/context-mode",
+        "vendor/agent-skills",
+        { source: "vendor/obj-pkg" },
+        "vendor/missing-ghost",
+      ],
+    }),
+  );
+  const pkgRows = installedPackages();
+  check(
+    "右侧栏 Plugins 面板按 AGENT_DIR 解析 vendor 相对路径并支持 { source } 对象且过滤幽灵包",
+    JSON.stringify(pkgRows) ===
+      JSON.stringify([
+        { name: "demo", version: "1.2.3" },
+        { name: "context-mode", version: "2.2.1" },
+        { name: "agent-skills", version: "0.1.0" },
+        { name: "obj-pkg", version: "0.5.0" },
+      ]),
+    JSON.stringify(pkgRows),
   );
 } finally {
   rmSync(agentDir, { recursive: true, force: true });

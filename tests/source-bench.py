@@ -1296,6 +1296,121 @@ def main():
         assert "← " in inst_res.stdout
         print("PASS Pi staged 包:本地树装配、依赖复用、候选树零写入")
 
+        # 9) Pi 旧 UI 迁移与孤儿配置退役：升级时摘除旧包、无重复误判 extensionChangelogVersions、仅移非软链孤儿至 backups/。
+        leg_dir = tmp / "legacy-agent"
+        leg_vendor = leg_dir / "vendor/agent-skills"
+        (leg_vendor / "pi/extensions/ui").mkdir(parents=True)
+        (leg_vendor / "pi/extensions/ui/index.ts").write_text("export {};\n", encoding="utf-8")
+        (leg_dir / "extensions/pi-pretty-tui").mkdir(parents=True)
+        (leg_dir / "extensions/pi-pretty-tui/index.ts").write_text("legacy\n", encoding="utf-8")
+        for cfg in ("pretty-tui.json", "pi-atelier.json", "zentui.json"):
+            (leg_dir / cfg).write_text(f'{{"from":"{cfg}"}}\n', encoding="utf-8")
+        leg_settings = leg_dir / "settings.json"
+        orig_changelog = {
+            '{"source":"npm:pi-pretty-tui"}': "0.3.7",
+            '{"source":"npm:pi-atelier"}': "0.10.1",
+        }
+        leg_settings.write_text(
+            json.dumps({
+                "packages": ["vendor/agent-skills", "npm:pi-pretty-tui", {"source": "npm:pi-atelier"}],
+                "extensionChangelogVersions": orig_changelog,
+            }),
+            encoding="utf-8",
+        )
+        pi_setup_text = (ROOT / "pi-setup.sh").read_text(encoding="utf-8")
+        sec6_match = re.search(
+            r'cleanup_legacy_pi_files\(\)[^\n]*\n.*?\n\}\n(if \[ "\$PI_OK" -eq 1 \]; then\n.*?\n  # ---- 6\.)',
+            pi_setup_text,
+            re.S,
+        )
+        assert sec6_match is not None, "pi-setup.sh 缺少第 6 节旧 UI 清理入口"
+        sec6_head = sec6_match.group(1) + "\n  :\nfi"
+        leg_probe = tmp / "legacy-probe.sh"
+        leg_probe.write_text(
+            "set -euo pipefail\nIS_WIN=0\nPI_OK=1\nnpath() { printf '%s' \"$1\"; }\n"
+            f"AGENT_DIR={shlex.quote(str(leg_dir))}\nSETTINGS={shlex.quote(str(leg_settings))}\n"
+            'REPO_PI_SPEC="$AGENT_DIR/vendor/agent-skills"\nREPO_PI_PKG="$REPO_PI_SPEC"\n'
+            + function(ROOT / "pi-setup.sh", "pkg_installed") + "\n"
+            + function(ROOT / "pi-setup.sh", "_pkg_list_has") + "\n"
+            + function(ROOT / "pi-setup.sh", "has_legacy_pi_files") + "\n"
+            + function(ROOT / "pi-setup.sh", "prune_legacy_ui_packages") + "\n"
+            + function(ROOT / "pi-setup.sh", "cleanup_legacy_pi_files") + "\n"
+            + 'case "${1:-}" in\n'
+            + '  has) has_legacy_pi_files ;;\n'
+            + f'  upgrade)\n{sec6_head}\n  ;;\n'
+            + '  clean) cleanup_legacy_pi_files ;;\n'
+            + 'esac\n',
+            encoding="utf-8",
+        )
+        assert subprocess.run(["bash", str(leg_probe), "has"], env=dict(env, PLAN_WRITE_CFG="1"), check=False).returncode == 0
+        up_res = subprocess.run(
+            ["bash", str(leg_probe), "upgrade"],
+            capture_output=True, text=True,
+            env=dict(env, PLAN_WRITE_CFG="1", PLAN_LEGACY_CLEAN="1"),
+            check=False,
+        )
+        assert up_res.returncode == 0, up_res.stdout + up_res.stderr
+        parsed_leg = json.loads(leg_settings.read_text(encoding="utf-8"))
+        assert parsed_leg["packages"] == ["vendor/agent-skills"], parsed_leg
+        assert parsed_leg["extensionChangelogVersions"] == orig_changelog, parsed_leg
+        assert not (leg_dir / "extensions/pi-pretty-tui").exists()
+        assert len(list((leg_dir / "backups").glob("pi-pretty-tui-*/index.ts"))) == 1
+        ui_baks = list((leg_dir / "backups").glob("legacy-ui-*"))
+        assert len(ui_baks) == 1
+        for cfg in ("pretty-tui.json", "pi-atelier.json", "zentui.json"):
+            assert not (leg_dir / cfg).exists()
+            assert (ui_baks[0] / cfg).is_file()
+        assert subprocess.run(["bash", str(leg_probe), "has"], env=dict(env, PLAN_WRITE_CFG="1"), check=False).returncode == 1
+        rerun_res = subprocess.run(
+            ["bash", str(leg_probe), "clean"],
+            capture_output=True, text=True,
+            env=dict(env, PLAN_WRITE_CFG="1", PLAN_LEGACY_CLEAN="1"),
+            check=False,
+        )
+        assert rerun_res.returncode == 0
+        assert len(list((leg_dir / "backups").glob("legacy-ui-*"))) == 1
+
+        # 边界：软链跳过、PLAN_LEGACY_CLEAN=0 不动、PLAN_WRITE_CFG=0 不动退役配置、缺 ui/index.ts 不动、仍登记旧包时不移对应配置。
+        sym_target = tmp / "outside-pretty.json"
+        sym_target.write_text('{"keep":true}\n', encoding="utf-8")
+        if posix_links:
+            (leg_dir / "pretty-tui.json").symlink_to(sym_target)
+            assert subprocess.run(["bash", str(leg_probe), "has"], env=dict(env, PLAN_WRITE_CFG="1"), check=False).returncode == 1
+            assert subprocess.run(["bash", str(leg_probe), "clean"], env=dict(env, PLAN_WRITE_CFG="1", PLAN_LEGACY_CLEAN="1"), check=False).returncode == 0
+            assert (leg_dir / "pretty-tui.json").is_symlink() and sym_target.is_file()
+            (leg_dir / "pretty-tui.json").unlink()
+
+        (leg_dir / "pretty-tui.json").write_text("{}\n", encoding="utf-8")
+        (leg_dir / "zentui.json").write_text("{}\n", encoding="utf-8")
+        assert subprocess.run(["bash", str(leg_probe), "clean"], env=dict(env, PLAN_WRITE_CFG="1", PLAN_LEGACY_CLEAN="0"), check=False).returncode == 0
+        assert (leg_dir / "pretty-tui.json").is_file() and (leg_dir / "zentui.json").is_file()
+        assert subprocess.run(["bash", str(leg_probe), "has"], env=dict(env, PLAN_WRITE_CFG="0"), check=False).returncode == 1
+        assert subprocess.run(["bash", str(leg_probe), "clean"], env=dict(env, PLAN_WRITE_CFG="0", PLAN_LEGACY_CLEAN="1"), check=False).returncode == 0
+        assert (leg_dir / "pretty-tui.json").is_file() and (leg_dir / "zentui.json").is_file()
+
+        (leg_dir / "extensions/pi-pretty-tui").mkdir(parents=True)
+        (leg_dir / "extensions/pi-pretty-tui/index.ts").write_text("legacy\n", encoding="utf-8")
+        (leg_vendor / "pi/extensions/ui/index.ts").unlink()
+        assert subprocess.run(["bash", str(leg_probe), "clean"], env=dict(env, PLAN_WRITE_CFG="1", PLAN_LEGACY_CLEAN="1"), check=False).returncode == 0
+        assert (leg_dir / "extensions/pi-pretty-tui/index.ts").is_file()
+        assert (leg_dir / "pretty-tui.json").is_file() and (leg_dir / "zentui.json").is_file()
+        (leg_vendor / "pi/extensions/ui/index.ts").write_text("export {};\n", encoding="utf-8")
+
+        (leg_dir / "pi-atelier.json").write_text('{"active":true}\n', encoding="utf-8")
+        leg_settings.write_text(json.dumps({"packages": ["vendor/agent-skills", "npm:pi-atelier"]}), encoding="utf-8")
+        keep_res = subprocess.run(
+            ["bash", str(leg_probe), "clean"],
+            capture_output=True, text=True,
+            env=dict(env, PLAN_WRITE_CFG="1", PLAN_LEGACY_CLEAN="1"),
+            check=False,
+        )
+        assert keep_res.returncode == 0, keep_res.stdout + keep_res.stderr
+        assert (leg_dir / "pi-atelier.json").is_file()
+        assert not (leg_dir / "pretty-tui.json").exists()
+        assert not (leg_dir / "zentui.json").exists()
+        assert not (leg_dir / "extensions/pi-pretty-tui").exists()
+        print("PASS Pi 旧 UI 迁移:摘除旧包、忽略历史 changelog 键并安全备份孤儿配置")
+
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--static-contract"]:

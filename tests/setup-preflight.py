@@ -776,7 +776,7 @@ def check_context_mode_conflicts():
         assert log.read_text().splitlines() == ["/tmp/context-mode old", "npm:context-mode@1.0.169"]
 
         prune = function(ROOT / "pi-setup.sh", "prune_legacy_ui_packages")[0]
-        settings.write_text('{"packages":[{"source":"npm:pi-zentui"},{"source":"npm:other"}]}')
+        settings.write_text('{"packages":["npm:pi-pretty-tui",{"source":"npm:pi-atelier"},{"source":"npm:pi-zentui"},{"source":"npm:other"}]}')
         proc = subprocess.run(["bash", "-c", prune + f'\nPLAN_WRITE_CFG=1\nSETTINGS={settings}\nprune_legacy_ui_packages\n'],
                               capture_output=True, text=True, check=True)
         assert json.loads(settings.read_text())["packages"] == [{"source": "npm:other"}]

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { registerSidebarPanel } from "./atelier/src/sidebar-panels.js";
@@ -33,6 +33,11 @@ export function sessionTodos(entries: readonly any[]): Todo[] {
   return todos;
 }
 
+const stripPin = (spec: string): string => {
+  const at = spec.lastIndexOf("@");
+  return at > 0 ? spec.slice(0, at) : spec;
+};
+
 /** Pi 装的包(settings.json 的 packages[])及各包版本;git 附短 SHA。 */
 export function installedPackages(): { name: string; version: string }[] {
   const agentDir = getAgentDir();
@@ -44,22 +49,34 @@ export function installedPackages(): { name: string; version: string }[] {
   }
   if (!Array.isArray(sources)) return [];
   const rows: { name: string; version: string }[] = [];
-  for (const source of sources) {
-    if (typeof source !== "string") continue;
-    const spec = source.startsWith("npm:") ? source.slice(4) : source;
-    const at = spec.lastIndexOf("@");
-    const name = at > 0 ? spec.slice(0, at) : spec;
+  for (const entry of sources) {
+    const source = typeof entry === "string"
+      ? entry
+      : entry && typeof entry === "object" && typeof (entry as { source?: unknown }).source === "string"
+        ? (entry as { source: string }).source
+        : undefined;
+    if (!source) continue;
+    let name: string;
     let dir: string;
-    if (source.startsWith("npm:")) dir = join(agentDir, "npm/node_modules", name);
-    else if (source.startsWith("git:")) dir = join(agentDir, "git", source.slice(4));
-    else dir = source.replace(/^~/, process.env.HOME ?? "");
+    if (source.startsWith("npm:")) {
+      name = stripPin(source.slice(4));
+      dir = join(agentDir, "npm/node_modules", name);
+    } else if (source.startsWith("git:")) {
+      const spec = source.slice(4);
+      name = stripPin(spec);
+      dir = join(agentDir, "git", spec);
+    } else {
+      const expanded = source.replace(/^~(?=$|[\\/])/, process.env.HOME ?? process.env.USERPROFILE ?? "");
+      name = source.replace(/[\\/]+$/, "");
+      dir = resolve(agentDir, expanded);
+    }
     let version = "?";
     try {
       version = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version ?? "?";
     } catch {
       continue; // 目录不在(还没装/已删):列表不显示幽灵包
     }
-    if (dir.includes("/git/")) {
+    if (dir.includes("/git/") || dir.includes("\\git\\")) {
       try {
         const sha = execFileSync("git", ["-C", dir, "rev-parse", "--short", "HEAD"], {
           encoding: "utf8",
@@ -70,7 +87,7 @@ export function installedPackages(): { name: string; version: string }[] {
         // 不是 git 仓库就用 package.json 的版本
       }
     }
-    rows.push({ name: name.replace(/^.*\//, ""), version });
+    rows.push({ name: name.replace(/^.*[\\/]/, ""), version });
   }
   return rows;
 }

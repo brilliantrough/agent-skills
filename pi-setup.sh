@@ -1051,6 +1051,39 @@ sys.exit(0 if any(source(p) == target or resolve(source(p)) == wanted for p in p
 PYEOF
 }
 
+_pkg_list_has() { # $1=子串;只查 settings.json 的 packages[],避免误命中 extensionChangelogVersions
+  [ -f "$SETTINGS" ] || return 1
+  python3 - "$(npath "$SETTINGS")" "$1" <<'PYEOF'
+import json, sys
+try:
+    packages = json.load(open(sys.argv[1], encoding="utf-8")).get("packages") or []
+except Exception:
+    sys.exit(1)
+needle = sys.argv[2]
+for package in packages:
+    value = package.get("source", "") if isinstance(package, dict) else package
+    if isinstance(value, str) and needle in value:
+        sys.exit(0)
+sys.exit(1)
+PYEOF
+}
+
+# deprecated: pi-legacy-ui-cleanup 探测待迁入 backups 的旧扩展与退役 UI 孤儿配置。
+has_legacy_pi_files() {
+  local f d cfg
+  for f in "$AGENT_DIR/extensions/claude-mem.ts" "$AGENT_DIR/themes/onedark.json"; do
+    [ -f "$f" ] && [ ! -L "$f" ] && return 0
+  done
+  d="$AGENT_DIR/extensions/pi-pretty-tui"
+  [ -d "$d" ] && [ ! -L "$d" ] && return 0
+  if [ "${PLAN_WRITE_CFG:-1}" = 1 ]; then
+    for cfg in pretty-tui.json pi-atelier.json zentui.json; do
+      [ -f "$AGENT_DIR/$cfg" ] && [ ! -L "$AGENT_DIR/$cfg" ] && return 0
+    done
+  fi
+  return 1
+}
+
 cm_package_entries() {
   [ -f "$SETTINGS" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
@@ -1323,10 +1356,8 @@ PY_MCP_VERSION
 
   # 6.1 旧部署文件清理(合为一问)
   PLAN_LEGACY_CLEAN=0
-  if [ -n "$pi_probe" ] && { [ -f "$AGENT_DIR/extensions/claude-mem.ts" ] \
-    || [ -f "$AGENT_DIR/themes/onedark.json" ] \
-    || [ -d "$AGENT_DIR/extensions/pi-pretty-tui" ]; }; then
-    ask "把旧版部署文件/手工扩展移入 backups(官方 claude-mem/Pi 包已接管,统一处理)?" Y PI_LEGACY_CLEAN && PLAN_LEGACY_CLEAN=1
+  if [ -n "$pi_probe" ] && has_legacy_pi_files; then
+    ask "把旧版部署文件/手工扩展/退役 UI 配置移入 backups(官方 claude-mem/Pi 包已接管,统一处理)?" Y PI_LEGACY_CLEAN && PLAN_LEGACY_CLEAN=1
   fi
 
   # 7. skills 组与外部设计依赖:统一入口已在公共模式分发一次(AGENT_SKILLS_HOST_ONLY=1),
@@ -1593,7 +1624,7 @@ prune_legacy_ui_packages() {
   python3 - "$SETTINGS" <<'PY'
 import json,sys,shutil,time
 p=sys.argv[1]
-legacy=("pi-zentui","pi-atelier","atelier-bridge")
+legacy=("pi-zentui","pi-atelier","atelier-bridge","pi-pretty-tui")
 try: d=json.load(open(p,encoding='utf-8'))
 except Exception as e:
     print(f"WARN: 读取 {p} 失败({e}),跳过旧 UI 包清理",file=sys.stderr); sys.exit(0)
@@ -2335,33 +2366,51 @@ EOF
 fi
 
 # deprecated: claude-mem-legacy 的旧 bridge 退役；用户确认后删除该文件迁移项。
-# ---- 6.1 旧 bridge/主题已迁入官方或 git 包，散装文件移入 backups ----
-if [ "$PI_OK" -eq 1 ]; then
-  if pkg_installed "$REPO_PI_SPEC"; then
-    for legacy in "$AGENT_DIR/extensions/claude-mem.ts" "$AGENT_DIR/themes/onedark.json"; do
+# ---- 6.1 旧 bridge/主题/退役 UI 配置移入 backups ----
+cleanup_legacy_pi_files() {
+  [ "${PLAN_LEGACY_CLEAN:-0}" = 1 ] || return 0
+  pkg_installed "$REPO_PI_SPEC" || return 0
+  local legacy legacy_dest pp_dest ui_bak pair cfg needle src
+  for legacy in "$AGENT_DIR/extensions/claude-mem.ts" "$AGENT_DIR/themes/onedark.json"; do
+    if [ -f "$legacy" ] && [ ! -L "$legacy" ]; then
       if [ "$legacy" = "$AGENT_DIR/extensions/claude-mem.ts" ] && [ ! -f "$AGENT_DIR/extensions/claude-mem/index.js" ]; then
         echo "WARN: 官方 claude-mem 扩展未就绪，保留旧 bridge" >&2
         continue
       fi
-      if [ -f "$legacy" ] && [ ! -L "$legacy" ]; then
-        if [ "${PLAN_LEGACY_CLEAN:-0}" = 1 ]; then
-          legacy_dest="$AGENT_DIR/backups/legacy-claude-mem-$(date +%Y%m%d%H%M%S)/$(basename "$legacy")"
-          mkdir -p "$(dirname "$legacy_dest")" && mv "$legacy" "$legacy_dest" && echo "moved: $legacy -> $legacy_dest"
+      legacy_dest="$AGENT_DIR/backups/legacy-claude-mem-$(date +%Y%m%d%H%M%S)/$(basename "$legacy")"
+      mkdir -p "$(dirname "$legacy_dest")" && mv "$legacy" "$legacy_dest" && echo "moved: $legacy -> $legacy_dest"
+    fi
+  done
+  # 手拷到 ~/.pi/agent/extensions 的旧 pi-pretty-tui：当前已由 ui/transcript.ts 接管，
+  # 留着会与 ui/ 冲突并挂出旧的输入框/工具补丁。移到 backups 而不是删，误判可恢复。
+  if [ -f "$REPO_PI_PKG/pi/extensions/ui/index.ts" ]; then
+    if [ -d "$AGENT_DIR/extensions/pi-pretty-tui" ] && [ ! -L "$AGENT_DIR/extensions/pi-pretty-tui" ]; then
+      pp_dest="$AGENT_DIR/backups/pi-pretty-tui-$(date +%Y%m%d%H%M%S)"
+      mkdir -p "$AGENT_DIR/backups" && mv "$AGENT_DIR/extensions/pi-pretty-tui" "$pp_dest" && echo "moved: $pp_dest"
+    fi
+    # deprecated: pi-legacy-ui-cleanup 退役旧 UI 孤儿配置（移入 backups，不静默 rm）；用户确认后移除本迁移段。
+    if [ "${PLAN_WRITE_CFG:-1}" = 1 ]; then
+      ui_bak=""
+      for pair in "pretty-tui.json:pi-pretty-tui" "pi-atelier.json:pi-atelier" "zentui.json:pi-zentui"; do
+        cfg="${pair%%:*}"; needle="${pair#*:}"
+        src="$AGENT_DIR/$cfg"
+        if [ -f "$src" ] && [ ! -L "$src" ] && ! _pkg_list_has "$needle"; then
+          if [ -z "$ui_bak" ]; then
+            ui_bak="$AGENT_DIR/backups/legacy-ui-$(date +%Y%m%d%H%M%S)"
+          fi
+          mkdir -p "$ui_bak" && mv "$src" "$ui_bak/$cfg" && echo "moved: $src -> $ui_bak/$cfg"
         fi
-      fi
-    done
-    # 手拷到 ~/.pi/agent/extensions 的旧 pi-pretty-tui：当前已由 ui/transcript.ts 接管，
-    # 留着会与 ui/ 冲突并挂出旧的输入框/工具补丁。移到 backups 而不是删，误判可恢复。
-    if [ -d "$AGENT_DIR/extensions/pi-pretty-tui" ] && [ -f "$REPO_PI_PKG/pi/extensions/ui/index.ts" ]; then
-      if [ "${PLAN_LEGACY_CLEAN:-0}" = 1 ]; then
-        pp_dest="$AGENT_DIR/backups/pi-pretty-tui-$(date +%Y%m%d%H%M%S)"
-        mkdir -p "$AGENT_DIR/backups" && mv "$AGENT_DIR/extensions/pi-pretty-tui" "$pp_dest" && echo "moved: $pp_dest"
-      fi
+      done
     fi
   fi
+  return 0
+}
+if [ "$PI_OK" -eq 1 ]; then
+  # 先从 packages[] 摘除已退役 UI 包，再判断对应孤儿配置是否可移入 backups。
+  prune_legacy_ui_packages
+  cleanup_legacy_pi_files
   # ---- 6. subagent 定义 + 个性化 UI 配置(有差异先存 .bak)----
   # 想保留本机在 /ui 里的改动,就把它同步回模板,否则下次 setup 会覆盖回去。
-  prune_legacy_ui_packages
   deploy_file "$RAW/pi/agent-skills-ui.json" "$AGENT_DIR/agent-skills-ui.json" "个性化 UI 布局/侧栏" || true
   deploy_file "$RAW/pi/agent-skills-editor.json" "$AGENT_DIR/agent-skills-editor.json" "个性化 UI 编辑器/页脚" || true
   deploy_file "$RAW/pi/keybindings.json" "$AGENT_DIR/keybindings.json" "按键(Enter 发送、Shift+Enter 换行等)" || true
