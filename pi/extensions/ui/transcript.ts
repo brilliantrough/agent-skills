@@ -55,6 +55,11 @@ import {
 	renderSpecializedExpandedResult,
 	supportsSpecializedExpandedResult,
 } from "./transcript/tool-format.js";
+import type {
+	SubagentInspectTarget,
+	SubagentThemeLike,
+	SubagentTranscriptBridge,
+} from "./subagents/types.js";
 
 /**
  * 自研无边框转录折叠层：接管思考块、工具分组、三档折叠模式（clean / compact / full）、
@@ -347,15 +352,16 @@ function isControlLineAtPoint(rawLine: string, localX: number): boolean {
 		const start = visibleWidth(line.slice(0, errMatch.index));
 		if (localX >= start && localX < visibleWidth(line)) return true;
 	}
-	const collapseMatch = /(?:\[↑ Collapse\]|▴ 收起思考|\[Collapse\]|\[×\d+\])/.exec(line);
+	const collapseMatch = /(?:\[↑ Collapse\]|▴ 收起思考|\[Collapse\]|\[×\d+\]|\[查看 ↗\]|\[打开详情 ↗\]|\[查看详情 ↗\])/.exec(line);
 	if (collapseMatch) {
 		const start = visibleWidth(line.slice(0, collapseMatch.index));
 		if (localX >= start && localX < start + visibleWidth(collapseMatch[0])) return true;
 	}
-	return /^\s*(?:●|✓|✗|◐|├─|└─|└)\s+/.test(line);
+	return /^\s*(?:●|✓|✗|◐|◈|├─|└─|└)\s+/.test(line);
 }
 
-export function installTranscript(pi: ExtensionAPI): void {
+export function installTranscript(pi: ExtensionAPI, options?: { subagents?: SubagentTranscriptBridge }): void {
+	const subagents = options?.subagents;
 	const timeline = new TranscriptTimeline();
 	const nestedTools = new NestedTools();
 	let tuiActive = false;
@@ -382,6 +388,7 @@ export function installTranscript(pi: ExtensionAPI): void {
 			activityHeight: number;
 			groupId?: string;
 			memberId?: string;
+			subagentRows?: Map<number, SubagentInspectTarget>;
 		}
 	>();
 	const errorDisclosureRows = new WeakMap<object, { startRow: number; endRow: number }>();
@@ -432,14 +439,50 @@ export function installTranscript(pi: ExtensionAPI): void {
 	const upstreamResultComponents = new Map<string, ComponentLike>();
 	const callRowMeta = new Map<
 		string,
-		{ headerRow?: number; toolRow?: number; toolEndRow?: number; bottomCollapseRow?: number }
+		{
+			headerRow?: number;
+			toolRow?: number;
+			toolEndRow?: number;
+			bottomCollapseRow?: number;
+			subagentRows?: Map<number, SubagentInspectTarget>;
+			subagentAction?: SubagentInspectTarget;
+		}
 	>();
 	const resultBottomCollapseRows = new Map<string, number>();
+	const subagentCallIds = new Set<string>();
+	const resultSubagentTargets = new Map<string, SubagentInspectTarget>();
+	let unsubSubagents: (() => void) | undefined;
 
 	const trackAssistant = (receiver: object) => {
 		if (assistantSeen.has(receiver)) return;
 		assistantSeen.add(receiver);
 		assistantRefs.add(new WeakRef(receiver));
+	};
+
+	const appendCleanSubagentRows = (
+		group: NonNullable<ReturnType<TranscriptTimeline["getGroupForCall"]>>,
+		theme: unknown,
+		width: number,
+		out: string[],
+	): Map<number, SubagentInspectTarget> => {
+		const subagentRows = new Map<number, SubagentInspectTarget>();
+		if (!subagents) return subagentRows;
+		for (const gItem of group.items) {
+			if (!subagents.isLaunchTool(gItem.toolName)) continue;
+			const run = subagents.resolveForCall(gItem.toolCallId, gItem.toolName, gItem.args);
+			subagentRows.set(out.length, { taskId: run?.id, toolCallId: gItem.toolCallId });
+			out.push(
+				subagents.renderCompactRow(
+					run,
+					gItem.toolName,
+					gItem.args,
+					theme as SubagentThemeLike | undefined,
+					width,
+					{ indent: "  ", includeInspectHint: true },
+				),
+			);
+		}
+		return subagentRows;
 	};
 
 	const registerAssistantInGroup = (groupId: string, memberId: string, receiver: object) => {
@@ -663,8 +706,19 @@ export function installTranscript(pi: ExtensionAPI): void {
 		upstreamResultComponents.clear();
 		callRowMeta.clear();
 		resultBottomCollapseRows.clear();
+		resultSubagentTargets.clear();
+		subagentCallIds.clear();
 		expandedErrorRuns = new WeakSet<object>();
 		resetErrorRuns();
+	};
+
+	const syncSubagentCallIdsFromTimeline = () => {
+		if (!subagents) return;
+		for (const grp of timeline.getAllGroups()) {
+			for (const item of grp.items) {
+				if (subagents.isSubagentTool(item.toolName)) subagentCallIds.add(item.toolCallId);
+			}
+		}
 	};
 
 	const collapseWholeGroup = (groupId: string, expandedByHost: boolean) => {
@@ -773,6 +827,7 @@ export function installTranscript(pi: ExtensionAPI): void {
 			const zone = assistantZones.get(comp);
 			if (zone) {
 				if (zone.headerRow === localY || zone.bottomCollapseRow === localY) return true;
+				if (zone.subagentRows?.has(localY)) return true;
 				if (zone.thoughtStartRow !== undefined && localY >= zone.thoughtStartRow && localY <= (zone.thoughtEndRow ?? zone.thoughtStartRow)) {
 					return true;
 				}
@@ -1059,11 +1114,13 @@ export function installTranscript(pi: ExtensionAPI): void {
 									return rawLines;
 								}
 								const activityLines = ["", clampLine(colorGroupSummary(summary, theme as Theme | undefined), width)];
+								const subagentRows = appendCleanSubagentRows(group, theme, width, activityLines);
 								assistantZones.set(receiver, {
 									headerRow: 1,
 									activityHeight: activityLines.length,
 									groupId: group.id,
 									memberId,
+									...(subagentRows.size > 0 ? { subagentRows } : {}),
 								});
 								if (rawLines.length === 0) {
 									const out = [...activityLines];
@@ -1204,6 +1261,11 @@ export function installTranscript(pi: ExtensionAPI): void {
 						}
 						if (zone && zone.groupId) {
 							if (event.type !== "click") return undefined;
+							const subTarget = zone.subagentRows?.get(event.y);
+							if (subTarget && subagents) {
+								void subagents.openViewer(subTarget);
+								return { handled: true };
+							}
 							if (zone.headerRow === event.y || zone.bottomCollapseRow === event.y) {
 								const hostExpanded = Boolean(activeCtx?.ui?.getToolsExpanded?.());
 								const expanded =
@@ -1502,6 +1564,9 @@ export function installTranscript(pi: ExtensionAPI): void {
 		nextComponent?: ComponentLike,
 		callTheme?: unknown,
 	): ComponentLike => {
+		const isSubagent = Boolean(subagents?.isSubagentTool(toolName));
+		const isSubagentLaunch = Boolean(isSubagent && subagents?.isLaunchTool(toolName));
+		if (isSubagent) subagentCallIds.add(toolCallId);
 		const itemGroup = syncGroupOnToolUpsert({ toolCallId, toolName, args }, toolCallId);
 		if (itemGroup) registerInvalidator(itemGroup.id, toolCallId, contextInvalidate);
 		else allToolInvalidators.set(toolCallId, contextInvalidate);
@@ -1516,12 +1581,17 @@ export function installTranscript(pi: ExtensionAPI): void {
 					return nextComponent?.handleMouse?.(event);
 				}
 				const group = timeline.getGroupForCall(toolCallId);
+				const meta = callRowMeta.get(toolCallId);
 				if (currentMode !== "clean") {
 					const defaultExpanded = currentMode === "full" || expandedByHost;
 					const itemExpanded = defaultExpanded
 						? !timeline.isItemExplicitlyCollapsed(toolCallId)
 						: timeline.isItemExpanded(toolCallId);
 					if (ev?.type === "click" && ev.y === 0) {
+						if (isSubagentLaunch && !itemExpanded && meta?.subagentAction && subagents) {
+							void subagents.openViewer(meta.subagentAction);
+							return { handled: true };
+						}
 						timeline.toggleItem(toolCallId, defaultExpanded);
 						invalidateTool(toolCallId);
 						return { handled: true, render: true };
@@ -1531,8 +1601,12 @@ export function installTranscript(pi: ExtensionAPI): void {
 				if (!group) return nextComponent?.handleMouse?.(event);
 				const expanded = expandedByHost || timeline.isGroupExpanded(group.id);
 				if (ev?.type === "click" && ev.y !== undefined) {
-					const meta = callRowMeta.get(toolCallId);
 					if (!expanded) {
+						const subTarget = meta?.subagentRows?.get(ev.y);
+						if (subTarget && subagents) {
+							void subagents.openViewer(subTarget);
+							return { handled: true };
+						}
 						if (meta?.headerRow === ev.y) {
 							timeline.expandGroup(group.id);
 							invalidateGroup(group.id);
@@ -1548,6 +1622,10 @@ export function installTranscript(pi: ExtensionAPI): void {
 							ev.y >= meta.toolRow &&
 							ev.y <= (meta.toolEndRow ?? meta.toolRow)
 						) {
+							if (meta.subagentAction && subagents) {
+								void subagents.openViewer(meta.subagentAction);
+								return { handled: true };
+							}
 							timeline.toggleItem(toolCallId);
 							invalidateGroup(group.id);
 							return { handled: true, render: true };
@@ -1570,7 +1648,25 @@ export function installTranscript(pi: ExtensionAPI): void {
 						const itemExpanded = defaultExpanded
 							? !timeline.isItemExplicitlyCollapsed(toolCallId)
 							: timeline.isItemExpanded(toolCallId);
-						if (itemExpanded && expandedByHost && nextComponent) {
+						if (isSubagentLaunch && !itemExpanded && subagents) {
+							const run = subagents.resolveForCall(toolCallId, item.toolName, item.args);
+							callRowMeta.set(toolCallId, {
+								toolRow: 0,
+								toolEndRow: 0,
+								subagentAction: { taskId: run?.id, toolCallId },
+							});
+							return [
+								subagents.renderCompactRow(
+									run,
+									item.toolName,
+									item.args,
+									theme as SubagentThemeLike | undefined,
+									width,
+									{ includeInspectHint: true },
+								),
+							];
+						}
+						if (itemExpanded && expandedByHost && nextComponent && !isSubagent) {
 							return indentAndWrapLines(nextComponent.render(Math.max(1, width - 2)), width);
 						}
 						const lines = [formatCompactCallHeader(item, theme as Theme | undefined, width, itemExpanded)];
@@ -1607,8 +1703,13 @@ export function installTranscript(pi: ExtensionAPI): void {
 							callRowMeta.delete(toolCallId);
 							return [];
 						}
-						callRowMeta.set(toolCallId, { headerRow: 0 });
-						return [clampLine(colorGroupSummary(summary, theme as Theme | undefined), width)];
+						const out = [clampLine(colorGroupSummary(summary, theme as Theme | undefined), width)];
+						const subagentRows = appendCleanSubagentRows(group, theme, width, out);
+						callRowMeta.set(toolCallId, {
+							headerRow: 0,
+							...(subagentRows.size > 0 ? { subagentRows } : {}),
+						});
+						return out;
 					}
 
 					const itemExpanded = item ? timeline.isItemExpanded(item.toolCallId) : false;
@@ -1618,6 +1719,7 @@ export function installTranscript(pi: ExtensionAPI): void {
 						toolRow?: number;
 						toolEndRow?: number;
 						bottomCollapseRow?: number;
+						subagentAction?: SubagentInspectTarget;
 					} = {};
 					if (isAnchor) {
 						const header = formatGroupSummary(group, true);
@@ -1626,13 +1728,28 @@ export function installTranscript(pi: ExtensionAPI): void {
 							lines.push(clampLine(colorGroupSummary(header, theme as Theme | undefined), width));
 						}
 					}
-					if (expandedByHost && nextComponent) {
+					if (expandedByHost && nextComponent && !isSubagent) {
 						lines.push(...indentAndWrapLines(nextComponent.render(Math.max(1, width - 2)), width));
 					} else if (item) {
 						meta.toolRow = lines.length;
-						lines.push(formatCleanToolRow(item, theme as Theme | undefined, width, expandedByHost || itemExpanded));
+						if (isSubagentLaunch && !expandedByHost && !itemExpanded && subagents) {
+							const run = subagents.resolveForCall(item.toolCallId, item.toolName, item.args);
+							meta.subagentAction = { taskId: run?.id, toolCallId: item.toolCallId };
+							lines.push(
+								subagents.renderCompactRow(
+									run,
+									item.toolName,
+									item.args,
+									theme as SubagentThemeLike | undefined,
+									width,
+									{ indent: "  ", includeInspectHint: true },
+								),
+							);
+						} else {
+							lines.push(formatCleanToolRow(item, theme as Theme | undefined, width, expandedByHost || itemExpanded));
+						}
 						meta.toolEndRow = lines.length - 1;
-						if (item.errorPreview) {
+						if (item.errorPreview && !meta.subagentAction) {
 							const err = `    ${item.errorPreview}`;
 							lines.push(clampLine(theme ? theme.fg("error", err) : err, width));
 							meta.toolEndRow = lines.length - 1;
@@ -1660,7 +1777,7 @@ export function installTranscript(pi: ExtensionAPI): void {
 			if (!group) return false;
 			const expanded = expandedByHost || timeline.isGroupExpanded(group.id);
 			const meta = callRowMeta.get(toolCallId);
-			if (!expanded) return meta?.headerRow === localY;
+			if (!expanded) return meta?.headerRow === localY || Boolean(meta?.subagentRows?.has(localY));
 			if (meta?.headerRow === localY || (!expandedByHost && meta?.bottomCollapseRow === localY)) return true;
 			return Boolean(
 				!expandedByHost &&
@@ -1685,6 +1802,8 @@ export function installTranscript(pi: ExtensionAPI): void {
 	pi.registerToolRenderer((toolName, next): ToolRenderers | undefined => {
 		const upstream = next();
 		if (hostPhase === "inactive") return upstream;
+		const isSubagent = Boolean(subagents?.isSubagentTool(toolName));
+		const isSubagentLaunch = Boolean(isSubagent && subagents?.isLaunchTool(toolName));
 		return {
 			renderShell: "self",
 			renderCall(args, theme, context) {
@@ -1700,7 +1819,7 @@ export function installTranscript(pi: ExtensionAPI): void {
 				const expandedByHost = Boolean(ctxRecord.expanded);
 				syncHostExpansionTransition(toolCallId, expandedByHost);
 				let nextComp: ComponentLike | undefined;
-				if (expandedByHost && upstream?.renderCall) {
+				if (expandedByHost && upstream?.renderCall && !isSubagent) {
 					// 隔离传入 upstream 自己创建的 lastComponent，避免外层包装对象引发 setText/clear TypeError。
 					nextComp = upstream.renderCall(args, theme, {
 						...context,
@@ -1739,6 +1858,7 @@ export function installTranscript(pi: ExtensionAPI): void {
 				};
 				const toolCallId = ctxRecord.toolCallId ?? `call:${toolName}`;
 				allToolInvalidators.set(toolCallId, () => ctxRecord.invalidate?.());
+				if (isSubagent) subagentCallIds.add(toolCallId);
 				const isError = Boolean(ctxRecord.isError || (result as { isError?: boolean })?.isError);
 				syncGroupOnToolUpsert({
 					toolCallId,
@@ -1764,6 +1884,7 @@ export function installTranscript(pi: ExtensionAPI): void {
 					if (!itemExpanded) {
 						upstreamResultComponents.delete(toolCallId);
 						resultBottomCollapseRows.delete(toolCallId);
+						resultSubagentTargets.delete(toolCallId);
 						return { render: () => [], invalidate() {} };
 					}
 					const toolMemberId = `tool:${toolCallId}`;
@@ -1793,6 +1914,10 @@ export function installTranscript(pi: ExtensionAPI): void {
 				if (!itemExpanded) {
 					upstreamResultComponents.delete(toolCallId);
 					resultBottomCollapseRows.delete(toolCallId);
+					resultSubagentTargets.delete(toolCallId);
+					if (isSubagentLaunch) {
+						return { render: () => [], invalidate() {} };
+					}
 					const collapsedComp: ComponentLike = {
 						invalidate() {},
 						handleMouse(event: unknown) {
@@ -1898,6 +2023,11 @@ export function installTranscript(pi: ExtensionAPI): void {
 			) {
 				return onCollapse();
 			}
+			const subTarget = resultSubagentTargets.get(toolCallId);
+			if (subTarget && subagents && isLeftMouseEvent(ev) && ev?.type === "click" && ev.y === 0) {
+				void subagents.openViewer(subTarget);
+				return { handled: true };
+			}
 			if (nestedCount > 0 && isLeftMouseEvent(ev) && ev?.type === "click" && ev.y !== undefined) {
 				const action = nestedActions.get(ev.y);
 				if (action) {
@@ -1912,6 +2042,7 @@ export function installTranscript(pi: ExtensionAPI): void {
 		const wrapResultComponent = (comp: ComponentLike): ComponentLike => {
 			componentHitTests.set(comp, (localY) => {
 				if (showBottomCollapse && resultBottomCollapseRows.get(toolCallId) === localY) return true;
+				if (localY === 0 && resultSubagentTargets.has(toolCallId)) return true;
 				if (nestedCount > 0 && nestedActions.has(localY)) return true;
 				return false;
 			});
@@ -1971,6 +2102,43 @@ export function installTranscript(pi: ExtensionAPI): void {
 					),
 			});
 		}
+
+		if (item && subagents?.isSubagentTool(item.toolName)) {
+			upstreamResultComponents.delete(toolCallId);
+			const isLaunch = subagents.isLaunchTool(item.toolName);
+			return wrapResultComponent({
+				invalidate() {},
+				handleMouse: (event: unknown) => handleResultMouse(undefined, event) as undefined,
+				render: (width: number) => {
+					const run = subagents.resolveForCall(toolCallId, item.toolName, item.args, result);
+					if (isLaunch || run) {
+						resultSubagentTargets.set(toolCallId, { taskId: run?.id, toolCallId });
+					} else {
+						resultSubagentTargets.delete(toolCallId);
+					}
+					const body = isLaunch
+						? subagents.renderInlineExpanded(
+								run,
+								item.toolName,
+								item.args,
+								result,
+								options.isPartial,
+								theme as SubagentThemeLike | undefined,
+								width,
+							)
+						: subagents.renderAuxExpanded(
+								item.toolName,
+								run,
+								result,
+								theme as SubagentThemeLike | undefined,
+								width,
+							);
+					return renderWithFooter(body, width);
+				},
+			});
+		}
+
+		resultSubagentTargets.delete(toolCallId);
 
 		if (upstream?.renderResult) {
 			const nextOpts = expandedByHost ? options : { ...options, expanded: true };
@@ -2049,6 +2217,8 @@ export function installTranscript(pi: ExtensionAPI): void {
 			hostPhase = "inactive";
 			tuiActive = false;
 			activeCtx = undefined;
+			unsubSubagents?.();
+			unsubSubagents = undefined;
 			clearTransientState();
 			nestedTools.clear();
 			removePatches();
@@ -2065,7 +2235,31 @@ export function installTranscript(pi: ExtensionAPI): void {
 		clearTransientState();
 		nestedTools.clear();
 		installAssistantPatches();
+		unsubSubagents?.();
+		unsubSubagents = subagents?.subscribe(() => {
+			if (!tuiActive || renderDepth > 0) return;
+			const invalidatedGroups = new Set<string>();
+			let touched = false;
+			for (const callId of subagentCallIds) {
+				const grp = timeline.getGroupForCall(callId);
+				if (grp && currentMode === "clean") {
+					if (!invalidatedGroups.has(grp.id)) {
+						invalidatedGroups.add(grp.id);
+						invalidateGroup(grp.id);
+						touched = true;
+					}
+				} else {
+					invalidateTool(callId);
+					touched = true;
+				}
+			}
+			if (touched) {
+				activeCtx?.ui?.requestRender?.();
+				pi.events.emit("agent-skills:ui:request-render", {});
+			}
+		});
 		timeline.restoreFromEntries(ctx.sessionManager.getBranch());
+		syncSubagentCallIdsFromTimeline();
 		if (preBoundInvalidators) {
 			for (const [toolCallId, fn] of preBoundInvalidators) {
 				const group = timeline.getGroupForCall(toolCallId);
@@ -2084,6 +2278,7 @@ export function installTranscript(pi: ExtensionAPI): void {
 		clearTransientState();
 		nestedTools.clear();
 		timeline.restoreFromEntries(ctx.sessionManager.getBranch());
+		syncSubagentCallIdsFromTimeline();
 	});
 
 	pi.on("session_shutdown", () => {
@@ -2091,6 +2286,8 @@ export function installTranscript(pi: ExtensionAPI): void {
 		tuiActive = false;
 		activeCtx = undefined;
 		runStreaming = false;
+		unsubSubagents?.();
+		unsubSubagents = undefined;
 		clearTransientState();
 		nestedTools.clear();
 		timeline.settleRun(false);
@@ -2179,6 +2376,11 @@ export function installTranscript(pi: ExtensionAPI): void {
 				isPartial: true,
 				result: ev.partialResult as never,
 			});
+			if (subagents?.isSubagentTool(ev.toolName)) {
+				const grp = timeline.getGroupForCall(ev.toolCallId);
+				if (grp) invalidateGroup(grp.id);
+				else invalidateTool(ev.toolCallId);
+			}
 		}
 	});
 

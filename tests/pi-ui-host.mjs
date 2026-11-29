@@ -65,7 +65,7 @@ const toolExecMod = await import(
 );
 
 themeMod.initTheme(undefined, false);
-const { AssistantMessageComponent, InteractiveMode, UserMessageComponent } = codingAgentMod;
+const { AssistantMessageComponent, CustomMessageComponent, InteractiveMode, UserMessageComponent } = codingAgentMod;
 const { ToolExecutionComponent } = toolExecMod;
 
 const stripAnsi = (text) =>
@@ -106,6 +106,19 @@ const origAltMouseDesc = tuiMod?.TuiAltScreen
 const origAltSelDesc = tuiMod?.TuiAltScreen
   ? Object.getOwnPropertyDescriptor(tuiMod.TuiAltScreen.prototype, "handleSelectionMouseEvent")
   : undefined;
+function findProtoWithMethod(ctor, method) {
+  let proto = ctor?.prototype;
+  while (proto && proto !== Object.prototype) {
+    if (Object.prototype.hasOwnProperty.call(proto, method)) return proto;
+    proto = Object.getPrototypeOf(proto);
+  }
+  return undefined;
+}
+const tuiTermProto = tuiMod?.TuiAltScreen ? findProtoWithMethod(tuiMod.TuiAltScreen, "handleTerminalInput") : undefined;
+const origTuiTermInputDesc = tuiTermProto
+  ? Object.getOwnPropertyDescriptor(tuiTermProto, "handleTerminalInput")
+  : undefined;
+const origCustomRebuildDesc = Object.getOwnPropertyDescriptor(CustomMessageComponent.prototype, "rebuild");
 const origContainerRenderDesc = tuiMod?.Container
   ? Object.getOwnPropertyDescriptor(tuiMod.Container.prototype, "render")
   : undefined;
@@ -150,6 +163,11 @@ const allPrototypesRestored = () =>
     (sameDesc(tuiMod.TuiAltScreen.prototype, "handleMouseEvent", origAltMouseDesc) &&
       sameDesc(tuiMod.TuiAltScreen.prototype, "handleSelectionMouseEvent", origAltSelDesc) &&
       !(REGISTRY_SYM in tuiMod.TuiAltScreen.prototype))) &&
+  (!tuiTermProto ||
+    (sameDesc(tuiTermProto, "handleTerminalInput", origTuiTermInputDesc) &&
+      !(REGISTRY_SYM in tuiTermProto))) &&
+  sameDesc(CustomMessageComponent.prototype, "rebuild", origCustomRebuildDesc) &&
+  !(REGISTRY_SYM in CustomMessageComponent.prototype) &&
   (!tuiMod?.Container ||
     (sameDesc(tuiMod.Container.prototype, "render", origContainerRenderDesc) &&
       !(REGISTRY_SYM in tuiMod.Container.prototype))) &&
@@ -162,6 +180,7 @@ const allPrototypesRestored = () =>
 function createMockPi() {
   const handlers = new Map();
   const commands = new Map();
+  const shortcuts = new Map();
   const toolRenderers = [];
   const registerToolCalls = [];
   const bus = new Map();
@@ -174,7 +193,9 @@ function createMockPi() {
     registerCommand(name, def) {
       commands.set(name, def);
     },
-    registerShortcut() {},
+    registerShortcut(key, def) {
+      shortcuts.set(key, def);
+    },
     registerTool(def) {
       registerToolCalls.push(def?.name ?? "unknown");
     },
@@ -219,7 +240,7 @@ function createMockPi() {
     return await def.handler(args, ctx);
   };
 
-  return { api, emit, runCommand, registerToolCalls, resolveToolRenderer };
+  return { api, emit, runCommand, commands, shortcuts, registerToolCalls, resolveToolRenderer };
 }
 
 function createFakeTui() {
@@ -327,6 +348,13 @@ try {
   uiFactory(harness.api);
 
   check("UI 扩展从未调用 registerTool", harness.registerToolCalls.length === 0, JSON.stringify(harness.registerToolCalls));
+  check(
+    "命令与快捷键注册无冲突（提供 /agents + alt+a，不注册 /subagents + ctrl+,）",
+    harness.commands.has("agents") &&
+      harness.shortcuts.has("alt+a") &&
+      !harness.commands.has("subagents") &&
+      !harness.shortcuts.has("ctrl+,"),
+  );
 
   // ---- A. RPC 模式零副作用 ----
   const rpcCtx = makeCtx("rpc");
@@ -1983,6 +2011,280 @@ try {
   check(
     "/resume 实例 session_shutdown 还原全部原型且 toolRenderer 恢复透传",
     allPrototypesRestored() && resumedHarness.resolveToolRenderer("codemode", undefined) === undefined,
+  );
+
+  // ---- K. Subagent 统一入口、对话流与侧栏直达、CustomMessage 无边框与宿主鼠标劫持隔离 ----
+  const subHarness = createMockPi();
+  uiFactory(subHarness.api);
+  const subCtx = makeCtx("tui");
+  const openedOverlays = [];
+  let sidebarOverlayComp = null;
+  subCtx.ui.custom = (factory, opts) => {
+    // 跳过 Atelier 持久化侧栏 overlay，捕获并保持交互式 Subagent Viewer 句柄以验证单实例防叠加
+    if (opts?.overlayOptions && typeof opts.overlayOptions === "function") {
+      sidebarOverlayComp = factory(subCtx.fakeTui, subCtx.ui.theme, {}, () => {});
+      return new Promise(() => {});
+    }
+    return new Promise((resolve) => {
+      const comp = factory(subCtx.fakeTui, subCtx.ui.theme, {}, () => resolve(undefined));
+      openedOverlays.push({ comp, done: () => resolve(undefined) });
+    });
+  };
+  await subHarness.emit("session_start", { reason: "startup" }, subCtx);
+
+  const subMsg = {
+    role: "assistant",
+    id: "sub-host-msg",
+    timestamp: 10001,
+    content: [
+      { type: "toolCall", id: "sub-host-call-1", name: "subagent_run", arguments: { agent: "explore", display_name: "中文子代理排查" } },
+      { type: "toolCall", id: "sub-host-call-2", name: "bg_delegate", arguments: { name: "后台代码审查" } },
+    ],
+  };
+  const subRes1 = {
+    role: "toolResult",
+    toolCallId: "sub-host-call-1",
+    toolName: "subagent_run",
+    isError: false,
+    content: [{ type: "text", text: "子代理一完成：**定位**中文算宽 bug\n\n- 第一项验证" }],
+    details: { task: { id: "subtask_host_1", agent: "explore", display_name: "中文子代理排查", status: "completed", result: "**定位**中文算宽 bug\n\n- 第一项验证" } },
+  };
+  const subRes2 = {
+    role: "toolResult",
+    toolCallId: "sub-host-call-2",
+    toolName: "bg_delegate",
+    isError: false,
+    content: [{ type: "text", text: "delegate ok" }],
+    details: { task: { id: "deleg_host_2", name: "后台代码审查", status: "running", delegate: { route: { qualifiedId: "gpt-6" } } } },
+  };
+
+  await subHarness.emit("agent_start", {}, subCtx);
+  await subHarness.emit("message_update", { message: subMsg }, subCtx);
+  await subHarness.emit("tool_execution_start", { toolCallId: "sub-host-call-1", toolName: "subagent_run", args: subMsg.content[0].arguments }, subCtx);
+  await subHarness.emit("tool_execution_end", { toolCallId: "sub-host-call-1", toolName: "subagent_run", args: subMsg.content[0].arguments, result: subRes1, isError: false }, subCtx);
+  await subHarness.emit("tool_execution_start", { toolCallId: "sub-host-call-2", toolName: "bg_delegate", args: subMsg.content[1].arguments }, subCtx);
+  await subHarness.emit("tool_execution_end", { toolCallId: "sub-host-call-2", toolName: "bg_delegate", args: subMsg.content[1].arguments, result: subRes2, isError: false }, subCtx);
+  await subHarness.emit("agent_end", {}, subCtx);
+
+  const subRenderer1 = subHarness.resolveToolRenderer("subagent_run", {
+    renderShell: "default",
+    renderResult: () => ({ render: () => ["╭─ broken upstream ─╮", "│ bad box │", "╰───────────────────╯"], invalidate() {} }),
+  });
+  const subRenderer2 = subHarness.resolveToolRenderer("bg_delegate", undefined);
+  const fakeTcUi = { requestRender() {} };
+  const tcSub1 = new ToolExecutionComponent("subagent_run", "sub-host-call-1", subMsg.content[0].arguments, { outputPad: 0 }, subRenderer1, fakeTcUi, workDir);
+  tcSub1.updateResult(subRes1, false);
+  const tcSub2 = new ToolExecutionComponent("bg_delegate", "sub-host-call-2", subMsg.content[1].arguments, { outputPad: 0 }, subRenderer2, fakeTcUi, workDir);
+  tcSub2.updateResult(subRes2, false);
+
+  await subHarness.runCommand("fold", "clean", subCtx);
+  const cleanAnchorLines = tcSub1.render(90).map(stripAnsi);
+  const cleanRow1Idx = cleanAnchorLines.findIndex((l) => l.includes("中文子代理排查"));
+  const cleanRow2Idx = cleanAnchorLines.findIndex((l) => l.includes("后台代码审查"));
+
+  // 验证单击 folded 子代理行经由 ToolExecutionComponent.handleMouse 直接打开单个无边框 Viewer，再点第二行切换任务而不叠开第二层 overlay
+  tcSub1.handleMouse({ type: "click", button: "left", x: 10, y: cleanRow1Idx, width: 90, height: cleanAnchorLines.length });
+  await new Promise((r) => setTimeout(r, 10));
+  const viewerLinesFirst = openedOverlays[0]?.comp?.render?.(110)?.map(stripAnsi) ?? [];
+  tcSub1.handleMouse({ type: "click", button: "left", x: 10, y: cleanRow2Idx, width: 90, height: cleanAnchorLines.length });
+  await new Promise((r) => setTimeout(r, 10));
+  const viewerLinesSecond = openedOverlays[0]?.comp?.render?.(110)?.map(stripAnsi) ?? [];
+  openedOverlays[0]?.done?.();
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Ctrl+O 展开态不渲染上游 broken box，保持无框且首行 [打开详情 ↗] 可用
+  tcSub1.setExpanded(true);
+  const expandedSub1 = tcSub1.render(90).map(stripAnsi);
+
+  // subagent-completion 自定义消息自动走无框渲染且可点击打开 Viewer
+  const cmNotice = new CustomMessageComponent({
+    role: "custom",
+    customType: "subagent-completion",
+    details: { task: { id: "subtask_host_1", agent: "explore", display_name: "完成卡片测试", status: "completed", result: "完毕" } },
+    content: "raw",
+  });
+  const cmRendered = cmNotice.render(80).map(stripAnsi);
+  const cmNoticeRow = cmRendered.findIndex((l) => l.includes("完成卡片测试"));
+  cmNotice.handleMouse({ type: "click", button: "left", x: 5, y: cmNoticeRow, width: 80, height: cmRendered.length });
+  await new Promise((r) => setTimeout(r, 10));
+  const cmViewerLines = openedOverlays[1]?.comp?.render?.(110)?.map(stripAnsi) ?? [];
+  openedOverlays[1]?.done?.();
+  await new Promise((r) => setTimeout(r, 10));
+
+  // 验证 thinking + subagent_run 同组时在 clean 折叠态直接呈现子代理行且点击直开 Viewer（P1 + P2-2）
+  const thinkSubMsg = {
+    role: "assistant",
+    id: "think-sub-msg",
+    timestamp: 10002,
+    content: [
+      { type: "thinking", thinking: "先推理再派发子代理" },
+      { type: "toolCall", id: "think-sub-call-1", name: "subagent_run", arguments: { agent: "explore", display_name: "先思考再子代理任务" } },
+    ],
+  };
+  const thinkSubRes = {
+    role: "toolResult",
+    toolCallId: "think-sub-call-1",
+    toolName: "subagent_run",
+    isError: false,
+    content: [{ type: "text", text: "先思考组完成结果" }],
+    details: { task: { id: "subtask_think_1", agent: "explore", display_name: "先思考再子代理任务", status: "completed", result: "先思考组完成结果" } },
+  };
+  await subHarness.emit("agent_start", {}, subCtx);
+  const amThinkSub = new AssistantMessageComponent(thinkSubMsg, false);
+  await subHarness.emit("message_update", { message: thinkSubMsg }, subCtx);
+  await subHarness.emit("tool_execution_start", { toolCallId: "think-sub-call-1", toolName: "subagent_run", args: thinkSubMsg.content[1].arguments }, subCtx);
+  await subHarness.emit("tool_execution_end", { toolCallId: "think-sub-call-1", toolName: "subagent_run", args: thinkSubMsg.content[1].arguments, result: thinkSubRes, isError: false }, subCtx);
+  await subHarness.emit("agent_end", {}, subCtx);
+
+  const tcThinkSub = new ToolExecutionComponent("subagent_run", "think-sub-call-1", thinkSubMsg.content[1].arguments, { outputPad: 0 }, subRenderer1, fakeTcUi, workDir);
+  tcThinkSub.updateResult(thinkSubRes, false);
+  const thinkSiblingCollapsed = tcThinkSub.render(90).map(stripAnsi);
+  const amThinkAnchorLines = amThinkSub.render(90).map(stripAnsi);
+  const amSubRowIdx = amThinkAnchorLines.findIndex((l) => l.includes("先思考再子代理任务") && l.includes("✓ completed"));
+  amThinkSub.handleMouse({ type: "click", button: "left", x: 10, y: amSubRowIdx, width: 90, height: amThinkAnchorLines.length });
+  await new Promise((r) => setTimeout(r, 10));
+  const thinkViewerLines = openedOverlays[2]?.comp?.render?.(110)?.map(stripAnsi) ?? [];
+  openedOverlays[2]?.done?.();
+  await new Promise((r) => setTimeout(r, 10));
+
+  // P2-2: 后台工具状态变更通知必须触发 TUI requestRender（不依赖侧栏开着）且实际把行更新为 ✓ completed
+  let subRequestRenders = 0;
+  const origSubRequestRender = subCtx.ui.requestRender;
+  subCtx.ui.requestRender = (...a) => {
+    subRequestRenders += 1;
+    return origSubRequestRender?.(...a);
+  };
+  await subHarness.emit("tool_execution_update", {
+    toolCallId: "sub-host-call-2",
+    toolName: "bg_delegate",
+    args: subMsg.content[1].arguments,
+    partialResult: { details: { task: { id: "deleg_host_2", name: "后台代码审查", status: "completed" } } },
+  }, subCtx);
+  await subHarness.emit("tool_execution_end", {
+    toolCallId: "sub-host-call-3",
+    toolName: "bg_run",
+    args: { name: "宿主\t\u001b]8;;https://x\u0007\u009b31m\u001b(B命令日志", command: "echo hi" },
+    result: { content: [{ type: "text", text: "hi" }], details: { task: { id: "bghost3", name: "宿主\t\u001b]8;;https://x\u0007\u009b31m\u001b(B命令日志", command: "echo hi", status: "completed" } } },
+    isError: false,
+  }, subCtx);
+  const sidebarSubRaw = sidebarOverlayComp?.render?.(34) ?? [];
+  const sidebarSubLines = sidebarSubRaw.map(stripAnsi);
+  subCtx.ui.requestRender = origSubRequestRender;
+  tcSub1.setExpanded(false);
+  const cleanAfterBgDone = tcSub1.render(90).map(stripAnsi);
+
+  // j0k3r 后台 widget SGR 鼠标劫持隔离 + session_shutdown 还原 + 二次 session_start 重装
+  const j0k3rMockListener = (data) => {
+    const widgetInputSuspensions = new Set();
+    const handleTerminalInput = (d) => d;
+    const showSubagentsPanel = () => {};
+    void widgetInputSuspensions;
+    void handleTerminalInput;
+    void showSubagentsPanel;
+    if (data.startsWith("\u001b[<0;")) return { consume: true };
+    return undefined;
+  };
+  let j0k3rAllowedOther = false;
+  if (tuiTermProto && typeof tuiTermProto.handleTerminalInput === "function") {
+    const hostMock = {
+      inputListeners: new Set([j0k3rMockListener, () => { j0k3rAllowedOther = true; return { consume: true }; }]),
+      consumeTerminalColorResponse: () => false,
+      consumeTerminalColorSchemeReport: () => false,
+    };
+    tuiTermProto.handleTerminalInput.call(hostMock, "\u001b[<0;12;8M");
+  }
+
+  await subHarness.emit("session_shutdown", {}, subCtx);
+  const cleanAfterSubShutdown = allPrototypesRestored();
+  await subHarness.emit("session_start", { reason: "resume" }, subCtx);
+  const cmReinstalled = new CustomMessageComponent({
+    role: "custom",
+    customType: "subagent-completion",
+    details: { task: { id: "subtask_host_1", agent: "explore", display_name: "重装验证", status: "completed", result: "完毕" } },
+    content: "raw",
+  }).render(80).map(stripAnsi);
+  await subHarness.emit("session_shutdown", {}, subCtx);
+  const cleanBeforePreBind = allPrototypesRestored();
+
+  // /resume pre-bind 场景（与 subHarness 严格串行，避免共享原型叠加）：session_start 前已渲染的子代理工具，重建后仍能响应异步完成刷新
+  const preBindSubHarness = createMockPi();
+  uiFactory(preBindSubHarness.api);
+  const preBindSubCtx = makeCtx("tui");
+  let preBindSubReqs = 0;
+  preBindSubCtx.ui.requestRender = () => {
+    preBindSubReqs += 1;
+  };
+  const preBindCall = {
+    role: "assistant",
+    id: "prebind-sub-msg",
+    timestamp: 10005,
+    content: [{ type: "toolCall", id: "prebind-sub-call", name: "subagent_run", arguments: { agent: "explore", display_name: "预挂载异步任务" } }],
+  };
+  const preBindInitRes = {
+    role: "toolResult",
+    toolCallId: "prebind-sub-call",
+    toolName: "subagent_run",
+    isError: false,
+    content: [{ type: "text", text: "started" }],
+    details: { task: { id: "subtask_prebind_1", agent: "explore", display_name: "预挂载异步任务", status: "running", started_at: "2026-11-30T00:10:00.000Z" } },
+  };
+  preBindSubCtx.branch.push(
+    { type: "message", message: { role: "user", content: "resume subagent" } },
+    { type: "message", message: preBindCall },
+    { type: "message", message: preBindInitRes },
+  );
+  const preBindSubDef = preBindSubHarness.resolveToolRenderer("subagent_run", undefined);
+  const tcPreSub = new ToolExecutionComponent("subagent_run", "prebind-sub-call", preBindCall.content[0].arguments, { outputPad: 0 }, preBindSubDef, fakeTcUi, workDir);
+  tcPreSub.updateResult(preBindInitRes, false);
+  tcPreSub.render(90);
+  await preBindSubHarness.emit("session_start", { reason: "resume" }, preBindSubCtx);
+  await preBindSubHarness.runCommand("fold", "clean", preBindSubCtx);
+  const reqsBeforeCompletion = preBindSubReqs;
+  await preBindSubHarness.emit("message_end", {
+    message: {
+      role: "custom",
+      customType: "subagent-completion",
+      details: { task: { id: "subtask_prebind_1", agent: "explore", display_name: "预挂载异步任务", status: "completed", started_at: "2026-11-30T00:10:00.000Z", result: "异步完成" } },
+    },
+  }, preBindSubCtx);
+  const preBindRenderedAfter = tcPreSub.render(90).map(stripAnsi);
+  await preBindSubHarness.emit("session_shutdown", {}, preBindSubCtx);
+
+  check(
+    "宿主 Subagent 统一接入：clean 单击直开、先思考同组可见可点、防幽灵与无ended_at收敛、completion 无框、SGR 隔离与重装还原",
+    cleanRow1Idx > 0 &&
+      cleanAnchorLines[cleanRow1Idx]?.includes("✓ completed") &&
+      cleanRow2Idx > cleanRow1Idx &&
+      openedOverlays.length === 3 &&
+      viewerLinesFirst.some((l) => l.includes("中文子代理排查")) &&
+      viewerLinesFirst.some((l) => l.includes("定位中文算宽 bug")) &&
+      viewerLinesFirst.some((l) => l.includes("第一项验证")) &&
+      sidebarSubLines.some((l) => l.includes("── bg shells")) &&
+      sidebarSubLines.some((l) => l.includes("3a · 1bg") || l.includes("2a · 1bg")) &&
+      sidebarSubLines.some((l) => l.includes("宿主 命令日志")) &&
+      sidebarSubRaw.every((l) => widthOf(l) <= 34 && !/\u001b\[[0-9;?]*[A-Za-ln-z~]|\u001b\]|\u009b|[\r\t\u0000-\u0008\u000b-\u001a\u001c-\u001f\u007f-\u009f]/.test(l)) &&
+      viewerLinesFirst.every((l) => !l.includes("tool:sub-host-call-1")) &&
+      viewerLinesFirst.every((l) => !hasBoxChars(l) && widthOf(l) <= 110) &&
+      viewerLinesSecond.some((l) => l.includes("后台代码审查")) &&
+      thinkSiblingCollapsed.length === 0 &&
+      amSubRowIdx > 1 &&
+      thinkViewerLines.some((l) => l.includes("先思考组完成结果")) &&
+      subRequestRenders >= 1 &&
+      cleanAfterBgDone.some((l) => l.includes("后台代码审查") && l.includes("✓ completed")) &&
+      cleanBeforePreBind &&
+      preBindSubReqs > reqsBeforeCompletion &&
+      preBindRenderedAfter.some((l) => l.includes("预挂载异步任务") && l.includes("✓ completed")) &&
+      expandedSub1.every((l) => !hasBoxChars(l) && !l.includes("broken upstream")) &&
+      expandedSub1.some((l) => l.includes("[打开详情 ↗]")) &&
+      cmNoticeRow >= 0 &&
+      cmRendered.some((l) => l.includes("完成卡片测试")) &&
+      cmRendered.every((l) => !hasBoxChars(l)) &&
+      cmViewerLines.some((l) => l.includes("完成卡片测试") || l.includes("中文子代理排查")) &&
+      (!tuiMod?.TuiAltScreen || j0k3rAllowedOther) &&
+      cleanAfterSubShutdown &&
+      cmReinstalled.some((l) => l.includes("重装验证")) &&
+      allPrototypesRestored(),
+    JSON.stringify({ cleanRow1Idx, cleanRow2Idx, overlayCount: openedOverlays.length, amSubRowIdx, subRequestRenders, cmNoticeRow, j0k3rAllowedOther, cleanAfterSubShutdown, cleanBeforePreBind }),
   );
 } finally {
   rmSync(agentDir, { recursive: true, force: true });

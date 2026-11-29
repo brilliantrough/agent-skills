@@ -46,6 +46,11 @@ export interface MouseResult {
 	render?: boolean;
 }
 
+export interface SidebarRowAction {
+	readonly kind: "open-subagent";
+	readonly taskId?: string;
+}
+
 /** TOOLS 面板的展开/收起行,如 `│ 39 / 45 active   ▸ │`(面板行带边框)。 */
 const DISCLOSURE = /^[│|\s]*\d+\s*\/\s*\d+\s*active\s*[▸▾][│|\s]*$/;
 
@@ -132,12 +137,19 @@ export function shapeLines(
 	collapsed: ReadonlySet<string>,
 	sections?: readonly PanelBlock[],
 	width?: number,
-): { lines: string[]; panelRows: Map<number, string>; disclosureRows: Set<number> } {
+	rowActions?: ReadonlyMap<number, SidebarRowAction>,
+): {
+	lines: string[];
+	panelRows: Map<number, string>;
+	disclosureRows: Set<number>;
+	actionRows: Map<number, SidebarRowAction>;
+} {
 	const blocks = sections && sections.length > 0 ? sections : panelBlocks(lines);
 	const skip = new Set<number>();
 	const output: string[] = [];
 	const panelRows = new Map<number, string>();
 	const disclosureRows = new Set<number>();
+	const actionRows = new Map<number, SidebarRowAction>();
 	for (const [row, line] of lines.entries()) {
 		if (skip.has(row)) continue;
 		const block = blocks.find((candidate) => candidate.headerRow === row);
@@ -151,10 +163,13 @@ export function shapeLines(
 			}
 		} else if (DISCLOSURE.test(line.replace(ANSI, ""))) {
 			disclosureRows.add(output.length);
+		} else {
+			const action = rowActions?.get(row);
+			if (action) actionRows.set(output.length, action);
 		}
 		output.push(width !== undefined ? truncateDisplayWidth(line, width, "") : line);
 	}
-	return { lines: output, panelRows, disclosureRows };
+	return { lines: output, panelRows, disclosureRows, actionRows };
 }
 
 export interface CollapsibleOptions {
@@ -164,6 +179,9 @@ export interface CollapsibleOptions {
 	getHoverBgOpen?(): string | undefined;
 	/** 渲染侧同步给出的结构化分节坐标（minimal 风格无 ── 时使用）。 */
 	getSections?(): readonly PanelBlock[];
+	/** 渲染侧同步给出的动作行映射（如 Subagent 列表项单击打开详情）。 */
+	getRowActions?(): ReadonlyMap<number, SidebarRowAction>;
+	onRowAction?(action: SidebarRowAction): void;
 }
 
 /** 行内可能带 \x1b[0m 重置，重置后重新铺上背景色，保证整行都在高亮里。 */
@@ -191,14 +209,26 @@ export function withCollapsiblePanels(
 ): CollapsibleComponent {
 	let panelRows = new Map<number, string>();
 	let disclosureRows = new Set<number>();
+	let actionRows = new Map<number, SidebarRowAction>();
 	let hoverRow: number | undefined;
 	return {
 		render(width: number): string[] {
-			const shaped = shapeLines(inner.render(width), readCollapsedPanels(), options.getSections?.(), width);
+			const shaped = shapeLines(
+				inner.render(width),
+				readCollapsedPanels(),
+				options.getSections?.(),
+				width,
+				options.getRowActions?.(),
+			);
 			panelRows = shaped.panelRows;
 			disclosureRows = shaped.disclosureRows;
+			actionRows = shaped.actionRows;
 			const bgOpen = configuredSidebarHover() ? options.getHoverBgOpen?.() : undefined;
-			if (bgOpen && hoverRow !== undefined && (panelRows.has(hoverRow) || disclosureRows.has(hoverRow))) {
+			if (
+				bgOpen &&
+				hoverRow !== undefined &&
+				(panelRows.has(hoverRow) || disclosureRows.has(hoverRow) || actionRows.has(hoverRow))
+			) {
 				const lines = shaped.lines.slice();
 				lines[hoverRow] = hoverHighlight(lines[hoverRow], bgOpen);
 				return lines;
@@ -213,13 +243,19 @@ export function withCollapsiblePanels(
 			// 所有悬浮事件全部挡掉。
 			if (event.type === "move") {
 				if (!configuredSidebarHover() || !options.getHoverBgOpen) return undefined;
-				const next = panelRows.has(event.y) || disclosureRows.has(event.y) ? event.y : undefined;
+				const next =
+					panelRows.has(event.y) || disclosureRows.has(event.y) || actionRows.has(event.y)
+						? event.y
+						: undefined;
 				if (next === hoverRow) return { handled: true };
 				hoverRow = next;
 				return { handled: true, render: true };
 			}
 			if (event.button && event.button !== "left") return undefined;
-			if (event.type === "press" && (panelRows.has(event.y) || disclosureRows.has(event.y))) {
+			if (
+				event.type === "press" &&
+				(panelRows.has(event.y) || disclosureRows.has(event.y) || actionRows.has(event.y))
+			) {
 				// 吃掉 press：不要再开始文本选区；同时让 pi-tui 记住按下的目标，
 				// 这样松手时的 click 会回到这里。
 				return { handled: true };
@@ -227,6 +263,11 @@ export function withCollapsiblePanels(
 			if (event.type !== "click") return undefined;
 			if (disclosureRows.has(event.y)) {
 				options.onToggleToolNames?.();
+				return { handled: true, render: true };
+			}
+			const rowAction = actionRows.get(event.y);
+			if (rowAction) {
+				options.onRowAction?.(rowAction);
 				return { handled: true, render: true };
 			}
 			const key = panelRows.get(event.y);

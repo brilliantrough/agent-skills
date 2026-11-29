@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "ui-test-"));
 process.env.AGENT_DIR = dir;
 
-function load(rel) {
+const load = (rel) => {
   const source = readFileSync(join(root, rel), "utf8")
     .replace(/^import \{[^}]*\} from "@earendil-works\/pi-coding-agent";$/gm, "")
     // 同级 atelier 模块(只有注册函数):给个空实现,避免临时目录里解析相对路径
@@ -23,7 +23,7 @@ function load(rel) {
   const file = join(dir, rel.split("/").pop().replace(/\.ts$/, "") + ".ts");
   writeFileSync(file, source);
   return import(pathToFileURL(file).href);
-}
+};
 
 const C = "\u001b[36m";
 const R = "\u001b[0m";
@@ -210,6 +210,48 @@ if (dispatchMouseEvent) {
     return plain.length <= tightW && plain.includes("Context ▸");
   });
   check("极窄宽度 (24/28/30) minimal 折叠标题不溢出 width", tightOk);
+}
+
+// Subagent 动作行：上方区块折叠后动作行坐标精确重映射，click 触发 onRowAction 且不会写进折叠状态。
+{
+  writeFileSync(config, JSON.stringify({ clearSelectionOnRelease: true }, null, 2));
+  const mixedLines = [
+    ...panel("TASKS · 1/2", ["▶ first todo"]),
+    "  Subagents              1 live",
+    "  ◐ 中文子任务             8s  ",
+    "  ✓ delegate:调查       24s   ",
+    "                               ",
+  ];
+  const sections = [
+    { key: "TASKS", title: "Tasks", headerRow: 0, endRow: 1 },
+    { key: "SUBAGENTS", title: "Subagents", headerRow: 3, endRow: 5 },
+  ];
+  const rawActions = new Map([
+    [4, { kind: "open-subagent", taskId: "sub-1" }],
+    [5, { kind: "open-subagent", taskId: "deleg-1" }],
+  ]);
+  const opened = [];
+  const subComp = withCollapsiblePanels(
+    { render: () => mixedLines, invalidate() {} },
+    {
+      getSections: () => sections,
+      getRowActions: () => rawActions,
+      onRowAction: (action) => opened.push(action),
+    },
+  );
+  subComp.render(40);
+  check("Subagent 动作行 press 被吸收", subComp.handleMouse({ type: "press", y: 4 })?.handled === true);
+  check("Subagent 未折叠单击命中 sub-1", subComp.handleMouse({ type: "click", y: 4 })?.render === true && opened[0]?.taskId === "sub-1");
+  // 折叠上方 TASKS 区块后，原本在 row 5 的 deleg-1 上移至 row 4。
+  subComp.handleMouse({ type: "click", y: 0 });
+  const foldedOut = subComp.render(40);
+  const delegRow = foldedOut.findIndex((l) => l.includes("delegate:调查"));
+  subComp.handleMouse({ type: "click", y: delegRow });
+  check(
+    "上方区块折叠后 Subagent 行坐标自动重映射且不写 folded 状态",
+    delegRow === 4 && opened[1]?.taskId === "deleg-1" && !readCollapsedPanels().has("SUBAGENTS"),
+    JSON.stringify({ delegRow, opened }),
+  );
 }
 
 // 隔离环境:用临时 settings.json 与包目录验证真实 installedPackages()。

@@ -5,12 +5,28 @@
  * - 验证工具分组状态收敛（无空 `()`、无假死 Running、区分 $/Read/Edit +A -D/⚙ MCP）
  * - 验证无边框契约（不含 ╭╮╰╯│）、sync session_start 与零 setInterval。
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const stateMod = await import(pathToFileURL(join(root, "pi/extensions/ui/transcript-state.ts")).href);
+const tmpSubStage = mkdtempSync(join(tmpdir(), "ui-tr-sub-"));
+mkdirSync(join(tmpSubStage, "subagents"), { recursive: true });
+for (const rel of [
+  "transcript-state.ts",
+  "subagents/types.ts",
+  "subagents/sources.ts",
+  "subagents/transcript-card.ts",
+]) {
+  writeFileSync(
+    join(tmpSubStage, rel),
+    readFileSync(join(root, "pi/extensions/ui", rel), "utf8").replace(/(from\s+["']\.[^"']+)\.js(["'])/g, "$1.ts$2"),
+  );
+}
+const stateMod = await import(pathToFileURL(join(tmpSubStage, "transcript-state.ts")).href);
+const subagentSourcesMod = await import(pathToFileURL(join(tmpSubStage, "subagents/sources.ts")).href);
+const subagentCardMod = await import(pathToFileURL(join(tmpSubStage, "subagents/transcript-card.ts")).href);
 const {
   TranscriptTimeline,
   assistantMessageKey,
@@ -25,6 +41,7 @@ const {
   formatToolResultLines,
   formatToolSummaryRow,
   normalizeTranscriptMode,
+  padDisplayWidth,
   thinkingSignature,
 } = stateMod;
 
@@ -396,7 +413,76 @@ const hasBoxChars = (s) => /[╭╮╰╯│]/.test(s);
     keyBeforePush === keyAfterPush && keyBeforePush.startsWith("obj:"),
     JSON.stringify({ keyBeforePush, keyAfterPush }),
   );
+
+  // 4) Subagent 工具提取与无边框卡片宽度守卫 + padDisplayWidth 精确对齐。
+  const { extractSubagentFromTool } = subagentSourcesMod;
+  const { renderSubagentCompactRow, renderSubagentInlineExpanded, renderSubagentAuxExpanded } = subagentCardMod;
+  const subExt = extractSubagentFromTool({
+    toolCallId: "sub-tc-1",
+    toolName: "subagent_run",
+    args: { agent: "explore", display_name: "中文子代理调研", task: "检查布局对齐" },
+    isPartial: false,
+    result: {
+      isError: false,
+      details: {
+        task: { id: "subtask_exp_1", agent: "explore", display_name: "中文子代理调研", status: "completed", usage: { turns: 4 }, result: "完成中文分析" },
+      },
+    },
+  });
+  const bgExt = extractSubagentFromTool({
+    toolCallId: "bg-tc-1",
+    toolName: "bg_delegate",
+    args: { name: "后台委托校验" },
+    isPartial: true,
+    result: { details: { task: { id: "deleg-ui-1", name: "后台委托校验", status: "running", delegate: { route: { qualifiedId: "gpt-6" } } } } },
+  });
+  const padded = padDisplayWidth("中文A", 8);
+  const compactRow = renderSubagentCompactRow(subExt.primary, "subagent_run", {}, undefined, 50, { indent: "  " });
+  const expandedRows = renderSubagentInlineExpanded(bgExt.primary, "bg_delegate", {}, undefined, true, undefined, 50);
+  const auxRows = renderSubagentAuxExpanded("subagent_status", subExt.primary, { content: [{ type: "text", text: "status ok" }] }, undefined, 50);
+  const allSubLines = [compactRow, ...expandedRows, ...auxRows];
+  check(
+    "Subagent 提取、无边框卡片行宽 <= width 且 padDisplayWidth 按终端列数对齐",
+    subExt.primary?.id === "subtask_exp_1" &&
+      bgExt.primary?.provider === "bg-delegate" &&
+      displayWidth(padded) === 8 &&
+      allSubLines.every((l) => displayWidth(l) <= 50 && !hasBoxChars(l)),
+    JSON.stringify({ paddedWidth: displayWidth(padded), compactRow, subId: subExt.primary?.id }),
+  );
+
+  const { sanitizeTerminalText } = stateMod;
+  const ctrlCases = {
+    unclosedOsc: sanitizeTerminalText("pre\u001b]8;;https://evil.com") === "pre",
+    oscBeforeCsi: sanitizeTerminalText("pre\u001b]8;;https://evil.com\u001b[32mok") === "preok",
+    nfCharset: sanitizeTerminalText("\u001b(Bhello\u001b)0world") === "helloworld",
+    twoByteFpFs: sanitizeTerminalText("\u001b7foo\u001b8\u001bcbar\u001b=") === "foobar",
+    unclosedCsi: sanitizeTerminalText("abc\u001b[38;5") === "abc",
+  };
+  const cleanMultilineBash = extractBashCommandInline({ command: "echo\u001b[31m1\u001b[0m\t\u001b[2K\nline2" });
+  const dirtyLiveRun = {
+    id: "dirty-live-1",
+    provider: "j0k3r",
+    title: "运行中\u001b(B卡片",
+    agent: "explore",
+    status: "running",
+    liveTrail: ["step1\u001b[1G\u001b[Jbad", "cur\u001b]8;;https://x\u0007link\u001b]8;;\u0007\u001b[?25l"],
+    toolCallIds: [],
+  };
+  const inlineDirtyLines = renderSubagentInlineExpanded(dirtyLiveRun, "subagent_run", {}, undefined, true, undefined, 60);
+  const compactDirtyRow = renderSubagentCompactRow(undefined, "bg_run", { command: "echo\u001b[2K\u001b[?25lhi" }, undefined, 60);
+  const rawCtrlRe = /[\u001b\u009b\r\t\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
+  check(
+    "sanitizeTerminalText 与 Subagent 卡片完整剥离未闭合 OSC/CSI、nF/Fp 转义及 liveTrail 污染",
+    Object.values(ctrlCases).every(Boolean) &&
+      cleanMultilineBash === "echo1 … (+1 line)" &&
+      inlineDirtyLines.every((l) => displayWidth(l) <= 60 && !hasBoxChars(l) && !rawCtrlRe.test(l)) &&
+      displayWidth(compactDirtyRow) <= 60 &&
+      !hasBoxChars(compactDirtyRow) &&
+      !rawCtrlRe.test(compactDirtyRow),
+    JSON.stringify({ ctrlCases, cleanMultilineBash, inlineDirtyLines, compactDirtyRow }),
+  );
 }
 
+rmSync(tmpSubStage, { recursive: true, force: true });
 console.log(failures ? `\nFAIL: ${failures} 项未通过` : "\nPASS: 无边框转录状态与同步启动契约");
 process.exit(failures ? 1 : 0);

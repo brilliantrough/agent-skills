@@ -1,6 +1,7 @@
 import type { DENSITIES, FOOTER_FIELD_IDS, PRODUCT_SEGMENT_ORDER, TEMPLATE_NAMES } from "./display.js";
 import type { BUILTIN_SIDEBAR_PANEL_IDS } from "./sidebar-panels.js";
 import type { PrefillView } from "./prefill.js";
+import type { SubagentRunSummary } from "../../subagents/types.js";
 import type { SubagentUsageSnapshot } from "./subagent-usage.js";
 import type { WorkspacePulseData } from "./workspace-pulse.js";
 
@@ -140,6 +141,7 @@ export interface AtelierState {
 	workspacePulse: WorkspacePulseState;
 	metrics: AtelierMetrics;
 	subagentUsage?: SubagentUsageSnapshot;
+	subagentRuns?: readonly SubagentRunSummary[];
 	extensionStatuses: readonly string[];
 }
 

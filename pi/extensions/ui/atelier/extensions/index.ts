@@ -68,6 +68,8 @@ import { openSubagentUsage } from "../src/subagent-usage-view.js";
 import { errorMessage, isColorEnabled, isRecord } from "../src/text.js";
 import { reconstructTodos, todosFromDetails } from "../src/todos.js";
 import type { AtelierConfig, AtelierState, FooterState, NormalizedTodo } from "../src/types.js";
+import type { SubagentSidebarBridge } from "../../subagents/types.js";
+import { isActiveSubagentStatus } from "../../subagents/types.js";
 
 // Public sidebar contribution protocol for other extensions.
 export type {
@@ -144,6 +146,7 @@ export interface AtelierExtensionDependencies {
 	saveConfigPatch?: typeof saveUserConfigPatch;
 	notificationPlatform?: NodeJS.Platform;
 	spawnNotificationProcess?: SpawnNotificationProcess;
+	subagents?: SubagentSidebarBridge;
 }
 
 interface ActiveSession {
@@ -276,8 +279,13 @@ export default function atelierExtension(
 		const sessionRecap = isSessionPanelVisible(targetSession)
 			? currentSessionRecap(targetSession)
 			: undefined;
+		const subagentRuns = dependencies.subagents?.getRuns();
 		return buildSidebarSnapshot({
-			state: { ...runtime.getState(), extensionStatuses: targetSession.extensionStatuses },
+			state: {
+				...runtime.getState(),
+				...(subagentRuns ? { subagentRuns } : {}),
+				extensionStatuses: targetSession.extensionStatuses,
+			},
 			...(sessionName ? { sessionName } : {}),
 			activeToolCount: activeTools.length,
 			availableToolCount: pi.getAllTools().length,
@@ -734,6 +742,10 @@ export default function atelierExtension(
 			fold: async (ctx, args) => {
 				await handleTranscriptFoldCommand(ctx, args.join(" "));
 			},
+			agents: async (ctx, args) => {
+				if (dependencies.subagents) await dependencies.subagents.openViewer(args[0]);
+				else ctx.ui.notify("Subagent viewer unavailable", "info");
+			},
 		} satisfies Record<string, CommandHandler>),
 	);
 
@@ -885,6 +897,8 @@ export default function atelierExtension(
 			},
 		});
 		cleanup.push(() => recapRunner.cancel());
+		const hasActiveSubagents = (): boolean =>
+			Boolean(dependencies.subagents?.getRuns().some((run) => isActiveSubagentStatus(run.status)));
 		const sidebar = createSidebarController({
 			ctx,
 			getSnapshot: () => {
@@ -897,10 +911,17 @@ export default function atelierExtension(
 			shouldAnimate: () =>
 				enabled &&
 				isPublished() &&
-				(runActivity.isRunning() || isCompletionGlowing(runActivity.getSnapshot(), Date.now())),
+				(runActivity.isRunning() || isCompletionGlowing(runActivity.getSnapshot(), Date.now()) || hasActiveSubagents()),
 			onToggleToolNames: () => {
 				const current = activeSession;
 				if (current?.token === token) void setSidebarToolNames(ctx, undefined, current);
+			},
+			onRowAction: (action) => {
+				const current = activeSession;
+				if (!current || current.token !== token) return;
+				if (action.kind === "open-subagent") {
+					void dependencies.subagents?.openViewer(action.taskId);
+				}
 			},
 			initialWidth: config.sidebarWidth,
 			onResizeCommit: (width) => {
@@ -910,6 +931,14 @@ export default function atelierExtension(
 			onWarning: (message) => ctx.ui.notify(message, "warning"),
 			onError: (error) => ctx.ui.notify(`Agent Skills UI sidebar failed: ${errorMessage(error)}`, "error"),
 		});
+		if (dependencies.subagents) {
+			cleanup.push(
+				dependencies.subagents.subscribe(() => {
+					const current = activeSession;
+					if (current?.token === token) current.sidebar.requestRender();
+				}),
+			);
+		}
 		cleanup.push(() => sidebar.dispose());
 		const overlayCancellations = new Set<() => void>();
 		return {

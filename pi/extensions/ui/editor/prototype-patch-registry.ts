@@ -17,7 +17,9 @@ type PrototypePatchAdapter =
 	| "message-actions-user-render"
 	| "message-actions-user-mouse"
 	| "message-actions-assistant-render"
-	| "message-actions-assistant-mouse";
+	| "message-actions-assistant-mouse"
+	| "subagent-guard-terminal-input"
+	| "subagent-guard-completion-message";
 
 /** pi-tui 的 TuiMouseEventResult 最小形状：handled/capture/focus 至少其一才算被处理。 */
 export type MouseEventResult =
@@ -26,7 +28,7 @@ export type MouseEventResult =
 
 type PrototypeResult = string[] | string | void | boolean | MouseEventResult;
 type PrototypeMethod = (this: unknown, ...args: unknown[]) => PrototypeResult;
-type PatchablePrototype = {
+export type PatchablePrototype = {
 	render?: (width: number) => string[];
 	invalidate?: () => void;
 	updateContent?: (...args: unknown[]) => void;
@@ -36,6 +38,8 @@ type PatchablePrototype = {
 	renderToken?: (...args: unknown[]) => string[];
 	renderList?: (...args: unknown[]) => string[];
 	renderInlineTokens?: (...args: unknown[]) => string;
+	handleTerminalInput?: (data: string) => unknown;
+	rebuild?: () => void;
 };
 
 export type PatchInvocation = {
@@ -63,7 +67,9 @@ type PatchMethod =
 	| "handleSelectionMouseEvent"
 	| "renderToken"
 	| "renderList"
-	| "renderInlineTokens";
+	| "renderInlineTokens"
+	| "handleTerminalInput"
+	| "rebuild";
 
 type PatchRecord = {
 	method: PatchMethod;

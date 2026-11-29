@@ -87,9 +87,71 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+const UNSAFE_TEXT_RE = /[\u001b\u009b\r\t\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
+const UNSAFE_LINE_RE = /[\u001b\u009b\r\n\t\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
+const FRAME_OVERWRITE_SPLIT_RE = /(?:\r|\u001b\[[01]?G(?:\u001b\[[02]?[KJ])*|\u001b\[2K)+/;
+const SGR_TOKEN_RE = /\u001b\[[0-9;]*m/g;
+
+function stripControlSequencesRaw(segment: string): string {
+	return segment
+		.replace(/\u001b[PX^_][\s\S]*?(?:\u001b\\|$)/g, "")
+		.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\|(?=\u001b)|$)/g, "")
+		.replace(/\u001b\[[0-?]*[ -/]*[@-~]?/g, "")
+		.replace(/\u009b[0-?]*[ -/]*[@-~]?/g, "")
+		.replace(/\u001b[ -/]+[0-~]/g, "")
+		.replace(/\u001b[0-~]/g, "")
+		.replace(/\t/g, "  ")
+		.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+}
+
+/** 清洗外部文本中的 ANSI/OSC/CSI 控制转义与覆盖式 `\r` 进度帧，仅保留安全可打印文本。 */
+export function sanitizeTerminalText(text: string): string {
+	if (!text || !UNSAFE_TEXT_RE.test(text)) return text;
+	const normalized = text.replace(/\r\n/g, "\n");
+	const outLines: string[] = [];
+	for (const rawLine of normalized.split("\n")) {
+		const frames = rawLine.split(FRAME_OVERWRITE_SPLIT_RE);
+		if (frames.length <= 1) {
+			outLines.push(stripControlSequencesRaw(rawLine));
+			continue;
+		}
+		let lastFrame = "";
+		for (const frame of frames) {
+			const cleaned = stripControlSequencesRaw(frame);
+			if (cleaned.length > 0) lastFrame = cleaned;
+		}
+		outLines.push(lastFrame);
+	}
+	return outLines.join("\n");
+}
+
+/** 单行终端控制隔离：保留合法 SGR 颜色序列，剔除光标移动/清屏/OSC/Tab 与残留 ESC。 */
+export function stripNonSgrTerminalControls(line: string): string {
+	if (!line || !UNSAFE_LINE_RE.test(line)) return line;
+	SGR_TOKEN_RE.lastIndex = 0;
+	let out = "";
+	let lastIdx = 0;
+	for (let match = SGR_TOKEN_RE.exec(line); match; match = SGR_TOKEN_RE.exec(line)) {
+		if (match.index > lastIdx) {
+			out += stripControlSequencesRaw(line.slice(lastIdx, match.index)).replace(/\n/g, " ");
+		}
+		out += match[0];
+		lastIdx = match.index + match[0].length;
+	}
+	if (lastIdx < line.length) {
+		out += stripControlSequencesRaw(line.slice(lastIdx)).replace(/\n/g, " ");
+	}
+	return out;
+}
+
+/** 清洗外部文本中的控制字符并将连续空白折合为单空格。 */
+export function sanitizeInlineText(text: string): string {
+	return sanitizeTerminalText(text).replace(/\s+/g, " ").trim();
+}
+
 function asInline(value: unknown, maxLen = 72): string {
 	if (typeof value !== "string") return "";
-	const collapsed = value.replace(/\s+/g, " ").trim();
+	const collapsed = sanitizeInlineText(value);
 	if (!collapsed) return "";
 	return truncateDisplayWidth(collapsed, maxLen, "…");
 }
@@ -172,14 +234,23 @@ export function truncateDisplayWidth(text: string, maxWidth: number, ellipsis = 
 	return hasAnsi ? `${clipped}\u001b[0m` : clipped;
 }
 
+/** 按终端真实列宽裁切并右补空格，确保输出宽度精确等于 `width`。 */
+export function padDisplayWidth(text: string, width: number): string {
+	if (width <= 0) return "";
+	const clipped = displayWidth(text) > width ? truncateDisplayWidth(text, width, "") : text;
+	const pad = Math.max(0, width - displayWidth(clipped));
+	return pad > 0 ? `${clipped}${" ".repeat(pad)}` : clipped;
+}
+
 /** 按终端真实列宽（CJK 计 2 列）软折行并加缩进，保证每行显示宽度 <= width。 */
 export function wrapIndentedLines(text: string, width: number, indent = "  "): string[] {
-	if (!text.trim()) return [];
+	const safeText = sanitizeTerminalText(text);
+	if (!safeText.trim()) return [];
 	const safeWidth = Math.max(4, Math.floor(width));
 	const effectiveIndent = safeWidth - displayWidth(indent) >= 2 ? indent : "";
 	const innerWidth = Math.max(2, safeWidth - displayWidth(effectiveIndent));
 	const out: string[] = [];
-	for (const rawLine of text.split(/\r?\n/)) {
+	for (const rawLine of safeText.split(/\r?\n/)) {
 		if (!rawLine.trim()) {
 			out.push("");
 			continue;
@@ -234,7 +305,8 @@ export function wrapIndentedLines(text: string, width: number, indent = "  "): s
 }
 
 export function firstNonEmptyLine(text: string, maxWidth = 64): string {
-	const line = text.split(/\r\n|\r|\n/).find((item) => item.trim())?.trim() ?? "";
+	const safeText = sanitizeTerminalText(text);
+	const line = safeText.split(/\r\n|\r|\n/).find((item) => item.trim())?.trim() ?? "";
 	if (!line) return "";
 	return truncateDisplayWidth(line, Math.max(1, maxWidth), "…");
 }
@@ -454,11 +526,12 @@ export interface ToolSummaryRowOptions {
 
 export function extractBashCommandInline(args: Record<string, unknown>, maxLen = 60): string {
 	const raw = typeof args.command === "string" ? args.command : typeof args.cmd === "string" ? args.cmd : "";
-	const lines = raw
+	const safeRaw = sanitizeTerminalText(raw);
+	const lines = safeRaw
 		.split(/\r\n|\r|\n/)
 		.map((line) => line.trim())
 		.filter(Boolean);
-	if (lines.length <= 1) return asInline(lines[0] ?? raw, maxLen) || "shell";
+	if (lines.length <= 1) return asInline(lines[0] ?? safeRaw, maxLen) || "shell";
 	const omitted = lines.length - 1;
 	const suffix = ` … (+${omitted} ${omitted === 1 ? "line" : "lines"})`;
 	const headBudget = Math.max(8, maxLen - displayWidth(suffix));

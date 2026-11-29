@@ -14,6 +14,10 @@
       "visible": true
     },
     {
+      "id": "subagents",
+      "visible": true
+    },
+    {
       "id": "context",
       "visible": true
     },

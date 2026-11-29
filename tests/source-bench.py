@@ -341,6 +341,13 @@ def pi_ui_static_contract():
         "pi/extensions/ui/panels.ts",
         "pi/extensions/ui/transcript.ts",
         "pi/extensions/ui/transcript-state.ts",
+        "pi/extensions/ui/subagents/types.ts",
+        "pi/extensions/ui/subagents/sources.ts",
+        "pi/extensions/ui/subagents/store.ts",
+        "pi/extensions/ui/subagents/transcript-card.ts",
+        "pi/extensions/ui/subagents/viewer.ts",
+        "pi/extensions/ui/subagents/host-guard.ts",
+        "pi/extensions/ui/subagents/index.ts",
     )
     codes = {}
     if ui_root.is_dir():
@@ -364,6 +371,10 @@ def pi_ui_static_contract():
             bad.append(f"{rel}: 非授权修改 UserMessageComponent.prototype；仅允许 editor/user-message.ts 与 message-actions.ts")
         if re.search(r"\bregisterTool\s*\(", code):
             bad.append(f"{rel}: 禁止调用 registerTool(；转录展示须使用 pi.registerToolRenderer(")
+        if re.search(r"""\bregisterCommand\s*\(\s*["']subagents["']""", code):
+            bad.append(f"{rel}: 禁止注册冲突命令 subagents；统一面板命令须为 /agents")
+        if re.search(r"""\bregisterShortcut\s*\(\s*["']ctrl\+,["']""", code):
+            bad.append(f"{rel}: 禁止注册冲突快捷键 ctrl+,；统一面板快捷键须为 alt+a")
 
     tui_mode_re = re.compile(r'ctx\.mode\s*(?:!==|===)\s*"tui"')
     for rel in (
@@ -371,10 +382,23 @@ def pi_ui_static_contract():
         "pi/extensions/ui/atelier/extensions/index.ts",
         "pi/extensions/ui/panels.ts",
         "pi/extensions/ui/transcript.ts",
+        "pi/extensions/ui/subagents/index.ts",
     ):
         code = codes.get(rel)
         if code is not None and not tui_mode_re.search(code):
             bad.append(f"{rel}: 缺少 ctx.mode !== \"tui\" 守卫；T3 Code RPC 与非 TUI 模式必须零副作用")
+
+    headless_subagent_modules = (
+        "pi/extensions/ui/subagents/types.ts",
+        "pi/extensions/ui/subagents/sources.ts",
+        "pi/extensions/ui/subagents/store.ts",
+        "pi/extensions/ui/subagents/transcript-card.ts",
+        "pi/extensions/ui/subagents/viewer.ts",
+    )
+    for rel in headless_subagent_modules:
+        code = codes.get(rel)
+        if code is not None and re.search(r"@earendil-works/pi-(?:tui|coding-agent)|\bInteractiveMode\b", code):
+            bad.append(f"{rel}: 无宿主测试边界禁止导入 @earendil-works/* 或 InteractiveMode；通过窄接口或 transcript-state 复用")
 
     idx_code = codes.get("pi/extensions/ui/index.ts")
     if idx_code is not None and "MAGIC_CONTEXT_PI_SUBAGENT" not in idx_code:
@@ -388,13 +412,17 @@ def pi_ui_static_contract():
             bad.append("pi/extensions/ui/transcript.ts: 禁止使用 setInterval(；动画与重绘须事件驱动")
 
     for rel, code in sorted(codes.items()):
-        if rel in ("pi/extensions/ui/transcript.ts", "pi/extensions/ui/transcript-state.ts") or rel.startswith(
-            "pi/extensions/ui/transcript/"
+        if (
+            rel in ("pi/extensions/ui/transcript.ts", "pi/extensions/ui/transcript-state.ts")
+            or rel.startswith("pi/extensions/ui/transcript/")
+            or rel.startswith("pi/extensions/ui/subagents/")
         ):
             for ch in ("╭", "╮", "╰", "╯", "│"):
                 if ch in code:
-                    bad.append(f"{rel}: 含框线或竖线字符 {ch!r}；转录层须保持无边框可复制渲染")
+                    bad.append(f"{rel}: 含框线或竖线字符 {ch!r}；转录与 subagent 层须保持无边框可复制渲染")
                     break
+            if re.search(r"\[\s*\.\.\.[^\]]+\]\.length|\bfunction\s+visibleWidth\s*\(", code):
+                bad.append(f"{rel}: 禁止自写按码点计数的 visibleWidth 或 [...s].length；须复用 transcript-state.ts 的 displayWidth/truncateDisplayWidth")
 
     editor_cfg = ROOT / "templates/pi/agent-skills-editor.json"
     if not editor_cfg.is_file():
@@ -430,7 +458,7 @@ def pi_ui_static_contract():
             if isinstance(item, dict) and item.get("visible") is True
         } if isinstance(layout, list) else set()
         expected_panels = (
-            "agent", "agent-skills:todos", "context", "agent-skills:cache",
+            "agent", "agent-skills:todos", "subagents", "context", "agent-skills:cache",
             "agent-skills:packages", "activity", "alerts", "workspace", "tools",
         )
         missing_panels = [p for p in expected_panels if p not in visible_ids]

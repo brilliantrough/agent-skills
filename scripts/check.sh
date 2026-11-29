@@ -471,6 +471,7 @@ if [ "$WITH_TESTS" = 1 ]; then
 
   if no_node; then why="缺 node"; else why=""; fi
   t_case tests/ui-transcript.mjs "$why" node --experimental-strip-types tests/ui-transcript.mjs
+  t_case tests/ui-subagents.mjs "$why" node --experimental-strip-types tests/ui-subagents.mjs
   t_case tests/ui-sidebar.mjs "$why" node --experimental-strip-types tests/ui-sidebar.mjs
   t_case tests/verification-agent.mjs "$why" node tests/verification-agent.mjs
 

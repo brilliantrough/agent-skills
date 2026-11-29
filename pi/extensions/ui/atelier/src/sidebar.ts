@@ -6,7 +6,15 @@ import {
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { type PanelBlock, withCollapsiblePanels } from "../../sidebar-collapse.js";
+import { type PanelBlock, type SidebarRowAction, withCollapsiblePanels } from "../../sidebar-collapse.js";
+import {
+	formatSubagentDuration,
+	subagentProviderBadge,
+	subagentStatusColor,
+	subagentStatusGlyph,
+} from "../../subagents/transcript-card.js";
+import { isActiveSubagentStatus, isBackgroundShellProvider } from "../../subagents/types.js";
+import { sanitizeInlineText } from "../../transcript-state.js";
 import { DEFAULT_CONFIG } from "./config.js";
 import { contextRole, FOOTER_ICONS } from "./footer.js";
 import { type PrefillSnapshot, formatPrefillRows } from "./prefill.js";
@@ -857,23 +865,101 @@ function usageRows(
 	return rows;
 }
 
-function subagentRows(
+const MAX_SIDEBAR_SUBAGENTS = 8;
+
+function subagentRunGroups(
 	snapshot: SidebarSnapshot,
 	config: AtelierConfig,
 	width: number,
 	palette: AtelierPalette,
 	chartGraphics: SubagentCostChartGraphics,
-): string[] {
+): SidebarGroup[] {
+	const runs = snapshot.subagentRuns ?? [];
 	const usage = snapshot.subagentUsage;
-	if (!usage || (!usage.runs.length && !usage.unavailable && !usage.pending && !usage.limited)) return [];
-	return [
-		...subagentCostChart(usage, width, config.currencyDecimals, config.nerdFont, palette, chartGraphics),
-		...(usage.pending ? [palette.paint("dim", "Running · curves update on reply")] : []),
-		...(usage.unavailable || usage.limited
-			? [palette.paint("warning", "Partial · metadata unavailable")]
-			: []),
-		palette.paint("dim", "/ui usage · expand graph"),
-	];
+	const hasUsage = Boolean(usage && (usage.runs.length || usage.unavailable || usage.pending || usage.limited));
+	if (runs.length === 0 && !hasUsage) return [];
+
+	const activeCount = runs.filter((run) => isActiveSubagentStatus(run.status)).length;
+	const failedCount = runs.filter((run) => run.status === "failed").length;
+	const agentCount = runs.filter((run) => !isBackgroundShellProvider(run.provider)).length;
+	const shellCount = runs.length - agentCount;
+	const summary =
+		activeCount > 0
+			? `${activeCount} live`
+			: agentCount > 0 && shellCount > 0
+				? `${agentCount}a · ${shellCount}bg`
+				: shellCount > 0 && agentCount === 0
+					? `${shellCount} bg`
+					: runs.length > 0
+						? `${runs.length} ${runs.length === 1 ? "run" : "runs"}`
+						: undefined;
+	const lit: PaletteRole | undefined = activeCount > 0 ? "working" : failedCount > 0 ? "error" : undefined;
+	const section: Section = {
+		id: "subagents",
+		title: "Subagents",
+		...(summary ? { summary } : {}),
+		summaryOptional: true,
+		...(lit ? { lit } : {}),
+	};
+
+	const groups: SidebarGroup[] = [];
+	const listed = runs.slice(0, MAX_SIDEBAR_SUBAGENTS);
+	const firstShellIdx = listed.findIndex((run) => isBackgroundShellProvider(run.provider));
+	const showShellDivider =
+		firstShellIdx > 0 && listed.slice(firstShellIdx).every((run) => isBackgroundShellProvider(run.provider));
+	for (const [index, run] of listed.entries()) {
+		if (showShellDivider && index === firstShellIdx) {
+			groups.push({
+				name: "subagentShellDivider",
+				section,
+				rows: [truncateToWidth(palette.paint("dim", "── bg shells"), width, "…")],
+				dropRank: DROP_RANK.subagents - 1.5,
+			});
+		}
+		const glyph = palette.paint(subagentStatusColor(run.status) as PaletteRole, subagentStatusGlyph(run.status));
+		const badge = subagentProviderBadge(run.provider);
+		const prefix = badge ? `${palette.paint("dim", `${badge}:`)}` : "";
+		const dur = formatSubagentDuration(run);
+		const right = dur ? palette.paint("dim", dur) : "";
+		const left = `${glyph} ${prefix}${palette.paint(isActiveSubagentStatus(run.status) ? "primary" : "muted", sanitizeInlineText(run.title) || sanitizeInlineText(run.id) || "subagent")}`;
+		const row = right ? splitRow(left, right, width) : truncateToWidth(left, width, "…");
+		groups.push({
+			name: `subagentRun:${index}`,
+			section,
+			rows: [row],
+			dropRank: DROP_RANK.subagents + (listed.length - index) / 100,
+			rowActions: new Map([[0, { kind: "open-subagent", taskId: run.id }]]),
+		});
+	}
+
+	if (runs.length > MAX_SIDEBAR_SUBAGENTS) {
+		const extra = runs.length - MAX_SIDEBAR_SUBAGENTS;
+		groups.push({
+			name: "subagentMore",
+			section,
+			rows: [palette.paint("dim", `+${extra} more · /agents`)],
+			dropRank: DROP_RANK.subagents - 2,
+			rowActions: new Map([[0, { kind: "open-subagent" }]]),
+		});
+	}
+
+	if (hasUsage && usage) {
+		groups.push({
+			name: "subagentCostChart",
+			section,
+			rows: [
+				...subagentCostChart(usage, width, config.currencyDecimals, config.nerdFont, palette, chartGraphics),
+				...(usage.pending ? [palette.paint("dim", "Running · curves update on reply")] : []),
+				...(usage.unavailable || usage.limited
+					? [palette.paint("warning", "Partial · metadata unavailable")]
+					: []),
+				...(runs.length === 0 ? [palette.paint("dim", "/ui usage · expand graph")] : []),
+			],
+			dropRank: runs.length > 0 ? DROP_RANK.subagents - 3 : DROP_RANK.subagents,
+		});
+	}
+
+	return groups;
 }
 
 function activeToolNameRows(
@@ -981,6 +1067,8 @@ interface SidebarGroup {
 	section?: Section;
 	rows: string[];
 	dropRank: number;
+	/** Row-local interactive actions (keys are indices inside `rows`). */
+	rowActions?: ReadonlyMap<number, SidebarRowAction>;
 	/** Shown only once one of these groups has been dropped; a summary of rows still visible adds nothing. */
 	summarizes?: readonly string[];
 	/** Shown only while every one of these groups is; a footnote is dropped with the lines it annotates. */
@@ -1237,6 +1325,7 @@ function renderGroups(
 	now: number,
 	style: SidebarStyle,
 	sections?: PanelBlock[],
+	rowActions?: Map<number, SidebarRowAction>,
 ): string[] {
 	const rendered: string[] = [];
 	const pulse = Math.floor(now / SIDEBAR_ANIMATION_INTERVAL_MS) % 2 === 1;
@@ -1244,17 +1333,30 @@ function renderGroups(
 	while (index < groups.length) {
 		const group = groups[index];
 		if (!group?.section) {
+			if (rowActions && group?.rowActions) {
+				const base = rendered.length;
+				for (const [localIdx, action] of group.rowActions.entries()) {
+					rowActions.set(base + localIdx, action);
+				}
+			}
 			rendered.push(...(group?.rows ?? []));
 			index += 1;
 			continue;
 		}
 		const section = group.section;
+		const headerRow = rendered.length;
 		const rows: string[] = [];
 		while (groups[index]?.section?.id === section.id) {
-			rows.push(...(groups[index]?.rows ?? []));
+			const g = groups[index]!;
+			if (rowActions && g.rowActions) {
+				const rowOffset = rows.length;
+				for (const [localIdx, action] of g.rowActions.entries()) {
+					rowActions.set(headerRow + 1 + rowOffset + localIdx, action);
+				}
+			}
+			rows.push(...(g.rows ?? []));
 			index += 1;
 		}
-		const headerRow = rendered.length;
 		const lines =
 			style === "framed"
 				? panelRows(section, rows, width, palette, theme, pulse)
@@ -1276,6 +1378,7 @@ export interface SidebarRenderOptions {
 	chartGraphics?: SubagentCostChartGraphics;
 	dockHeight?: number;
 	onSections?(sections: PanelBlock[]): void;
+	onRowActions?(actions: ReadonlyMap<number, SidebarRowAction>): void;
 }
 
 export function renderSidebarLines(
@@ -1291,6 +1394,7 @@ export function renderSidebarLines(
 		chartGraphics = {},
 		dockHeight = height,
 		onSections,
+		onRowActions,
 	}: SidebarRenderOptions = {},
 ): string[] {
 	const palette = createPalette(theme, colorEnabled);
@@ -1447,14 +1551,7 @@ export function renderSidebarLines(
 				dropRank: DROP_RANK.usage,
 			},
 		],
-		subagents: () => [
-			{
-				name: "subagentCostChart",
-				section: { id: "subagents", title: "Subagents" },
-				rows: subagentRows(snapshot, config, contentWidth, palette, chartGraphics),
-				dropRank: DROP_RANK.subagents,
-			},
-		],
+		subagents: () => subagentRunGroups(snapshot, config, contentWidth, palette, chartGraphics),
 		tools: () => {
 			const showToolNames = config.showSidebarToolNames;
 			const nameRows = showToolNames ? activeToolNameRows(snapshot, contentWidth, palette) : [];
@@ -1551,6 +1648,7 @@ export function renderSidebarLines(
 		});
 	}
 	const sections: PanelBlock[] = [];
+	const rowActions = new Map<number, SidebarRowAction>();
 	const composed = renderGroups(
 		composeGroups(placeSummaries(ordered, headingWidth, contentWidth, style), safeHeight, style),
 		headingWidth,
@@ -1559,8 +1657,10 @@ export function renderSidebarLines(
 		now,
 		style,
 		sections,
+		rowActions,
 	);
 	onSections?.(sections);
+	onRowActions?.(rowActions);
 	return renderDock(composed, safeWidth, Math.max(dockHeight, composed.length), palette, resizing);
 }
 
@@ -1572,6 +1672,7 @@ export interface SidebarComponentOptions {
 	canRenderImages?(): boolean;
 	isScrollable?: boolean;
 	onSections?(sections: PanelBlock[]): void;
+	onRowActions?(actions: ReadonlyMap<number, SidebarRowAction>): void;
 	theme: ThemeLike;
 	colorEnabled?: boolean;
 }
@@ -1609,6 +1710,7 @@ export function createSidebarComponent(options: SidebarComponentOptions): Compon
 					colorEnabled: options.colorEnabled ?? true,
 					resizing,
 					onSections: options.onSections,
+					onRowActions: options.onRowActions,
 					chartGraphics: {
 						imageOwner: options.canRenderImages ? imageOwner : undefined,
 						suspendPlot: options.canRenderImages?.() === false,
@@ -1642,6 +1744,7 @@ export interface SidebarControllerOptions {
 	colorEnabled?: boolean;
 	shouldAnimate?(): boolean;
 	onToggleToolNames?(): void;
+	onRowAction?(action: SidebarRowAction): void;
 	/** Preferred sidebar width when the session starts. */
 	initialWidth?: number;
 	/** A confirmed resize changed the preferred width. */
@@ -1800,6 +1903,7 @@ export function createSidebarController(options: SidebarControllerOptions): Side
 		}
 		try {
 			let sections: readonly PanelBlock[] = [];
+			let rowActions: ReadonlyMap<number, SidebarRowAction> = new Map();
 			const pending = options.ctx.ui.custom<void>(
 				(tui, theme, _keybindings, done) => {
 					let closed = false;
@@ -1833,6 +1937,9 @@ export function createSidebarController(options: SidebarControllerOptions): Side
 						onSections: (next) => {
 							sections = next;
 						},
+						onRowActions: (next) => {
+							rowActions = next;
+						},
 						canRenderImages: () => !hasCapturingOverlay(tui),
 						theme,
 						...(options.colorEnabled === undefined ? {} : { colorEnabled: options.colorEnabled }),
@@ -1840,6 +1947,8 @@ export function createSidebarController(options: SidebarControllerOptions): Side
 						onToggleToolNames: options.onToggleToolNames,
 						getHoverBgOpen: () => theme.getBgAnsi("selectedBg"),
 						getSections: () => sections,
+						getRowActions: () => rowActions,
+						onRowAction: options.onRowAction,
 					});
 				},
 				{

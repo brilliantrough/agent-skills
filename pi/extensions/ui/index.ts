@@ -4,6 +4,7 @@ import { installComposer } from "./composer.js";
 import { registerRewindCommand } from "./message-actions.js";
 import panels from "./panels.js";
 import { installRenderDedupe } from "./render-dedupe.js";
+import { createSubagentUi } from "./subagents/index.js";
 import tps from "./tps.js";
 import { installTranscript } from "./transcript.js";
 
@@ -30,9 +31,10 @@ export default function (pi: ExtensionAPI) {
     disposeRenderDedupe = undefined;
   });
   registerRewindCommand(pi);
-  installTranscript(pi);
+  const subagents = createSubagentUi(pi);
+  installTranscript(pi, { subagents });
   installComposer(pi);
-  layout(pi);
+  layout(pi, { subagents });
   panels(pi);
   tps(pi);
 }

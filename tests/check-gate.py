@@ -123,8 +123,11 @@ def main():
             write_fixture("pi/extensions/ui/panels.ts", 'export function panels(ctx) { if (ctx.mode !== "tui") return; }\n')
             write_fixture("pi/extensions/ui/transcript.ts", 'export function install(pi, ctx) { if (ctx.mode !== "tui") return; pi.registerToolRenderer(() => undefined); }\n')
             write_fixture("pi/extensions/ui/transcript-state.ts", 'export const marker = "$";\n')
+            for name in ("types.ts", "sources.ts", "store.ts", "transcript-card.ts", "viewer.ts", "host-guard.ts"):
+                write_fixture(f"pi/extensions/ui/subagents/{name}", "export const ok = true;\n")
+            write_fixture("pi/extensions/ui/subagents/index.ts", 'export function create(ctx) { if (ctx.mode !== "tui") return; }\n')
             write_fixture("templates/pi/agent-skills-editor.json", '{"components":{"editor":{"style":"opencode-copy-friendly"},"userMessages":{"style":"framed-copy-friendly"}}}\n')
-            write_fixture("templates/pi/agent-skills-ui.json", '{"sidebarStyle":"minimal","showSidebarOnStartup":true,"sidebarPanelLayout":[{"id":"agent","visible":true},{"id":"agent-skills:todos","visible":true},{"id":"context","visible":true},{"id":"agent-skills:cache","visible":true},{"id":"agent-skills:packages","visible":true},{"id":"activity","visible":true},{"id":"alerts","visible":true},{"id":"workspace","visible":true},{"id":"tools","visible":true}]}\n')
+            write_fixture("templates/pi/agent-skills-ui.json", '{"sidebarStyle":"minimal","showSidebarOnStartup":true,"sidebarPanelLayout":[{"id":"agent","visible":true},{"id":"agent-skills:todos","visible":true},{"id":"subagents","visible":true},{"id":"context","visible":true},{"id":"agent-skills:cache","visible":true},{"id":"agent-skills:packages","visible":true},{"id":"activity","visible":true},{"id":"alerts","visible":true},{"id":"workspace","visible":true},{"id":"tools","visible":true}]}\n')
 
         seed_valid_pi_ui()
         result = run_static("--pi-ui-static")
@@ -136,6 +139,11 @@ def main():
             (lambda: write_fixture("pi/extensions/ui/transcript.ts", 'export function install(pi, ctx) { if (ctx.mode !== "tui") return; pi.registerTool({}); }\n'), "registerTool("),
             (lambda: write_fixture("pi/extensions/ui/transcript.ts", 'export function install(pi) { pi.registerToolRenderer(() => undefined); }\n'), "ctx.mode"),
             (lambda: write_fixture("pi/extensions/ui/transcript-state.ts", 'export const box = "╭──╮";\n'), "框线或竖线"),
+            (lambda: write_fixture("pi/extensions/ui/subagents/viewer.ts", 'export const box = "╭──╮";\n'), "框线或竖线"),
+            (lambda: write_fixture("pi/extensions/ui/subagents/viewer.ts", 'export const w = (s) => [...s].length;\n'), "按码点计数"),
+            (lambda: write_fixture("pi/extensions/ui/subagents/store.ts", 'import { visibleWidth } from "@earendil-works/pi-tui"; export const x = visibleWidth;\n'), "无宿主测试边界"),
+            (lambda: write_fixture("pi/extensions/ui/subagents/index.ts", 'export function create(pi, ctx) { if (ctx.mode !== "tui") return; pi.registerCommand("subagents", {}); }\n'), "冲突命令"),
+            (lambda: write_fixture("pi/extensions/ui/subagents/index.ts", 'export function create(pi) { pi.registerCommand("agents", {}); }\n'), "ctx.mode"),
             (lambda: write_fixture("templates/pi/agent-skills-editor.json", '{"components":{"editor":{"style":"opencode"},"userMessages":{"style":"framed"}}}\n'), "opencode-copy-friendly"),
             (lambda: write_fixture("templates/pi/agent-skills-ui.json", '{"sidebarStyle":"boxed","showSidebarOnStartup":true,"sidebarPanelLayout":[]}\n'), "minimal"),
         ):

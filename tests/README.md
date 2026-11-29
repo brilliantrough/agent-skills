@@ -115,11 +115,21 @@ Pi UI 同时服务终端日常开发（TUI）与 T3 Code（`pi --mode rpc`），
 
 | 层次 | 检查内容 | 命令与触发边界 |
 | --- | --- | --- |
-| 静态契约（红灯校准） | 单主权、RPC 隔离守卫、模板样式、禁止 `pretty-tui` 与 `registerTool` | `python3 tests/source-bench.py --pi-ui-static`（纳入 `scripts/check.sh`）；由 `tests/check-gate.py` 校验失败即红灯 |
-| 离线逻辑回归（零宿主依赖） | `transcript-state` 连续思考+工具分组/正式文本与 compaction 切分/流式幂等/多行 bash/错误指纹/三档归一与无边框标记、`atelier minimal` 折叠、`copy-clean`、同步启动配置 | `bash scripts/check.sh --with-tests`（运行 `ui-transcript.mjs`、`ui-sidebar.mjs`、`ui-copy-clean.mjs`、`ui-render-dedupe.mjs`） |
-| 隔离宿主 TUI/RPC | RPC 零副作用、Pi 1.6 `readonly string[]` 防崩溃、`/fold` 三档折叠与持久化、`/resume` `renderBeforeBind` 预挂载恢复与 `codemode` 多行参数/结果摘要、`clean` 嵌套树二级展开与正文点击映射、多行 `bash` 与 `read`/`grep`/`find`/`ls` 高亮、Assistant Markdown 强调与原型恢复、`ScrollView+split-pane` 微抖与侧栏划词保护 | `PI_HOST_DIR=/tmp/pi-host node tests/pi-ui-host.mjs`（显式注入副本，不指向 live 包或 `~/.pi/agent`） |
+| 静态契约（红灯校准） | 单主权、RPC 隔离守卫、模板样式（含 `subagents`）、禁止 `pretty-tui` / `registerTool` / 冲突 `/subagents` 与 `ctrl+,` / 转录与 subagent 层 `╭╮╰╯│` 与码点伪宽 `[...s].length`、数据与视图层零宿主导入 | `python3 tests/source-bench.py --pi-ui-static`（纳入 `scripts/check.sh`）；由 `tests/check-gate.py` 校验失败即红灯 |
+| 离线逻辑回归（零宿主依赖） | `transcript-state` 连续思考+工具分组/正式文本与 compaction 切分/流式幂等/多行 bash/错误指纹/三档归一与无边框标记、`subagents` SQLite+delegate+bg 只读适配器/状态归并/中文多宽度零溢出/交互与 SGR 防劫持、`atelier minimal` 折叠与动作行重映射、`copy-clean`、同步启动配置 | `bash scripts/check.sh --with-tests`（运行 `ui-transcript.mjs`、`ui-subagents.mjs`、`ui-sidebar.mjs`、`ui-copy-clean.mjs`、`ui-render-dedupe.mjs`） |
+| 隔离宿主 TUI/RPC | RPC 零副作用、Pi 1.6 `readonly string[]` 防崩溃、`/fold` 三档折叠与持久化、`/resume` `renderBeforeBind` 预挂载恢复与 `codemode` 多行参数/结果摘要、`clean` 嵌套树二级展开与正文点击映射、`subagent_run` / `bg_delegate` 对话流单击直开统一无边框 Viewer 且单实例不叠浮层、`subagent-completion` 无框化、`j0k3r` 后台 SGR 点击防劫持、多行 `bash` 与 `read`/`grep`/`find`/`ls` 高亮、Assistant Markdown 强调与原型恢复、`ScrollView+split-pane` 微抖与侧栏划词保护 | `PI_HOST_DIR=/tmp/pi-host node tests/pi-ui-host.mjs`（显式注入副本，不指向 live 包或 `~/.pi/agent`） |
 
-涉及交互手感与视觉观感（TUI 启动无三段跳、输入框/用户消息无竖线且拖选复制干净、右栏滚动与点击折叠、`Ctrl+O`/`Ctrl+T` 同步、T3 Code 无串扰）时，还须按实机 5 步清单在本地终端与 T3 Code 抽查确认。
+#### Subagent UI 规则 ↔ 强制手段与标准条目
+
+| 规则 / 能力 | 强制手段 | Verification 条目 |
+| --- | --- | --- |
+| 无边框与真实终端列宽（禁止 `[...s].length` 码点伪宽） | `source-bench.py --pi-ui-static` 扫描 `pi/extensions/ui/subagents/` 与 `transcript*` | `V-SUB-04`（`tests/ui-subagents.mjs`、`tests/ui-transcript.mjs`）：180..40 列宽中文/全角/emoji 零 `╭╮╰╯│`、零越宽 |
+| 数据与组件层零宿主导入、非冲突 `/agents` + `alt+a`、TUI-only 守卫 | `source-bench.py --pi-ui-static` + `tests/check-gate.py` 红灯校验 | `V-SUB-01`~`V-SUB-05` + `pi-ui-host.mjs`（命令注册 + RPC 零副作用） |
+| `pi-subagents-j0k3r` 只读 SQLite + `pi-background-tasks` 有界读取 | `sources.ts` `{ readOnly: true }` + `MAX_RECENT_BG_DIRS=3` | `V-SUB-01`、`V-SUB-02`、`V-SUB-03`（`tests/ui-subagents.mjs`） |
+| 对话流/侧栏/完成卡片一步直开无框 Viewer + 单实例防叠加 | `transcript.ts`、`sidebar-collapse.ts`、`subagents/index.ts` | `tests/ui-sidebar.mjs`（动作行折叠重映射）+ `pi-ui-host.mjs` 节 K |
+| 后台运行 SGR 左键防劫持 & `session_shutdown` 全量还原 | `subagents/host-guard.ts` 通过原型注册表可逆挂载 | `V-SUB-06`（`tests/ui-subagents.mjs`）+ `pi-ui-host.mjs` 节 K |
+
+涉及交互手感与视觉观感（TUI 启动无三段跳、输入框/用户消息无竖线且拖选复制干净、右栏滚动与点击折叠/`Subagents` 行直开、`Ctrl+O`/`Ctrl+T` 同步、含中文 subagent 详情缩窗不断线、后台运行时点击主界面不误弹面板、T3 Code 无串扰）时，还须在本地终端与 T3 Code 实机抽查确认。
 
 ## 功能复核与整理审查分开
 
