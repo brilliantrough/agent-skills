@@ -1,5 +1,6 @@
 import { type Component, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { DEFAULT_CONFIG } from "./config.js";
+import { isFooterFieldId } from "./display.js";
 import { formatTokens } from "./metrics.js";
 import { type AtelierPalette, createPalette, type PaletteRole, type ThemeLike } from "./palette.js";
 import { responsePerformanceValues } from "./run-activity.js";
@@ -9,6 +10,7 @@ import type {
 	AtelierMetrics,
 	AtelierState,
 	DisplayValue,
+	FooterFieldId,
 	FooterState,
 	SegmentId,
 } from "./types.js";
@@ -16,8 +18,9 @@ import type {
 const WORKING_DOT_FRAMES = ["...", "..", "."] as const;
 const WORKING_ANIMATION_INTERVAL_MS = 400;
 
-// Nerd Font glyphs, matching the icon vocabulary used by shell prompts.
-const FOOTER_ICONS = {
+// Nerd Font glyphs, matching the icon vocabulary used by shell prompts. The Sidebar reuses
+// the ones for facts it also shows, so one fact keeps one icon.
+export const FOOTER_ICONS = {
 	brand: "\ue795", // nf-dev-terminal
 	model: "\ueb08", // nf-cod-hubot
 	thinking: "\uf0eb", // nf-fa-lightbulb
@@ -54,6 +57,7 @@ type FooterSymbols = typeof PLAIN_SYMBOLS;
 
 type FooterZone = "left" | "right";
 type FooterItemId =
+	| "pi"
 	| "brand"
 	| "status"
 	| "activity"
@@ -79,12 +83,14 @@ type FooterSurface = "all" | "header" | "telemetry";
 
 /**
  * Placement per item. Related readings share a `group` (a quiet space between
- * them); lower `dropRank` items give way first and `Infinity` marks required ones.
+ * them); lower `dropRank` items give way first and `Infinity` marks ones no width
+ * drops. Display settings can still hide any of them.
  */
 const ITEM_META: Record<
 	FooterItemId,
 	{ zone: FooterZone; group: string; dropRank: number; header: boolean }
 > = {
+	pi: { zone: "left", group: "pi", dropRank: 5, header: true },
 	brand: { zone: "left", group: "brand", dropRank: 0, header: true },
 	status: { zone: "left", group: "status", dropRank: 0, header: true },
 	activity: { zone: "left", group: "activity", dropRank: Number.POSITIVE_INFINITY, header: true },
@@ -150,7 +156,8 @@ function activityText(
 	const label = state.activity === "working" && !compact ? (state.workingLabel ?? fallback) : fallback;
 	const dots =
 		state.activity === "working" && !compact ? workingDots.padEnd(WORKING_DOT_FRAMES[0].length, " ") : "";
-	return palette.paint(state.activity, theme.bold(`${nerdFont ? "● " : ""}${sanitizeInline(label)}${dots}`));
+	const marker = state.activity === "error" ? "× " : nerdFont ? "● " : "";
+	return palette.paint(state.activity, theme.bold(`${marker}${sanitizeInline(label)}${dots}`));
 }
 
 interface ItemContext {
@@ -160,6 +167,7 @@ interface ItemContext {
 	palette: AtelierPalette;
 	symbols: FooterSymbols;
 	workingDots: string;
+	shows(field: FooterFieldId): boolean;
 }
 
 const item = (id: FooterItemId, full: string, compact = full): FooterItem => ({ id, full, compact });
@@ -173,6 +181,7 @@ const SEGMENT_ITEMS: Record<SegmentId, (context: ItemContext) => FooterItem[]> =
 	brand: ({ palette, symbols }) => [
 		item("brand", iconFor(palette)(symbols.brand, palette.paint("muted", "ATELIER"), "accent")),
 	],
+	pi: ({ palette, theme }) => [item("pi", palette.paint("accent", theme.bold("π")))],
 	activity: ({ state, palette, theme, workingDots, config }) => [
 		item(
 			"activity",
@@ -180,31 +189,31 @@ const SEGMENT_ITEMS: Record<SegmentId, (context: ItemContext) => FooterItem[]> =
 			activityText(state, palette, theme, workingDots, true, config.nerdFont),
 		),
 	],
-	model: ({ state, palette, theme, symbols }) => {
+	model: ({ state, palette, theme, symbols, shows }) => {
 		const icon = iconFor(palette);
 		const items: FooterItem[] = [];
-		const model = state.modelId ? sanitizeInline(state.modelId) : "";
+		const model = state.modelId && shows("model") ? sanitizeInline(state.modelId) : "";
 		if (model) {
 			const paint = (text: string) =>
 				icon(symbols.model, palette.paint("accent", theme.bold(text)), "accent");
 			items.push(item("model", paint(model), paint(truncateToWidth(model, 24, "…"))));
 		}
-		const thinking = state.thinkingLevel ? sanitizeInline(state.thinkingLevel) : "";
+		const thinking = state.thinkingLevel && shows("thinking") ? sanitizeInline(state.thinkingLevel) : "";
 		if (thinking) {
 			const role = thinking === "off" ? "dim" : "accent";
 			items.push(item("thinking", icon(symbols.thinking, palette.paint(role, thinking), role)));
 		}
 		return items;
 	},
-	git: ({ state, palette, symbols }) => {
+	git: ({ state, palette, symbols, shows }) => {
 		const icon = iconFor(palette);
 		const items: FooterItem[] = [];
-		const workspace = state.workspaceLabel ? sanitizeInline(state.workspaceLabel) : "";
+		const workspace = state.workspaceLabel && shows("workspace") ? sanitizeInline(state.workspaceLabel) : "";
 		if (workspace) {
 			const paint = (text: string) => icon(symbols.workspace, palette.paint("cache", text), "cache");
 			items.push(item("workspace", paint(workspace), paint(truncateToWidth(workspace, 18, "…"))));
 		}
-		const branch = state.branch ? sanitizeInline(state.branch) : "";
+		const branch = state.branch && shows("branch") ? sanitizeInline(state.branch) : "";
 		if (branch) {
 			const dirty = state.dirty ? palette.paint("warning", "*") : "";
 			const paint = (text: string) => icon(symbols.git, `${palette.paint("input", text)}${dirty}`, "input");
@@ -216,7 +225,7 @@ const SEGMENT_ITEMS: Record<SegmentId, (context: ItemContext) => FooterItem[]> =
 		const statuses = state.extensionStatuses.map(sanitizeInline).filter(Boolean).join(" ");
 		return statuses ? [item("status", palette.paint("muted", statuses))] : [];
 	},
-	metrics: ({ state: { metrics }, config, palette, symbols }) => {
+	metrics: ({ state: { metrics }, config, palette, symbols, shows }) => {
 		const icon = iconFor(palette);
 		const input = availableValue(metrics.usageAvailable, metrics.input);
 		const output = availableValue(metrics.usageAvailable, metrics.output);
@@ -251,23 +260,19 @@ const SEGMENT_ITEMS: Record<SegmentId, (context: ItemContext) => FooterItem[]> =
 				icon(symbols.cache, cacheDetail),
 			),
 			item("cost", cost),
-		];
+		].filter(({ id }) => !isFooterFieldId(id) || shows(id));
 	},
-	performance: ({ state, config, palette, symbols }) => {
+	performance: ({ state, config, palette, symbols, shows }) => {
 		const icon = iconFor(palette);
 		const values = responsePerformanceValues(state.performance);
 		const speedUnit = values.tps.available && config.nerdFont ? palette.paint("muted", "/s") : "";
-		return [
-			item(
-				"performance",
-				[
-					icon(symbols.performance, paintValue(values.ttft, "output", palette)),
-					icon(symbols.speed, paintValue(values.tps, "output", palette) + speedUnit),
-				].join("  "),
-			),
-		];
+		const parts = [
+			shows("ttft") ? icon(symbols.performance, paintValue(values.ttft, "output", palette)) : "",
+			shows("tps") ? icon(symbols.speed, paintValue(values.tps, "output", palette) + speedUnit) : "",
+		].filter(Boolean);
+		return parts.length > 0 ? [item("performance", parts.join("  "))] : [];
 	},
-	context: ({ state: { metrics }, config, palette, symbols }) => {
+	context: ({ state: { metrics }, config, palette, symbols, shows }) => {
 		const role = contextRole(metrics.contextPercent, config, "context");
 		const compact = iconFor(palette)(
 			symbols.context,
@@ -275,8 +280,11 @@ const SEGMENT_ITEMS: Record<SegmentId, (context: ItemContext) => FooterItem[]> =
 			role,
 		);
 		const window =
-			metrics.contextWindow > 0 ? palette.paint("muted", ` / ${formatTokens(metrics.contextWindow)}`) : "";
-		const autoCompact = metrics.autoCompact ? ` ${palette.paint("muted", symbols.autoCompact)}` : "";
+			metrics.contextWindow > 0 && shows("contextWindow")
+				? palette.paint("muted", ` / ${formatTokens(metrics.contextWindow)}`)
+				: "";
+		const autoCompact =
+			metrics.autoCompact && shows("autoCompact") ? ` ${palette.paint("muted", symbols.autoCompact)}` : "";
 		return [item("context", `${compact}${window}${autoCompact}`, compact)];
 	},
 	menu: ({ config, palette, symbols }) => {
@@ -346,11 +354,14 @@ function compose(
 			visibleWidth(leftText) + visibleWidth(rightText) + (leftText && rightText ? (flow ? flowGap : 2) : 0)
 		);
 	};
+	const dropped: PlacedItem[] = [];
 	const drop = (candidates: readonly PlacedItem[]): void => {
 		for (const candidate of candidates) {
 			if (measured() <= width) return;
 			const index = active.indexOf(candidate);
-			if (index >= 0) active.splice(index, 1);
+			if (index < 0) continue;
+			active.splice(index, 1);
+			dropped.push(candidate);
 		}
 	};
 
@@ -371,6 +382,18 @@ function compose(
 	for (const placed of active.filter(isRequired)) {
 		if (measured() <= width) break;
 		if (placed.full !== placed.compact) compactIds.add(placed.id);
+	}
+	// Dropping stops at the first fit, so a wide late drop can free room for a narrow early one,
+	// such as Pi. Bring dropped items back, most important first, wherever they still fit.
+	for (const candidate of dropped.reverse()) {
+		if (measured() > width) break;
+		const previous = [...active];
+		active.splice(
+			0,
+			active.length,
+			...items.filter((placed) => placed === candidate || previous.includes(placed)),
+		);
+		if (measured() > width) active.splice(0, active.length, ...previous);
 	}
 
 	// A clipped header would hide essential state from the complete footer below.
@@ -412,7 +435,9 @@ function renderFooter(
 	if (width <= 0) return { line: "", workingActivity: undefined };
 	const palette = createPalette(theme, colorEnabled);
 	const symbols = config.nerdFont ? FOOTER_ICONS : PLAIN_SYMBOLS;
-	const items = buildItems({ state, config, theme, palette, symbols, workingDots });
+	const hidden = new Set(config.hiddenFooterFields);
+	const shows = (field: FooterFieldId): boolean => !hidden.has(field);
+	const items = buildItems({ state, config, theme, palette, symbols, workingDots, shows });
 	const workingActivity =
 		state.activity === "working" && config.density !== "compact"
 			? items.find((footerItem) => footerItem.id === "activity")?.full
@@ -420,12 +445,15 @@ function renderFooter(
 	let placed: PlacedItem[];
 	if (surface === "telemetry") {
 		const { metrics } = state;
+		const performance = responsePerformanceValues(state.performance);
 		const available: Partial<Record<FooterItemId, boolean>> = {
 			input: metrics.usageAvailable,
 			output: metrics.usageAvailable,
 			cache: metrics.cacheHitPercent !== undefined || (config.preset === "classic" && metrics.usageAvailable),
 			cost: metrics.costAvailable,
-			performance: responsePerformanceValues(state.performance).ttft.available,
+			// Wait for a reading the user shows, not one they hid.
+			performance:
+				(shows("ttft") && performance.ttft.available) || (shows("tps") && performance.tps.available),
 		};
 		placed = items
 			.filter((footerItem) => !ITEM_META[footerItem.id].header && available[footerItem.id] !== false)

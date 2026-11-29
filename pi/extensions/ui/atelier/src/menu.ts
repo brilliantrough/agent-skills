@@ -17,15 +17,18 @@ import { isLifetimeActive, openLifecycleOverlay, type OverlayLifetime } from "./
 import type { ThemeLike } from "./palette.js";
 import {
 	createSettingsWorkspace,
-	DISPLAY_SETTINGS_OVERLAY_MARGIN,
-	DISPLAY_SETTINGS_OVERLAY_MAX_HEIGHT,
-	getDisplaySettingsViewportHeight,
+	getSettingsViewportHeight,
+	SETTINGS_OVERLAY_MARGIN,
+	SETTINGS_OVERLAY_MAX_HEIGHT,
+	type SettingsPage,
+	type SettingsWorkspace,
 	type SidebarPanelSetting,
 } from "./settings-workspace.js";
 import type { SidebarMode, SidebarStatus } from "./split-pane.js";
 import type { AtelierRuntime } from "./state.js";
 import { errorMessage, fitToWidth, isColorEnabled } from "./text.js";
-import type { AtelierConfig } from "./types.js";
+import type { AtelierConfig, SidebarStyle } from "./types.js";
+import { getTranscriptMode, setTranscriptMode } from "../../transcript.js";
 
 type SaveConfigPatch = typeof saveUserConfigPatch;
 type ThinkingLevel = Parameters<ExtensionAPI["setThinkingLevel"]>[0];
@@ -40,6 +43,10 @@ export function sidebarStatusLabel(status: SidebarStatus): string {
 
 interface MenuOptions {
 	lifetime?: OverlayLifetime;
+	/** Install or remove the Atelier footer to match the current `showFooter` preference. */
+	syncFooter?(): void;
+	/** Where action messages go; Pi notifications by default. */
+	notify?(message: string, kind: "info" | "warning" | "error"): void;
 }
 
 interface ControlCenterOptions extends MenuOptions {
@@ -53,7 +60,8 @@ export interface SidebarControls {
 	setMode(mode: SidebarMode): void;
 	toggle(): void;
 	isToolListExpanded(): boolean;
-	toggleToolList(): Promise<void>;
+	/** `notify` receives the confirmation; Pi notifications by default. */
+	toggleToolList(notify?: (message: string, kind: "info" | "warning") => void): Promise<void>;
 	getSidebarPanelSettings(): readonly SidebarPanelSetting[];
 }
 
@@ -78,7 +86,9 @@ export function createMenuActions(
 ) {
 	const isActive = (): boolean => isLifetimeActive(options.lifetime);
 	const notify = (message: string, kind: "info" | "warning" | "error"): void => {
-		if (isActive()) ctx.ui.notify(message, kind);
+		if (!isActive()) return;
+		if (options.notify) options.notify(message, kind);
+		else ctx.ui.notify(message, kind);
 	};
 	/** Report a failed change, and say so when restoring the previous value also failed. */
 	const reportFailure = (what: string, error: unknown, restored: boolean): void =>
@@ -99,19 +109,36 @@ export function createMenuActions(
 	 * the session value when saving fails, for preferences with no in-session effect.
 	 */
 	const persistPreference = async (
-		patch: Partial<Pick<AtelierConfig, "showSidebarOnStartup" | "completionNotifications" | "nerdFont">>,
+		patch: Partial<
+			Pick<
+				AtelierConfig,
+				| "showSidebarOnStartup"
+				| "completionNotifications"
+				| "nerdFont"
+				| "showFooter"
+				| "prefillEnabled"
+				| "sidebarStyle"
+				| "sessionRecap"
+				| "sessionRecapModel"
+			>
+		>,
 		messages: { saved: string; failed: string },
 		rollback: boolean,
+		apply: () => void = () => undefined,
 	): Promise<void> => {
 		if (!isActive()) return;
 		const previous = runtime.getConfig();
 		runtime.setConfig({ ...previous, ...patch });
+		apply();
 		try {
 			await savePatch(userConfigPath, patch);
 			notify(messages.saved, "info");
 		} catch (error) {
 			if (!isActive()) return;
-			if (rollback) runtime.setConfig(previous);
+			if (rollback) {
+				runtime.setConfig(previous);
+				apply();
+			}
 			notify(`${messages.failed}: ${errorMessage(error)}`, "warning");
 		}
 	};
@@ -181,8 +208,17 @@ export function createMenuActions(
 			persistPreference(
 				{ completionNotifications: enabled },
 				{
-					saved: `Completion notifications ${enabled ? "enabled" : "disabled"}`,
-					failed: "Completion notifications changed for this session but could not be saved",
+					saved: `Notifications ${enabled ? "on" : "off"}`,
+					failed: "Notifications changed for this session but could not be saved",
+				},
+				false,
+			),
+		setPrefillEnabled: (enabled: boolean): Promise<void> =>
+			persistPreference(
+				{ prefillEnabled: enabled },
+				{
+					saved: `Prefill progress ${enabled ? "enabled" : "disabled"}`,
+					failed: "Prefill progress changed for this session but could not be saved",
 				},
 				false,
 			),
@@ -190,13 +226,57 @@ export function createMenuActions(
 			persistPreference(
 				{ nerdFont: enabled },
 				{
-					saved: `Font mode: ${enabled ? "Nerd Font" : "Plain text"}`,
-					failed: "Font mode changed for this session but could not be saved",
+					saved: `Font: ${enabled ? "Nerd Font" : "Plain text"}`,
+					failed: "Font changed for this session but could not be saved",
 				},
 				false,
 			),
+		setSidebarStyle: (style: SidebarStyle): Promise<void> =>
+			persistPreference(
+				{ sidebarStyle: style },
+				{
+					saved: `Sidebar style: ${sidebarStyleLabel(style)}`,
+					failed: "Sidebar style changed for this session but could not be saved",
+				},
+				false,
+			),
+		setSessionRecap: (enabled: boolean): Promise<void> =>
+			persistPreference(
+				{ sessionRecap: enabled },
+				{
+					saved: enabled
+						? "Session recap on: while the Session panel is shown, a model writes its goal once and its status after each run"
+						: "Session recap off: the Session panel uses /ui goal, the session name, and the last reply",
+					failed: "Session recap changed for this session but could not be saved",
+				},
+				false,
+			),
+		setSessionRecapModel: (model: string): Promise<void> =>
+			persistPreference(
+				{ sessionRecapModel: model },
+				{
+					saved: `Recap model: ${recapModelLabel(model)}`,
+					failed: "Recap model changed for this session but could not be saved",
+				},
+				false,
+			),
+		setShowFooter: (enabled: boolean): Promise<void> =>
+			persistPreference(
+				{ showFooter: enabled },
+				{
+					saved: enabled
+						? "Atelier footer on; it returns when Settings closes"
+						: "Atelier footer off; Pi's footer returns when Settings closes",
+					failed: "Atelier footer changed for this session but could not be saved",
+				},
+				false,
+				() => options.syncFooter?.(),
+			),
 	};
 }
+
+const sidebarStyleLabel = (style: SidebarStyle): string => (style === "framed" ? "Framed" : "Minimal");
+const recapModelLabel = (model: string): string => model || "Session model";
 
 async function showSelection(
 	ctx: ExtensionContext,
@@ -280,9 +360,11 @@ async function showToolSettings(
 	);
 }
 
-export type DisplaySettingsRuntime = Pick<
+export type SettingsRuntime = Pick<
 	AtelierRuntime,
 	| "getConfig"
+	| "setConfig"
+	| "refreshUsage"
 	| "getDisplaySettings"
 	| "getDisplayProvenance"
 	| "getSessionDisplayOverride"
@@ -291,72 +373,111 @@ export type DisplaySettingsRuntime = Pick<
 	| "applySavedUserDisplayPatch"
 >;
 
-export async function openDisplaySettingsWorkspace(
+/** Open the Settings workspace, on General unless another page is named. */
+export async function openSettingsWorkspace(
+	pi: ExtensionAPI,
 	ctx: ExtensionContext,
-	runtime: DisplaySettingsRuntime,
-	getSidebarPanelSettings: () => readonly SidebarPanelSetting[],
+	runtime: SettingsRuntime,
 	userConfigPath: string,
+	sidebar: Pick<SidebarControls, "isToolListExpanded" | "toggleToolList" | "getSidebarPanelSettings">,
 	requestAllRenders: () => void = () => undefined,
 	savePatch: SaveConfigPatch = saveUserConfigPatch,
-	{ lifetime }: MenuOptions = {},
+	options: MenuOptions & { page?: SettingsPage } = {},
 ): Promise<void> {
+	const { lifetime, page } = options;
 	if (ctx.mode !== "tui") {
-		ctx.ui.notify("Agent Skills UI Display settings require TUI mode", "warning");
+		ctx.ui.notify("Agent Skills UI Settings require TUI mode", "warning");
 		return;
 	}
 	const isActive = (): boolean => isLifetimeActive(lifetime);
 	const ensureActive = (): void => {
 		if (!isActive()) throw new Error("Agent Skills UI is not active in this session");
 	};
-	await openLifecycleOverlay<void>(
-		ctx,
-		(tui, theme, finish) =>
-			createSettingsWorkspace({
-				getDisplaySettings: () => runtime.getDisplaySettings(),
-				getSidebarPanelSettings,
-				getDisplayProvenance: () => runtime.getDisplayProvenance(),
-				getSessionDisplayOverride: () => runtime.getSessionDisplayOverride(),
-				replaceSessionDisplayOverride: (value) => {
-					if (isActive()) runtime.replaceSessionDisplayOverride(value);
-				},
-				clearSessionDisplayOverride: () => {
-					if (isActive()) runtime.clearSessionDisplayOverride();
-				},
-				persistUserDisplayPatch: async (patch) => {
-					ensureActive();
-					await savePatch(userConfigPath, patch);
-					ensureActive();
-				},
-				applySavedUserDisplayPatch: (patch) => {
-					if (isActive()) runtime.applySavedUserDisplayPatch(patch);
-				},
-				getRenderConfig: () => runtime.getConfig(),
-				getViewportHeight: () => getDisplaySettingsViewportHeight(tui.terminal.rows),
-				theme,
-				colorEnabled: isColorEnabled(),
-				requestWorkspaceRender: () => {
-					if (isActive()) tui.requestRender();
-				},
-				requestLiveRender: () => {
-					if (isActive()) requestAllRenders();
-				},
-				close: finish,
-				report: (message, kind) => {
-					if (kind === "error" && isActive()) ctx.ui.notify(message, "error");
-				},
-			}),
-		lifetime,
-		{
-			anchor: "center",
-			width: "90%",
-			minWidth: 36,
-			maxHeight: DISPLAY_SETTINGS_OVERLAY_MAX_HEIGHT,
-			margin: DISPLAY_SETTINGS_OVERLAY_MARGIN,
+	// Preference confirmations show inside the workspace while it is open, and as
+	// notifications when a save finishes after it closed.
+	let workspace: SettingsWorkspace | undefined;
+	const report = (message: string, kind: "info" | "warning" | "error"): void =>
+		workspace ? workspace.showMessage(message, kind) : ctx.ui.notify(message, kind);
+	// Pi focuses the editor it installs with the footer, which takes the keyboard from the
+	// overlay, and the overlay would later hand focus back to the replaced editor. So the
+	// footer follows the saved setting once the workspace has closed.
+	let footerChanged = false;
+	const actions = createMenuActions(pi, ctx, runtime, userConfigPath, savePatch, {
+		...options,
+		syncFooter: () => {
+			footerChanged = true;
 		},
-	);
+		notify: report,
+	});
+	try {
+		await openLifecycleOverlay<void>(
+			ctx,
+			(tui, theme, finish) => {
+				workspace = createSettingsWorkspace({
+					getDisplaySettings: () => runtime.getDisplaySettings(),
+					getSidebarPanelSettings: () => sidebar.getSidebarPanelSettings(),
+					getDisplayProvenance: () => runtime.getDisplayProvenance(),
+					getSessionDisplayOverride: () => runtime.getSessionDisplayOverride(),
+					replaceSessionDisplayOverride: (value) => {
+						if (isActive()) runtime.replaceSessionDisplayOverride(value);
+					},
+					clearSessionDisplayOverride: () => {
+						if (isActive()) runtime.clearSessionDisplayOverride();
+					},
+					persistUserDisplayPatch: async (patch) => {
+						ensureActive();
+						await savePatch(userConfigPath, patch);
+						ensureActive();
+					},
+					applySavedUserDisplayPatch: (patch) => {
+						if (isActive()) runtime.applySavedUserDisplayPatch(patch);
+					},
+					getRenderConfig: () => runtime.getConfig(),
+					preferences: {
+						setNerdFont: actions.setNerdFont,
+						setShowFooter: actions.setShowFooter,
+						setCompletionNotifications: actions.setCompletionNotifications,
+						setPrefillEnabled: actions.setPrefillEnabled,
+						setSidebarStyle: actions.setSidebarStyle,
+						setShowSidebarOnStartup: actions.setShowSidebarOnStartup,
+						isToolListExpanded: () => sidebar.isToolListExpanded(),
+						toggleToolList: () => sidebar.toggleToolList(report),
+						setSessionRecap: actions.setSessionRecap,
+						setSessionRecapModel: actions.setSessionRecapModel,
+						getRecapModels: () =>
+							ctx.modelRegistry.getAvailable().map((model) => `${model.provider}/${model.id}`),
+					},
+					...(page ? { initialPage: page } : {}),
+					getViewportHeight: () => getSettingsViewportHeight(tui.terminal.rows),
+					theme,
+					colorEnabled: isColorEnabled(),
+					requestWorkspaceRender: () => {
+						if (isActive()) tui.requestRender();
+					},
+					requestLiveRender: () => {
+						if (isActive()) requestAllRenders();
+					},
+					close: finish,
+					report: (message, kind) => {
+						if (kind === "error" && isActive()) ctx.ui.notify(message, "error");
+					},
+				});
+				return workspace;
+			},
+			lifetime,
+			{
+				anchor: "center",
+				width: "90%",
+				minWidth: 36,
+				maxHeight: SETTINGS_OVERLAY_MAX_HEIGHT,
+				margin: SETTINGS_OVERLAY_MARGIN,
+			},
+		);
+	} finally {
+		workspace = undefined;
+		if (footerChanged && isActive()) options.syncFooter?.();
+	}
 }
-
-const onOff = (value: boolean): string => (value ? "On" : "Off");
 
 export async function openAtelierControlCenter(
 	pi: ExtensionAPI,
@@ -380,67 +501,6 @@ export async function openAtelierControlCenter(
 		if (!isActive()) return undefined;
 		const choice = await showSelection(ctx, title, items, lifetime);
 		return isActive() ? choice : undefined;
-	};
-
-	const settingsMenu = async (): Promise<void> => {
-		for (;;) {
-			const config = runtime.getConfig();
-			const choice = await choose("Settings", [
-				{
-					value: "display",
-					label: `Display: ${runtime.getDisplaySettings().preset}`,
-					description: "Session overrides, preview, Undo, Revert, and Save",
-				},
-				{
-					value: "font-mode",
-					label: `Font mode: ${config.nerdFont ? "Nerd Font" : "Plain text"}`,
-					description: "Global user preference; plain text needs no Nerd Font",
-				},
-				{
-					value: "sidebar-startup",
-					label: `Sidebar on startup: ${config.showSidebarOnStartup ? "On" : "Off"}`,
-					description: "Global user preference",
-				},
-				{
-					value: "notifications",
-					label: `Completion notifications: ${onOff(config.completionNotifications)}`,
-					description: "User preference",
-				},
-				{
-					value: "sidebar-tools",
-					label: `Sidebar tool list: ${sidebar.isToolListExpanded() ? "Expanded" : "Collapsed"}`,
-					description: "User preference",
-				},
-				{ value: "back", label: "Back" },
-			]);
-			switch (choice) {
-				case "display":
-					await openDisplaySettingsWorkspace(
-						ctx,
-						runtime,
-						sidebar.getSidebarPanelSettings,
-						userConfigPath,
-						requestAllRenders,
-						savePatch,
-						options,
-					);
-					break;
-				case "font-mode":
-					await actions.setNerdFont(!runtime.getConfig().nerdFont);
-					break;
-				case "sidebar-startup":
-					await actions.setShowSidebarOnStartup(!runtime.getConfig().showSidebarOnStartup);
-					break;
-				case "notifications":
-					await actions.setCompletionNotifications(!runtime.getConfig().completionNotifications);
-					break;
-				case "sidebar-tools":
-					await sidebar.toggleToolList();
-					break;
-				default:
-					return;
-			}
-		}
 	};
 
 	const modelMenu = async (): Promise<void> => {
@@ -488,6 +548,19 @@ export async function openAtelierControlCenter(
 		else if (mode === "toggle") sidebar.toggle();
 	};
 
+	const foldMenu = async (): Promise<void> => {
+		const current = getTranscriptMode();
+		const choice = await choose("Transcript fold mode", [
+			{ value: "clean", label: `Clean${current === "clean" ? " (current)" : ""}`, description: "Group thinking & tools by turn" },
+			{ value: "compact", label: `Compact${current === "compact" ? " (current)" : ""}`, description: "Two-line tool summaries & thought preview" },
+			{ value: "full", label: `Full${current === "full" ? " (current)" : ""}`, description: "Expanded tool details & thinking by default" },
+			{ value: "back", label: "Back" },
+		]);
+		if (choice === "clean" || choice === "compact" || choice === "full") {
+			if (setTranscriptMode(choice, ctx)) ctx.ui.notify(`Transcript fold mode: ${choice}`, "info");
+		}
+	};
+
 	const controlsMenu = async (): Promise<void> => {
 		for (;;) {
 			const choice = await choose("Controls", [
@@ -495,6 +568,11 @@ export async function openAtelierControlCenter(
 					value: "sidebar",
 					label: `Sidebar: ${sidebarStatusLabel(sidebar.getStatus())}`,
 					description: "Choose Auto or Manual; show or hide independently",
+				},
+				{
+					value: "fold",
+					label: `Transcript fold: ${getTranscriptMode()}`,
+					description: "Switch between clean, compact and full transcript folding",
 				},
 				{
 					value: "model",
@@ -512,6 +590,9 @@ export async function openAtelierControlCenter(
 				case "sidebar":
 					await sidebarMenu();
 					break;
+				case "fold":
+					await foldMenu();
+					break;
 				case "model":
 					await modelMenu();
 					break;
@@ -526,7 +607,11 @@ export async function openAtelierControlCenter(
 
 	for (;;) {
 		const category = await choose("◆ Atelier Control Center", [
-			{ value: "settings", label: "Settings", description: "Persisted defaults and Display workspace" },
+			{
+				value: "settings",
+				label: "Settings",
+				description: "Font, status rail, sidebar panels, and session recap",
+			},
 			{
 				value: "controls",
 				label: "Controls",
@@ -538,7 +623,17 @@ export async function openAtelierControlCenter(
 			{ value: "close", label: "Close" },
 		]);
 		if (category === "usage") await openUsage?.();
-		else if (category === "settings") await settingsMenu();
+		else if (category === "settings")
+			await openSettingsWorkspace(
+				pi,
+				ctx,
+				runtime,
+				userConfigPath,
+				sidebar,
+				requestAllRenders,
+				savePatch,
+				options,
+			);
 		else if (category === "controls") await controlsMenu();
 		else return;
 		if (!isActive()) return;

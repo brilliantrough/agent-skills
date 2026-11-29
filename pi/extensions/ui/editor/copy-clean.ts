@@ -28,6 +28,8 @@ export type CopyRow = {
 	screen: string;
 	/** 去掉装饰后的正文。 */
 	clean: string;
+	/** 首行可拥有与续行不同的前缀（如 opencode-copy-friendly 的 `❯ ` vs `  `）。 */
+	chrome?: string;
 	/** 纯装饰行（空行、元信息行）：匹配上也不产出内容。 */
 	drop?: boolean;
 	/** 面板宽度：复制出来的屏幕行可能拖着右侧另一个面板的内容，比对前先按这个宽度裁掉。 */
@@ -87,14 +89,23 @@ export function clearCopySurfaces(): void {
 export function composerCopyRows(input: {
 	bodyRows: string[];
 	chrome: string;
+	firstChrome?: string;
 	logicalLines: string[];
 	visualMap: VisualLine[] | undefined;
 }): CopyRow[] | undefined {
-	const { bodyRows, chrome, logicalLines, visualMap } = input;
+	const { bodyRows, chrome, firstChrome, logicalLines, visualMap } = input;
 	if (bodyRows.length === 0) return undefined;
 	const bodies = bodyRows.map(plainRow);
+	const prefixAt = (index: number) => (index === 0 && firstChrome !== undefined ? firstChrome : chrome);
 	if (!visualMap || visualMap.length < bodyRows.length) {
-		return bodies.map((clean) => ({ screen: `${chrome}${clean}`.trimEnd(), clean }));
+		return bodies.map((clean, index) => {
+			const rowChrome = prefixAt(index);
+			return {
+				screen: `${rowChrome}${clean}`.trimEnd(),
+				clean,
+				...(index === 0 && firstChrome !== undefined ? { chrome: firstChrome } : {}),
+			};
+		});
 	}
 	const offset = findBodyWindow(visualMap, bodies, logicalLines);
 	if (offset === undefined) return undefined;
@@ -108,9 +119,11 @@ export function composerCopyRows(input: {
 			visible[index].startCol,
 			visible[index].startCol + visible[index].length,
 		);
+		const rowChrome = prefixAt(index);
 		return {
-			screen: `${chrome}${clean}`.trimEnd(),
+			screen: `${rowChrome}${clean}`.trimEnd(),
 			clean,
+			...(index === 0 && firstChrome !== undefined ? { chrome: firstChrome } : {}),
 			logical: visible[index].logicalLine,
 			join: sameLine
 				? line.slice(visible[index].startCol + chunk.trimEnd().length, next.startCol)
@@ -128,24 +141,33 @@ export function composerSurfaceRows(input: {
 	frameRows: string[];
 	bodyRows: string[];
 	chrome: string;
+	firstChrome?: string;
 	logicalLines: string[];
 	visualMap: VisualLine[] | undefined;
 }): CopyRow[] | undefined {
-	const { frameRows, bodyRows, chrome } = input;
-	if (!chrome || bodyRows.length === 0) return undefined;
+	const { frameRows, bodyRows, chrome, firstChrome } = input;
+	if ((!chrome && firstChrome === undefined) || bodyRows.length === 0) return undefined;
 	const plains = frameRows.map(plainRow);
-	const expected = bodyRows.map((line) => `${chrome}${plainRow(line)}`.trimEnd());
+	const expected = bodyRows.map((line, index) => {
+		const rowChrome = index === 0 && firstChrome !== undefined ? firstChrome : chrome;
+		return `${rowChrome}${plainRow(line)}`.trimEnd();
+	});
+	const lowRail = firstChrome !== undefined;
 	let window = -1;
 	for (let start = 0; start + expected.length <= plains.length; start++) {
-		if (expected.every((line, index) => plains[start + index] === line)) {
-			window = start;
-			break;
+		if (!expected.every((line, index) => plains[start + index] === line)) continue;
+		// low-rail 风格正文前固定有一行 "" 留白与 top 边框；首行正文恰巧是 "" 时靠它们定界。
+		if (lowRail && chrome === "" && bodyRows[0] === "" && !(start >= 2 && plains[start - 1] === "" && isRuleRow(plains[start - 2]))) {
+			continue;
 		}
+		window = start;
+		break;
 	}
 	if (window < 0) return undefined;
 	const rows = composerCopyRows({
 		bodyRows,
 		chrome,
+		firstChrome,
 		logicalLines: input.logicalLines,
 		visualMap: input.visualMap,
 	});
@@ -153,14 +175,14 @@ export function composerSurfaceRows(input: {
 	const width = paneWidthOf(frameRows);
 	const decorate = (screen: string): CopyRow => ({
 		screen,
-		clean: screen.startsWith(chrome) ? screen.slice(chrome.length) : "",
+		clean: chrome && screen.startsWith(chrome) ? screen.slice(chrome.length) : "",
 		drop: true,
 		width,
 	});
 	let low = window;
 	let high = window + rows.length;
-	while (low > 0 && isChromeRow(plains[low - 1], chrome)) low--;
-	while (high < plains.length && isChromeRow(plains[high], chrome)) high++;
+	while (low > 0 && isFrameEnvelopeRow(plains[low - 1], chrome, lowRail)) low--;
+	while (high < plains.length && isFrameEnvelopeRow(plains[high], chrome, lowRail)) high++;
 	// 紧邻的横线是输入框自己的上下边框：一起登记成 drop，别把 ─── 也贴进去。
 	if (low > 0 && isRuleRow(plains[low - 1])) low--;
 	if (high < plains.length && isRuleRow(plains[high])) high++;
@@ -170,14 +192,16 @@ export function composerSurfaceRows(input: {
 		.map((row) => ({ ...row, width }));
 }
 
-/** 纯装饰行：只有左侧装饰（空行）也算。 */
-function isChromeRow(screen: string, chrome: string): boolean {
-	return screen.startsWith(chrome) || screen === chrome.trimEnd();
+/** 纯装饰行：只有左侧装饰（空行）或 low-rail 模式下的空白/元信息行也算。 */
+function isFrameEnvelopeRow(screen: string, chrome: string, lowRail: boolean): boolean {
+	if (chrome && (screen.startsWith(chrome) || screen === chrome.trimEnd())) return true;
+	return lowRail && !isRuleRow(screen) && (screen === "" || screen.startsWith(" "));
 }
 
-/** 输入框的上下边框（整行横线）。 */
+/** 输入框或用户消息的上下边框（含 `❯ You ───` 顶栏）。 */
 function isRuleRow(screen: string): boolean {
-	return /^[─━═]{3,}$/.test(screen.trim());
+	const trimmed = screen.trim();
+	return /^(?:❯\s+You\s+)?[─━═]{3,}$/.test(trimmed) || trimmed === "❯ You";
 }
 
 /** 在完整视觉行表里找到正好渲染成这批正文行的窗口；找不到说明映射不可信。 */
@@ -212,16 +236,30 @@ function stripRow(rawCopied: string, row: CopyRow, chrome: string, first: boolea
 	if (copied === row.screen) return row.clean;
 	// 从装饰行右侧起拖（只有一个竖线、裁完就空了）也算撞上这一行，但没选中内容就什么都不给。
 	if (copied === "" && row.drop) return "";
-	// 只拖到边框的一段：也是装饰，不是正文。
-	if (isRuleRow(row.screen) && /^[─━═]{2,}$/.test(copied)) return "";
+	// 只拖到边框/顶栏（含可选悬停按钮 [⧉ 复制] / [⟲ 回撤]）的一段：也是装饰，不是正文。
+	if (isRuleRow(row.screen)) {
+		const trimmed = copied.trim();
+		if (/^[─━═]{2,}$/.test(trimmed)) return "";
+		const withoutButtons = trimmed.replace(/\s*\[(?:⧉\s*复制|⟲\s*回撤)\]\s*/g, " ").trim();
+		if (!withoutButtons) return trimmed ? "" : undefined;
+		if (
+			row.screen.includes(withoutButtons) ||
+			/^(?:(?:❯\s+)?You\s+)?[─━═]+(?:\s+[─━═]+)*$/.test(withoutButtons) ||
+			withoutButtons === "❯ You" ||
+			withoutButtons === "You"
+		) {
+			return "";
+		}
+	}
 	if (copied !== "" && row.clean) {
 		// 选区在正文中间结束，或（第一行）从正文中间开始。
 		if (row.clean.startsWith(copied)) return copied;
 		if (first && row.clean.endsWith(copied)) return copied;
 	}
 	// 选区从左边缘开始：可能带上全部或一部分左侧装饰，逐级剥一级再对正文。
-	for (let keep = 0; keep < chrome.length; keep++) {
-		const prefix = chrome.slice(keep);
+	const rowChrome = row.chrome ?? chrome;
+	for (let keep = 0; keep < rowChrome.length; keep++) {
+		const prefix = rowChrome.slice(keep);
 		if (!copied.startsWith(prefix)) continue;
 		const rest = copied.slice(prefix.length);
 		if (rest !== "" && row.clean.startsWith(rest)) return rest;

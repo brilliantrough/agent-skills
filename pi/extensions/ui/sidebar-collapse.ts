@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { truncateDisplayWidth } from "./transcript-state.js";
 
 /**
  * Click a sidebar panel's title row to collapse/expand it.
@@ -106,19 +107,33 @@ export function panelBlocks(lines: readonly string[]): PanelBlock[] {
 	return blocks;
 }
 
-/** Rewrite the header row so the collapsed state is visible (keeps its colors). */
-function collapsedHeader(line: string, title: string): string {
+/** Rewrite the header row so the collapsed state is visible (keeps its colors and width). */
+function collapsedHeader(line: string, title: string, width?: number): string {
 	const index = line.indexOf(title);
+	if (index < 0) {
+		const fallback = `${line} \u001b[2m▸\u001b[0m`;
+		return width !== undefined ? truncateDisplayWidth(fallback, width, "") : fallback;
+	}
 	const prefix = index > 0 ? line.slice(0, index) : "";
-	const tail = line.slice(index + title.length);
-	return `${prefix}${title} \u001b[2m▸\u001b[0m${tail}`;
+	let tail = line.slice(index + title.length);
+	// Minimal 分节标题右侧常有空格补齐摘要；插入 " ▸" 时跳过任意前导 SGR（如 \x1b[39m\x1b[22m）再缩空白。
+	const resetEnd = /^(?:\u001b\[[0-9;]*m)+/.exec(tail)?.[0].length ?? 0;
+	const afterReset = tail.slice(resetEnd);
+	const leadSpaces = /^ +/.exec(afterReset)?.[0].length ?? 0;
+	if (leadSpaces >= 2) {
+		tail = tail.slice(0, resetEnd) + afterReset.slice(2);
+	}
+	const next = `${prefix}${title} \u001b[2m▸\u001b[0m${tail}`;
+	return width !== undefined ? truncateDisplayWidth(next, width, "") : next;
 }
 
 export function shapeLines(
 	lines: readonly string[],
 	collapsed: ReadonlySet<string>,
+	sections?: readonly PanelBlock[],
+	width?: number,
 ): { lines: string[]; panelRows: Map<number, string>; disclosureRows: Set<number> } {
-	const blocks = panelBlocks(lines);
+	const blocks = sections && sections.length > 0 ? sections : panelBlocks(lines);
 	const skip = new Set<number>();
 	const output: string[] = [];
 	const panelRows = new Map<number, string>();
@@ -129,7 +144,7 @@ export function shapeLines(
 		if (block) {
 			panelRows.set(output.length, block.key);
 			if (collapsed.has(block.key)) {
-				output.push(collapsedHeader(line, block.title));
+				output.push(collapsedHeader(line, block.title, width));
 				// 只折掉块体；块后的空行留下做版面间距。
 				for (let drop = row + 1; drop <= block.endRow; drop += 1) skip.add(drop);
 				continue;
@@ -137,7 +152,7 @@ export function shapeLines(
 		} else if (DISCLOSURE.test(line.replace(ANSI, ""))) {
 			disclosureRows.add(output.length);
 		}
-		output.push(line);
+		output.push(width !== undefined ? truncateDisplayWidth(line, width, "") : line);
 	}
 	return { lines: output, panelRows, disclosureRows };
 }
@@ -147,6 +162,8 @@ export interface CollapsibleOptions {
 	onToggleToolNames?(): void;
 	/** 返回 selectedBg 的 ANSI 起始序列；提供了才启用悬浮高亮。 */
 	getHoverBgOpen?(): string | undefined;
+	/** 渲染侧同步给出的结构化分节坐标（minimal 风格无 ── 时使用）。 */
+	getSections?(): readonly PanelBlock[];
 }
 
 /** 行内可能带 \x1b[0m 重置，重置后重新铺上背景色，保证整行都在高亮里。 */
@@ -177,7 +194,7 @@ export function withCollapsiblePanels(
 	let hoverRow: number | undefined;
 	return {
 		render(width: number): string[] {
-			const shaped = shapeLines(inner.render(width), readCollapsedPanels());
+			const shaped = shapeLines(inner.render(width), readCollapsedPanels(), options.getSections?.(), width);
 			panelRows = shaped.panelRows;
 			disclosureRows = shaped.disclosureRows;
 			const bgOpen = configuredSidebarHover() ? options.getHoverBgOpen?.() : undefined;

@@ -5,6 +5,15 @@ type PrototypePatchAdapter =
 	| "user-message-invalidate"
 	| "selector-border-render"
 	| "thinking-experimental-update-content"
+	| "transcript-assistant-update-content"
+	| "transcript-assistant-render"
+	| "transcript-assistant-mouse"
+	| "transcript-container-render"
+	| "transcript-altscreen-mouse"
+	| "transcript-altscreen-selection-mouse"
+	| "transcript-markdown-token"
+	| "transcript-markdown-list"
+	| "transcript-markdown-inline"
 	| "message-actions-user-render"
 	| "message-actions-user-mouse"
 	| "message-actions-assistant-render"
@@ -15,13 +24,18 @@ export type MouseEventResult =
 	| { handled?: boolean; capture?: boolean; focus?: boolean; render?: boolean }
 	| undefined;
 
-type PrototypeResult = string[] | void | MouseEventResult;
+type PrototypeResult = string[] | string | void | boolean | MouseEventResult;
 type PrototypeMethod = (this: unknown, ...args: unknown[]) => PrototypeResult;
 type PatchablePrototype = {
 	render?: (width: number) => string[];
 	invalidate?: () => void;
 	updateContent?: (...args: unknown[]) => void;
 	handleMouse?: (event: unknown) => MouseEventResult;
+	handleMouseEvent?: (raw: unknown) => void;
+	handleSelectionMouseEvent?: (event: unknown) => void;
+	renderToken?: (...args: unknown[]) => string[];
+	renderList?: (...args: unknown[]) => string[];
+	renderInlineTokens?: (...args: unknown[]) => string;
 };
 
 export type PatchInvocation = {
@@ -40,7 +54,16 @@ type Registration = {
 	onDisplaced?: () => void;
 };
 
-type PatchMethod = "render" | "invalidate" | "updateContent" | "handleMouse";
+type PatchMethod =
+	| "render"
+	| "invalidate"
+	| "updateContent"
+	| "handleMouse"
+	| "handleMouseEvent"
+	| "handleSelectionMouseEvent"
+	| "renderToken"
+	| "renderList"
+	| "renderInlineTokens";
 
 type PatchRecord = {
 	method: PatchMethod;
@@ -55,6 +78,7 @@ type PatchRegistry = Map<PrototypePatchAdapter, PatchRecord>;
 type PatchTarget = Record<PropertyKey, unknown>;
 
 function existingRegistry(target: PatchTarget): PatchRegistry | undefined {
+	if (!Object.hasOwn(target, ZENTUI_PROTOTYPE_PATCH_REGISTRY)) return undefined;
 	const existing = target[ZENTUI_PROTOTYPE_PATCH_REGISTRY];
 	return existing instanceof Map ? (existing as PatchRegistry) : undefined;
 }
@@ -86,8 +110,21 @@ function deactivateRecord(record: PatchRecord, displaced = false): void {
 	}
 }
 
-function restorePredecessor(target: PatchTarget, record: PatchRecord): void {
-	if (target[record.method] !== record.wrapper) return;
+function restorePredecessor(
+	target: PatchTarget,
+	record: PatchRecord,
+	registry: PatchRegistry,
+): void {
+	if (target[record.method] !== record.wrapper) {
+		// 先装的后拆（FIFO）时，外层包装器仍链向本层；把它的前任改接为本层前任，保证外层稍后拆除也能彻底还原。
+		for (const candidate of registry.values()) {
+			if (candidate.method === record.method && candidate.predecessor === record.wrapper) {
+				candidate.predecessor = record.predecessor;
+				candidate.predecessorDescriptor = record.predecessorDescriptor;
+			}
+		}
+		return;
+	}
 	if (record.predecessorDescriptor) {
 		Object.defineProperty(target, record.method, record.predecessorDescriptor);
 	} else {
@@ -127,7 +164,7 @@ function createCleanup(
 
 		const current = registry.get(adapter);
 		if (current !== record) return;
-		restorePredecessor(target, record);
+		restorePredecessor(target, record, registry);
 		registry.delete(adapter);
 		if (registry.size === 0) delete target[ZENTUI_PROTOTYPE_PATCH_REGISTRY];
 	};
@@ -222,7 +259,7 @@ export function removePrototypePatch(
 	if (!registry || !record || record.method !== method) return;
 
 	deactivateRecord(record);
-	restorePredecessor(target, record);
+	restorePredecessor(target, record, registry);
 	registry.delete(adapter);
 	if (registry.size === 0) delete target[ZENTUI_PROTOTYPE_PATCH_REGISTRY];
 }

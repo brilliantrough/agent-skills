@@ -43,6 +43,8 @@ interface FullscreenLayoutAdapterState {
 	owner: object;
 	originalRoot: Component;
 	splitRoot: Component;
+	sidebarScrollView: ScrollView;
+	sidebarEntry?: { basis?: number };
 	sidebarWidth: number;
 	sidebarComponent: Component | undefined;
 }
@@ -101,9 +103,13 @@ export interface SidebarStatus {
 }
 
 export interface SplitPaneControllerOptions {
+	/** Preferred sidebar width when the controller starts; clamped to the supported range. */
+	initialWidth?: number;
 	onError?(error: unknown): void;
 	subscribeInput?(handler: (data: string) => { consume?: boolean; data?: string } | undefined): () => void;
 	onResizeChange?(resizing: boolean): void;
+	/** A confirmed resize changed the preferred width. */
+	onResizeCommit?(width: number): void;
 	onVisibilityChange?(): void;
 	onWarning?(message: string): void;
 }
@@ -135,7 +141,10 @@ const sidebarLimit = (terminalWidth: number): number =>
 	Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, terminalWidth - MIN_MAIN_WIDTH));
 
 export function createSplitPaneController(options: SplitPaneControllerOptions = {}): SplitPaneController {
-	let sidebarWidth = DEFAULT_SIDEBAR_WIDTH;
+	const initialWidth = options.initialWidth ?? DEFAULT_SIDEBAR_WIDTH;
+	let sidebarWidth = Number.isInteger(initialWidth)
+		? clamp(initialWidth, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH)
+		: DEFAULT_SIDEBAR_WIDTH;
 	let tui: TUI | undefined;
 	let enabled = false;
 	let mode: SidebarMode = "manual";
@@ -151,6 +160,8 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 	let fullscreenSidebarComponent: Component | undefined;
 	let fullscreenSidebarHidden = false;
 	let imageCompositor: ImageCompositorBinding | undefined;
+	let lastObservedTerminalWidth: number | undefined;
+	let lastEffectiveSidebarWidth: number | undefined;
 	const adapterOwner = {};
 
 	/** Only Pi's regular main screen renders the transcript through a replaceable `render`. */
@@ -204,18 +215,34 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 		adaptedTui[PI_084_REGULAR_RENDER_ADAPTER] = undefined;
 	};
 
-	const createFullscreenSplitRoot = (originalRoot: Component): Component => {
-		const sidebar = new ScrollView(fullscreenSidebarComponent ?? EMPTY_SIDEBAR_COMPONENT, {
-			primary: false, follow: "none", overscroll: "contain", scrollbar: "auto",
-		});
-		const handleMouse = sidebar.handleMouse.bind(sidebar);
-		const sidebarComponent: Component = sidebar;
-		sidebarComponent.handleMouse = (event) => {
-			if (event.type !== "wheel") return handleMouse(event);
-			sidebar.scrollBy(event.wheelDelta ?? 0);
-			return { handled: true };
-		};
-		return new HStack([
+	const sidebarProxy: Component = {
+		render: (width) => (fullscreenSidebarComponent ?? EMPTY_SIDEBAR_COMPONENT).render(width),
+		invalidate: () => fullscreenSidebarComponent?.invalidate?.(),
+		handleMouse: (event) => fullscreenSidebarComponent?.handleMouse?.(event),
+	};
+
+	const createFullscreenSplitRoot = (
+		originalRoot: Component,
+		existingScrollView?: ScrollView,
+	): { splitRoot: Component; sidebarScrollView: ScrollView; sidebarEntry?: { basis?: number } } => {
+		const sidebar =
+			existingScrollView ??
+			new ScrollView(sidebarProxy, {
+				primary: false,
+				follow: "none",
+				overscroll: "contain",
+				scrollbar: "auto",
+			});
+		if (!existingScrollView) {
+			const handleMouse = sidebar.handleMouse.bind(sidebar);
+			const sidebarComponent: Component = sidebar;
+			sidebarComponent.handleMouse = (event) => {
+				if (event.type !== "wheel") return handleMouse(event);
+				sidebar.scrollBy(event.wheelDelta ?? 0);
+				return { handled: true };
+			};
+		}
+		const splitRoot = new HStack([
 			{ component: originalRoot, basis: 0, grow: 1, shrink: 1, minSize: MIN_MAIN_WIDTH },
 			{
 				// A non-primary viewport gives native Pi selection its own coordinate/text bounds.
@@ -229,38 +256,58 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 				visible: ({ width }) => observeWidth(width) && !fullscreenSidebarHidden,
 			},
 		]);
+		const sidebarEntry = (splitRoot as unknown as { entries?: Array<{ basis?: number }> }).entries?.[1];
+		return { splitRoot, sidebarScrollView: sidebar, sidebarEntry };
 	};
 
-	const syncFullscreenLayoutAdapter = () => {
-		if (!isPiFullscreenRenderer() || !tui) return;
+	const invalidateSplitRoots = () => {
+		(tui as unknown as AdaptedTui | undefined)?.[PI_084_FULLSCREEN_LAYOUT_ADAPTER]?.originalRoot.invalidate?.();
+		fullscreenSidebarComponent?.invalidate?.();
+	};
+
+	const syncFullscreenLayoutAdapter = (): boolean => {
+		if (!isPiFullscreenRenderer() || !tui) return false;
 		const adaptedTui = tui as AdaptedTui;
 		const currentState = adaptedTui[PI_084_FULLSCREEN_LAYOUT_ADAPTER];
-		if (currentState && currentState.owner !== adapterOwner) return;
+		if (currentState && currentState.owner !== adapterOwner) return false;
 		const currentRoot = adaptedTui.layoutRoot;
 		if (currentState?.owner === adapterOwner && currentRoot === currentState.splitRoot) {
 			if (
 				currentState.sidebarWidth === sidebarWidth &&
 				currentState.sidebarComponent === fullscreenSidebarComponent
 			) {
-				return;
+				return false;
 			}
-			const splitRoot = createFullscreenSplitRoot(currentState.originalRoot);
-			adaptedTui.setLayoutRoot(splitRoot);
-			currentState.splitRoot = splitRoot;
+			if (currentState.sidebarEntry) {
+				currentState.sidebarEntry.basis = sidebarWidth;
+			} else {
+				const rebuilt = createFullscreenSplitRoot(
+					currentState.originalRoot,
+					currentState.sidebarScrollView,
+				);
+				adaptedTui.setLayoutRoot(rebuilt.splitRoot);
+				currentState.splitRoot = rebuilt.splitRoot;
+				currentState.sidebarScrollView = rebuilt.sidebarScrollView;
+				currentState.sidebarEntry = rebuilt.sidebarEntry;
+			}
 			currentState.sidebarWidth = sidebarWidth;
 			currentState.sidebarComponent = fullscreenSidebarComponent;
-			return;
+			invalidateSplitRoots();
+			return true;
 		}
-		if (!currentRoot) return;
-		const splitRoot = createFullscreenSplitRoot(currentRoot);
+		if (!currentRoot) return false;
+		const { splitRoot, sidebarScrollView, sidebarEntry } = createFullscreenSplitRoot(currentRoot);
 		adaptedTui.setLayoutRoot(splitRoot);
 		adaptedTui[PI_084_FULLSCREEN_LAYOUT_ADAPTER] = {
 			owner: adapterOwner,
 			originalRoot: currentRoot,
 			splitRoot,
+			sidebarScrollView,
+			sidebarEntry,
 			sidebarWidth,
 			sidebarComponent: fullscreenSidebarComponent,
 		};
+		return true;
 	};
 
 	const restoreFullscreenLayoutAdapter = () => {
@@ -363,7 +410,7 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 								enabled = false;
 								fullscreenSidebarComponent = undefined;
 								syncFullscreenLayoutAdapter();
-								tui?.requestRender();
+								requestRender(true);
 							}
 						}
 					},
@@ -371,7 +418,8 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 						handle.setHidden(hidden);
 						if (fullscreenSidebarComponent === component) {
 							fullscreenSidebarHidden = hidden;
-							tui?.requestRender();
+							invalidateSplitRoots();
+							requestRender(true);
 						}
 					},
 					isHidden: () => handle.isHidden(),
@@ -477,7 +525,16 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 	const observeWidth = (terminalWidth: number): boolean => {
 		reconcileResizeWidth(terminalWidth);
 		syncOverlayWidth(terminalWidth);
-		return visibleAt(terminalWidth);
+		const layout = resolveLayout(terminalWidth);
+		if (
+			lastObservedTerminalWidth !== undefined &&
+			(lastObservedTerminalWidth !== terminalWidth || lastEffectiveSidebarWidth !== layout.sidebarWidth)
+		) {
+			invalidateSplitRoots();
+		}
+		lastObservedTerminalWidth = terminalWidth;
+		lastEffectiveSidebarWidth = layout.sidebarWidth;
+		return layout.presentation === "shown";
 	};
 
 	const visibleAt = (terminalWidth: number): boolean => resolveLayout(terminalWidth).presentation === "shown";
@@ -497,13 +554,15 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 		overlayLayout.width = effectiveWidth > 0 ? effectiveWidth : sidebarWidth;
 	};
 
-	const requestRender = () => {
+	const requestRender = (forceFullRedraw = false) => {
 		imageCompositor?.sync();
 		syncRegularRenderAdapter();
-		syncFullscreenLayoutAdapter();
+		const layoutChanged = syncFullscreenLayoutAdapter();
 		syncFullscreenOverlayAdapter();
 		syncFullscreenSelectionAdapter();
-		tui?.requestRender();
+		(tui as { requestRender?(force?: boolean): void } | undefined)?.requestRender?.(
+			forceFullRedraw || layoutChanged,
+		);
 	};
 
 	const stopResize = (restore: boolean) => {
@@ -523,7 +582,8 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 		if (mouseTerminal) safely(() => mouseTerminal.write(DISABLE_MOUSE));
 		if (unsubscribe) safely(unsubscribe);
 		safely(() => options.onResizeChange?.(false));
-		safely(requestRender);
+		if (!restore && sidebarWidth !== resizeStartWidth) safely(() => options.onResizeCommit?.(sidebarWidth));
+		safely(() => requestRender(true));
 	};
 
 	const reconcileResizeWidth = (terminalWidth: number) => {
@@ -559,7 +619,7 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 		if (next === sidebarWidth) return;
 		sidebarWidth = next;
 		syncOverlayWidth();
-		requestRender();
+		requestRender(true);
 	};
 
 	/** Keyboard steps: the sidebar grows to the left. */
@@ -583,7 +643,11 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 				const dividerX = resolveLayout(tui?.terminal.columns ?? 0).mainWidth + 1;
 				if (Math.abs(mouse.x - dividerX) <= 1) dragging = true;
 			} else if (mouse.motion && dragging && tui) {
-				const proposed = tui.terminal.columns - mouse.x + 1;
+				const proposed = clamp(
+					tui.terminal.columns - mouse.x + 1,
+					MIN_SIDEBAR_WIDTH,
+					sidebarLimit(tui.terminal.columns),
+				);
 				setSidebarWidth(proposed);
 			}
 			return { consume: true };
@@ -611,7 +675,7 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 			autoExpanded = undefined;
 			enabled = true;
 			syncOverlayWidth();
-			requestRender();
+			requestRender(true);
 		},
 		hide() {
 			stopResize(true);
@@ -620,7 +684,7 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 			clearFullscreenSidebar();
 			// Remove the sidebar even if subsequent compositor reconciliation fails.
 			syncFullscreenLayoutAdapter();
-			requestRender();
+			requestRender(true);
 		},
 		setMode(nextMode) {
 			if (disposed) return;
@@ -628,7 +692,7 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 			mode = nextMode;
 			autoExpanded = undefined;
 			syncOverlayWidth();
-			requestRender();
+			requestRender(true);
 		},
 		getStatus: () => ({
 			mode,
@@ -639,7 +703,7 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 		getSidebarWidth: () => sidebarWidth,
 		beginResize() {
 			if (mode === "auto") {
-				options.onWarning?.("Switch to Manual mode with /atelier sidebar manual before resizing");
+				options.onWarning?.("Switch to Manual mode with /ui sidebar manual before resizing");
 				return false;
 			}
 			if (resizing) return true;
@@ -678,7 +742,7 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 		isResizing: () => resizing,
 		isEnabled: () => enabled,
 		overlayOptions: () => overlayLayout,
-		requestRender,
+		requestRender: () => requestRender(),
 		dispose() {
 			if (disposed) return;
 			stopResize(true);

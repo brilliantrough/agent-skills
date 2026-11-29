@@ -318,6 +318,28 @@ for (const text of TEXTS) {
 		cleanedRule === "\n\n第一段\n折行的第二段\n\n",
 		JSON.stringify(cleanedRule),
 	);
+
+	// framed-copy-friendly（❯ You ─── 顶栏 + 空行留白 + 单格左侧缩进）：拖整框不带走 ❯ You / ─── / 首空格。
+	clearCopySurfaces();
+	const labeledTop = `❯ You ${"─".repeat(34)}`;
+	const cfRows = [labeledTop, "", " 第一段", " 折行的第二段", "", rule];
+	registerCopySurface("message:cf", " ", cfRows.map((line, index) => {
+		const screen = plain(line);
+		const isOuter = index === 0 || index === cfRows.length - 1;
+		const isSpacer = (index === 1 || index === cfRows.length - 2) && screen === "";
+		return {
+			screen,
+			clean: screen.startsWith(" ") ? screen.slice(1) : "",
+			drop: (isOuter && screen !== "") || isSpacer,
+		};
+	}));
+	const cfWhole = cleanCopiedText(cfRows.join("\n"));
+	check("framed-copy-friendly 全框复制去掉 ❯ You 与装饰", cfWhole === "第一段\n折行的第二段", JSON.stringify(cfWhole));
+	const cfPartialTop = cleanCopiedText(["You ──────", "", " 第一段", " 折行的第二段"].join("\n"));
+	check("framed-copy-friendly 半截顶栏也丢掉", cfPartialTop === "第一段\n折行的第二段", JSON.stringify(cfPartialTop));
+	const hoveredTop = `❯ You ${"─".repeat(16)} [⧉ 复制]  [⟲ 回撤] ─`;
+	const cfHoveredWhole = cleanCopiedText([hoveredTop, "", " 第一段", " 折行的第二段", "", rule].join("\n"));
+	check("framed-copy-friendly 悬停按钮状态复制仍干净", cfHoveredWhole === "第一段\n折行的第二段", JSON.stringify(cfHoveredWhole));
 }
 
 // 5) 不认识的内容原样返回,绝不误伤。
@@ -366,9 +388,10 @@ for (const text of TEXTS) {
 	const closureConfig = await import(pathToFileURL(join(closureDir, "config.ts")).href);
 	const uiTheme = { fg: (_color, text) => text, bold: (t) => t, italic: (t) => t, underline: (t) => t };
 	const text = "集成测试用的一段提示词，不按回车、被输入框自然折行显示成多行。";
-	for (const style of ["opencode", "accent-rail"]) {
-		// accent-rail 的装饰字符与 icons.rail 不同,单独跑一遍证明取的是同一个来源。
-		const chrome = style === "accent-rail" ? "\u258e " : CHROME;
+	for (const style of ["opencode", "opencode-copy-friendly", "accent-rail"]) {
+		// opencode-copy-friendly 首行带 `❯ `、续行两格缩进；accent-rail 用专用轨道符。
+		const isCopyFriendly = style === "opencode-copy-friendly";
+		const chrome = style === "accent-rail" ? "\u258e " : isCopyFriendly ? "  " : CHROME;
 		for (const width of [60, 79]) {
 			closureCopy.clearCopySurfaces();
 			const editor = new Editor({ terminal: { rows: 40 }, requestRender() {}, invalidate() {} }, theme, {
@@ -392,15 +415,22 @@ for (const text of TEXTS) {
 				() => "high",
 			);
 			const frame = wrapped.render(width);
-			const bodyIndexes = frame
-				.map((line, index) => ({ line: plain(line), index }))
-				.filter((row) => row.line.startsWith(chrome))
-				.map((row) => row.index);
-			const copied = clipboard(frame, bodyIndexes[0], 0, bodyIndexes.at(-1), 1000);
+			let copied;
+			if (isCopyFriendly) {
+				copied = clipboard(frame, 0, 0, frame.length - 1, 1000);
+			} else {
+				const bodyIndexes = frame
+					.map((line, index) => ({ line: plain(line), index }))
+					.filter((row) => row.line.startsWith(chrome))
+					.map((row) => row.index);
+				copied = clipboard(frame, bodyIndexes[0], 0, bodyIndexes.at(-1), 1000);
+			}
 			const cleaned = closureCopy.cleanCopiedText(copied);
 			check(
 				`集成:${style} 渲染帧已登记并清洗 @${width}`,
-				cleaned.includes(text) && !cleaned.includes(chrome.slice(0, 1)),
+				isCopyFriendly
+					? cleaned === text
+					: cleaned.includes(text) && !cleaned.includes(chrome.slice(0, 1)),
 				JSON.stringify(cleaned),
 			);
 		}

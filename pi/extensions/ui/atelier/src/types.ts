@@ -1,14 +1,20 @@
-import type { DENSITIES, PRODUCT_SEGMENT_ORDER, TEMPLATE_NAMES } from "./display.js";
+import type { DENSITIES, FOOTER_FIELD_IDS, PRODUCT_SEGMENT_ORDER, TEMPLATE_NAMES } from "./display.js";
 import type { BUILTIN_SIDEBAR_PANEL_IDS } from "./sidebar-panels.js";
+import type { PrefillView } from "./prefill.js";
 import type { SubagentUsageSnapshot } from "./subagent-usage.js";
 import type { WorkspacePulseData } from "./workspace-pulse.js";
 
+export type { PrefillView };
 export type TemplateName = (typeof TEMPLATE_NAMES)[number];
 export type PresetName = TemplateName | "custom";
-export type ActivityState = "ready" | "working";
+export type ActivityState = "ready" | "working" | "error";
 export type SegmentId = (typeof PRODUCT_SEGMENT_ORDER)[number];
+/** A reading inside a rail segment that can be hidden on its own. */
+export type FooterFieldId = (typeof FOOTER_FIELD_IDS)[number];
 export type Density = (typeof DENSITIES)[number];
 export type BuiltinSidebarPanelId = (typeof BUILTIN_SIDEBAR_PANEL_IDS)[number];
+/** Framed panels with state-lit borders, or frameless headings for a quieter Sidebar. */
+export type SidebarStyle = "framed" | "minimal";
 /** Stable namespaced IDs are used by contributed panels. */
 export type ContributedSidebarPanelId = `${string}:${string}`;
 /** Configuration may retain built-ins and unavailable contributed panels. */
@@ -35,12 +41,14 @@ export interface DisplaySettings {
 	preset: PresetName;
 	density: Density;
 	segmentLayout: SegmentLayout;
+	hiddenFooterFields: FooterFieldId[];
 }
 
 export interface DisplayPatch {
 	preset?: PresetName;
 	density?: Density;
 	segmentLayout?: SegmentLayout;
+	hiddenFooterFields?: FooterFieldId[];
 	sidebarPanelLayout?: SidebarPanelLayout;
 }
 
@@ -49,6 +57,7 @@ export interface DisplayProvenance {
 	density: ConfigurationSource;
 	order: ConfigurationSource;
 	visibility: Record<SegmentId, ConfigurationSource>;
+	fields: ConfigurationSource;
 }
 
 export interface DisplayLayerState {
@@ -74,13 +83,29 @@ export interface DisplayValue {
 export interface AtelierConfig extends DisplaySettings {
 	nerdFont: boolean;
 	shortcut: string;
+	resizeShortcut: string;
+	/** Optional key that toggles the sidebar directly; empty means no binding. */
+	toggleShortcut: string;
 	contextWarning: number;
 	contextDanger: number;
 	currencyDecimals: number;
 	showSidebarToolNames: boolean;
 	showSidebarOnStartup: boolean;
+	/** Sidebar width in columns when a session starts. */
+	sidebarWidth: number;
+	sidebarStyle: SidebarStyle;
 	sidebarPanelLayout: SidebarPanelLayout;
 	completionNotifications: boolean;
+	showFooter: boolean;
+	prefillEnabled: boolean;
+	/** Which prefill numbers the PREFILL panel shows; the bar itself is always drawn. */
+	prefillViews: readonly PrefillView[];
+	/** Providers allowed to have `return_progress` injected into their request body. */
+	prefillProviders: readonly string[];
+	/** While the Session panel is shown, a model writes its goal (once) and status (after each run). */
+	sessionRecap: boolean;
+	/** `provider/model` that writes the recap; empty uses the session's own model and its warm cache. */
+	sessionRecapModel: string;
 }
 
 export interface AtelierMetrics {

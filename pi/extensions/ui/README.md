@@ -2,14 +2,15 @@
 
 本仓库维护的个性化 Pi UI；唯一入口 `index.ts`，命令 `/ui`（默认 `F6`），侧栏 `/ui sidebar`。
 
-- `atelier/`：采用 Pi Atelier 0.16.0 的全屏分栏、菜单、页脚与面板协议；不运行其原生编辑器。
-- `editor/`：采用 Zentui 0.32.0 编辑器和用户消息渲染所需的源码闭包，不加载其扩展入口、页脚、轮询或命令。
+- `atelier/`：采用 Pi Atelier 0.22.0 的全屏分栏、`minimal` 侧栏、菜单、页脚与面板协议；同步读取配置并去掉其原生编辑器。
+- `editor/`：采用 Zentui 0.32.0 编辑器和用户消息渲染所需的源码闭包（`opencode-copy-friendly` 输入框 + 带 `❯ You` 顶栏的 `framed-copy-friendly` 用户消息），不加载其扩展入口、页脚、轮询或命令。
+- `transcript.ts` + `transcript-state.ts` + `transcript/`：无边框转录折叠层，部分折叠、diff 高亮、Markdown 强调与嵌套工具展示改编自 `pi-pretty-tui@0.3.7`（MIT）。支持三档模式 `clean` / `compact` / `full`（持久化于 `agent-skills-ui.json` 的 `transcriptMode`，通过 `/fold`、`/ui fold` 或 `F6` → `Controls` 即时切换，无需 `/reload`）、`clean` 模式下相邻思考与工具调用合并为单行可嵌套活动组并由正式回复文本自然切分（独立单条思考保留一击展开）、7 大内置工具专属摘要与富展开（含 `bash` 多行脚本窄屏收起 `… (N more line/lines) ▸` 与展开逐行语法高亮 + `\r` 进度条清理、`edit` grapheme LCS 细粒度 diff、`write`/`read` 带行号语法高亮、`grep`/`find`/`ls` 精简配色）、Assistant 正文 Markdown 强调与列表留白优化（不改动标题、侧栏与浮层）、`parentToolCallId` 嵌套工具树与敏感参数脱敏、`clean`/`compact` 相邻重复错误 `[×N]` 折叠，以及全屏 `±2` 列点击微抖容错；仅在 `ctx.mode === "tui"` 下接管，不调用 `registerTool` 或轮询定时器，支持 `Ctrl+O`/`Ctrl+T` 同步。
 - `composer.ts`：统一编辑器入口，原生 CustomEditor + LF 提交修复 + WrappedPolishedEditor。
 - `panels.ts`：缓存详情及 Magic Context `todowrite` 的当前分支成功快照（无第二套 TODO 存储）；优先进行中/待办，全部结束只显示摘要，完整列表用 `/todos`。
 - Context 面板同时保留 Pi 上下文占比及 MC 发布的原始压力/历史整理状态；MC 指标不从模型窗口猜算，也不依赖页脚剩余宽度。
 - 全屏侧栏使用独立、非 primary 的原生 `ScrollView`：普通鼠标拖选/复制限定在起始面板，跨过分界线不混入另一栏；键盘滚动与搜索仍以正文为主。Shift 强制终端选择和 regular 模式仍由终端控制。
 - `wheel.ts`：全屏模式的滚轮步长。Pi 构造渲染器时不传 pi-tui 的 `wheelScrollLines`，所以每个滚轮刻度只滚 1 行（上游 #7765/#8370/#8446/#8471/#8741 都还开着；0.84.0 之前是 3 行）。这里在编辑器和页脚工厂里把这个实例字段设为 `WHEEL_SCROLL_LINES`（默认 3，改这个常量即可调整）；regular 模式无此字段，自动跳过。Alt+滚轮仍是原生 5 倍。
-- `sidebar-collapse.ts`：侧栏面板的可交互层。Pi 全屏渲染器会把鼠标事件派发给光标下的组件（`dispatchMouseToLayout` → `handleMouse(event)`，坐标为组件局部坐标，返回 `{ render: true }` 即重绘），侧栏本身就是布局里的普通组件，所以只包一层即可，不动上游布局。两种点击：① 点面板**标题行**折叠/展开整块（状态存 `agent-skills-ui.json` 的 `collapsedPanels` 数组）；② 点 TOOLS 的 `39 / 45 active ▸` 行则转发给上游 `/ui sidebar tools` 的同一动作（展开工具名列表）。面板块从渲染结果里的 `TITLE ──` 标题识别，同时兼容旧边框，键取标题首词（`TASKS · 3/3` 这种计数器变化不影响）。`press` 被吞掉以免拖出文本选择，真正的切换在 `click` 上做。
+- `sidebar-collapse.ts`：侧栏面板的可交互层。Pi 全屏渲染器会把鼠标事件派发给光标下的组件（`dispatchMouseToLayout` → `handleMouse(event)`，坐标为组件局部坐标，返回 `{ render: true }` 即重绘），侧栏本身就是布局里的普通组件，所以只包一层即可，不动上游布局。两种点击：① 点面板**标题行**折叠/展开整块（状态存 `agent-skills-ui.json` 的 `collapsedPanels` 数组）；② 点 TOOLS 的 `39 / 45 active ▸` 行则转发给上游 `/ui sidebar tools` 的同一动作（展开工具名列表）。面板块优先读取 `atelier/src/sidebar.ts` 的结构化分节边界（兼容 `minimal` 风格无 `──` 的首字母大写标题），同时保留 `TITLE ──` 正则兜底；键仍取标题首词。`press` 被吞掉以免拖出文本选择，真正的切换在 `click` 上做。
 - 侧栏**可滚动**：全屏分栏时侧栏内容不再按面板高度裁剪（`isScrollable` → 用大预算排版，再让外层 `ScrollView` 剪裁），`scrollbar: "auto"` 只在溢出时显示；滚轮由 pi-tui 的 `routeWheel` 按光标位置路由到侧栏自己的 ScrollView。
 - `selection.ts`：松开鼠标（copy-on-select）后清掉高亮。Pi 上游是有意保留选中框的（点一下才消失），但框会一直盖在正文/输入框上；这里在 release 处理完成后（剪贴板文本已同步取到）清空选区并重绘。开关：`agent-skills-ui.json` 的 `clearSelectionOnRelease`，**默认 true**；设 false 时不动选区（那种情况下 `hasActiveSelection()` 是 Pi 的 copy 命令唯一依据）。
 - `editor/copy-clean.ts`：划词复制清洗。全屏复制的文本来自 pi-tui 的 `getActiveSelectionText()`（按屏幕行取文本、逐行 `join("\n")`），所以输入框/用户消息框行首的 `│ ` 会跟着进剪贴板，输入框里的软折行也被写成硬换行。这里在 `copySelection` 实例字段外面包一层，用渲染时登记的 `screen`↔`clean` 行对去掉装饰，输入框正文再按 `Editor.buildVisualLineMap()` 的逻辑行号把同一逻辑行的相邻行拼回去（拼回时补上行尾被裁掉的空白与折行间隙）。对不上的行原样保留。开关：`agent-skills-ui.json` 的 `cleanCopiedText`，**默认 true**。同屏还有侧栏时，输入框那一行的屏幕内容是「本面板这一行 + 侧栏那一行」拼起来的（Pi 的复制只做逐行取屏幕文本），所以按登记时的面板宽度裁掉右侧别人的内容再比对；输入框自己的边框、空行、元信息行匹配上也只当装饰丢掉，拖过整个框只得到你敲的字。回归：`node tests/ui-copy-clean.mjs`。
@@ -24,10 +25,11 @@ UI 配置：`~/.pi/agent/agent-skills-ui.json`（布局/侧栏），`agent-skill
 
 ## 来源与许可证
 
-- https://github.com/michaelmjhhhh/pi-atelier ，npm `pi-atelier@0.16.0`，MIT，见 `atelier/LICENSE`。
+- https://github.com/michaelmjhhhh/pi-atelier ，npm `pi-atelier@0.22.0`，MIT，见 `atelier/LICENSE`。
 - https://github.com/lmilojevicc/pi-zentui ，npm `pi-zentui@0.32.0`，MIT，见 `editor/LICENSE`。
+- https://github.com/ykn0309/pi-pretty-tui ，npm `pi-pretty-tui@0.3.7`，MIT，见 `transcript/LICENSE`。
 
-这些是维护在仓库内的修改版源码，不依赖安装对应 npm 包；保留内部上游命名与协议以便追踪修复。初次纳管保留必要依赖闭包，不把源码迁移与全面重写混在一起。运行基线为 Pi 1.3.0；分栏依赖宿主布局 API，更新宿主时检查主消息复制、窄窗、弹框、输入及 reload。
+这些是维护在仓库内的修改版源码，不依赖安装对应 npm 包；保留内部上游命名与协议以便追踪修复。运行基线为 Pi 1.6.0；双端基线、无边框规范与单主权契约见 `DEC-PI-UI-CONTRACT-001`。
 
 ## 配置部署
 

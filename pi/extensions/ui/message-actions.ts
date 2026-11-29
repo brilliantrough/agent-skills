@@ -36,10 +36,10 @@ import {
  * 对齐到第 N 个可渲染用户 entry；序号校验失败再退回全文唯一匹配，仍不唯一则拒绝。
  *
  * 关键设计约束：
- * ① 不改行数。第一版在消息尾部追加按钮行，会让 hovered 消息高一行，pretty-tui 的
- *    Running/Done 折叠块按行号做命中，行号一偏就点不开；覆写首行不动布局。
+ * ① 不改行数。第一版在消息尾部追加按钮行，会让 hovered 消息高一行并干扰邻接组件的点击行号；
+ *    改为覆盖首行（行 0）空白区右侧，保持行数不变。
  * ② 不拦截的事件一律转交前任链。第一版对 press/click 直接 return undefined，
- *    跳过了前任（Container 的子组件派发），pretty-tui 的折叠点击随之失效。
+ *    跳过了前任派发，导致内层思考/折叠点击随之失效。
  * ③ 离开高亮靠中枢兜底：组件只收得到"在自己身上"的 move，所以在 TUI 实例的
  *    handleMouseEvent 外包一层（installMessageActionsViewportHook），每次 move
  *    若没有消息认领就清除悬停。
@@ -263,10 +263,14 @@ function renderWithHover(behavior: PatchInvocation, kind: MessageKind): Prototyp
 	const lines = predecessor.apply(receiver, args);
 	if (!Array.isArray(lines) || lines.length === 0) return lines;
 	if (!configuredEnabled() || hovered !== receiver || typeof args[0] !== "number" || !isObject(receiver)) {
+		if (isObject(receiver)) buttonSpans.delete(receiver);
 		return lines;
 	}
 	const overlaid = overlayButtons(String(lines[0]), args[0], kind);
-	if (!overlaid) return lines;
+	if (!overlaid) {
+		buttonSpans.delete(receiver);
+		return lines;
+	}
 	buttonSpans.set(receiver, overlaid.spans);
 	const next = lines.slice();
 	next[0] = overlaid.line;
@@ -285,7 +289,7 @@ function handleMouseWithActions(behavior: PatchInvocation, kind: MessageKind): P
 		const changed = hovered !== receiver || hoveredButton !== hit;
 		hovered = receiver;
 		hoveredButton = hit;
-		// 始终转交前任链（pretty-tui 的 markdown/折叠行有自己的 move 逻辑），只合并 render 标记。
+		// 始终转交前任链（内层组件可能有自己的 move 逻辑），只合并 render 标记。
 		const pre = predecessor.apply(receiver, args);
 		if (pre && typeof pre === "object") return changed ? { ...pre, render: true } : pre;
 		return changed ? { handled: true, render: true } : { handled: true };

@@ -400,8 +400,9 @@ function rememberComposerCopy(
 	frameLines: string[],
 	chrome: string,
 	fallbackWidth: number,
+	firstChrome?: string,
 ): void {
-	if (!chrome) return;
+	if (!chrome && firstChrome === undefined) return;
 	const bodyRows = POLISHED_FRAME_SPLITS.get(frameLines)?.split.editorLines;
 	if (!bodyRows || bodyRows.length === 0) return;
 	const source = base as VisualLineSource;
@@ -410,12 +411,13 @@ function rememberComposerCopy(
 		frameRows: frameLines,
 		bodyRows,
 		chrome,
+		firstChrome,
 		logicalLines: base.getLines?.() ?? [],
 		visualMap: source.buildVisualLineMap?.(
 			typeof lastWidth === "number" && lastWidth > 0 ? lastWidth : fallbackWidth,
 		),
 	});
-	if (rows) registerCopySurface("composer", chrome, rows);
+	if (rows) registerCopySurface("composer", chrome || (firstChrome ?? ""), rows);
 }
 
 function clampRenderedLines(lines: string[], width: number): string[] {
@@ -572,7 +574,9 @@ function parseEditorBorder(
 	if (/^─+$/.test(plain)) return {};
 
 	const arrow = direction === "above" ? "↑" : "↓";
-	const match = new RegExp(`^─{3,} ${arrow} ([1-9]\\d*) more ─*$`).exec(plain);
+	const match =
+		new RegExp(`^─+\\s+${arrow}\\s+([1-9]\\d*)\\s+more\\s*─*$`).exec(plain) ??
+		new RegExp(`^─+\\s+${arrow}\\s+([1-9]\\d*)\\s+m.*$`).exec(plain);
 	return match?.[1] ? { count: match[1] } : undefined;
 }
 
@@ -581,10 +585,11 @@ function renderEditorBorder(
 	direction: keyof ViewportCounts,
 	count: string | undefined,
 ): string {
-	if (!count) return "─".repeat(width);
+	const safeWidth = Math.max(0, Math.floor(width));
+	if (!count) return "─".repeat(safeWidth);
 	const arrow = direction === "above" ? "↑" : "↓";
-	const indicator = `─── ${arrow} ${count} more `;
-	return `${indicator}${"─".repeat(Math.max(0, width - visibleWidth(indicator)))}`;
+	const indicator = truncateToWidth(`─── ${arrow} ${count} more `, safeWidth, "");
+	return `${indicator}${"─".repeat(Math.max(0, safeWidth - visibleWidth(indicator)))}`;
 }
 
 /** Slice native chrome in terminal cells without dropping the zero-width caret. */
@@ -1147,10 +1152,10 @@ export function renderPolishedEditorFrame({
 		),
 	);
 	if (workingLineFrame && width >= MIN_WORKING_LINE_BORDER_WIDTH) {
-		const label = truncateToWidth(workingLineFrame, width - 6, "…");
+		const label = truncateToWidth(workingLineFrame, Math.max(1, width - 6), "…");
 		top = `${renderBorder("── ")}${label}${renderBorder(
 			` ${renderEditorBorder(
-				width - visibleWidth(label) - 4,
+				Math.max(0, width - visibleWidth(label) - 4),
 				"above",
 				config.components.editor.viewportIndicators ? viewport.above : undefined,
 			)}`,
@@ -1427,7 +1432,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 			} catch {
 				// Decoration is optional; preserve the completed same-render rows below.
 			}
-			return this.renderFallback(captured.value, width);
+			return this.renderFallback(this.renderBase(width), width);
 		}
 		if (config.components.editor.style === "minimalist") {
 			if (width <= 4) {
@@ -1475,13 +1480,13 @@ export class WrappedPolishedEditor implements EditorComponent {
 				// Decoration is optional; preserve the completed same-render rows below.
 			}
 			this.reportMinimalistDecoration(false);
-			return this.renderFallback(captured.value, width);
+			return this.renderFallback(this.renderBase(width), width);
 		}
 		this.reportMinimalistDecoration(false);
 		if (width <= 2) return this.renderFallback(this.renderBase(width), width);
 
 		const shellMode = isShellModeInput(this.base.getText());
-		const { rail, railWidth } = getEditorChromeWidths(
+		const { prompt, promptWidth, rail, railWidth } = getEditorChromeWidths(
 			config,
 			this.uiTheme,
 			"\x1b[0m",
@@ -1526,15 +1531,17 @@ export class WrappedPolishedEditor implements EditorComponent {
 		}
 		if (result?.decorated) {
 			this.reportMetadataDecoration(true);
+			const lowRail = isLowRailPolishedStyle(config.components.editor.style);
 			rememberComposerCopy(
 				this.base,
 				result.lines,
-				ansiStrippedText(rail),
+				lowRail ? " ".repeat(promptWidth) : ansiStrippedText(rail),
 				Math.max(1, innerWidth - 1),
+				lowRail ? ansiStrippedText(prompt) : undefined,
 			);
 			return result.lines;
 		}
-		return this.renderFallback(captured.value, width);
+		return this.renderFallback(this.renderBase(width), width);
 	}
 
 	invalidate(): void {

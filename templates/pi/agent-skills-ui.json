@@ -1,7 +1,9 @@
 {
   "preset": "editorial",
+  "sidebarStyle": "minimal",
   "showSidebarOnStartup": true,
   "completionNotifications": false,
+  "transcriptMode": "clean",
   "sidebarPanelLayout": [
     {
       "id": "agent",

@@ -9,7 +9,6 @@ import { InteractiveMode } from "@earendil-works/pi-coding-agent";
  * 只跳过与上一次完全相同的写入，节流由调用方自己负责。
  */
 const INSTALLED = Symbol.for("agent-skills.render-dedupe");
-const LAST_STATUS = Symbol("agent-skills.render-dedupe.status");
 
 type StatusHost = {
 	ui?: { requestRender?: () => void };
@@ -21,26 +20,48 @@ type StatusHost = {
 };
 
 type PatchableMode = StatusHost & { [key: symbol]: unknown };
+const noop = (): void => {};
 
-export function installRenderDedupe(): void {
+function restoreMethod(
+	prototype: PatchableMode,
+	key: "setExtensionStatus" | "setExtensionWidget",
+	wrapper: unknown,
+	descriptor: PropertyDescriptor | undefined,
+): void {
+	if (prototype[key] !== wrapper) return;
+	if (descriptor) {
+		Object.defineProperty(prototype, key, descriptor);
+	} else {
+		delete (prototype as unknown as Record<string, unknown>)[key];
+	}
+}
+
+export function installRenderDedupe(): () => void {
 	// SAFETY: 扩展只能在运行时拿到宿主实例；这里只取 setExtensionStatus /
 	// setExtensionWidget 与两个 widget 表，方法缺失时下面的 typeof 检查会放弃安装。
 	const prototype = InteractiveMode.prototype as unknown as PatchableMode;
-	if (prototype[INSTALLED]) return;
+	if (prototype[INSTALLED]) return noop;
+	const statusDesc = Object.getOwnPropertyDescriptor(prototype, "setExtensionStatus");
+	const widgetDesc = Object.getOwnPropertyDescriptor(prototype, "setExtensionWidget");
 	const setExtensionStatus = prototype.setExtensionStatus;
 	const setExtensionWidget = prototype.setExtensionWidget;
 	// Pi 改了方法名就让给宿主，不做猜测式补丁。
-	if (typeof setExtensionStatus !== "function" || typeof setExtensionWidget !== "function") return;
+	if (typeof setExtensionStatus !== "function" || typeof setExtensionWidget !== "function") return noop;
 	prototype[INSTALLED] = true;
+	const seenByHost = new WeakMap<object, Map<string, string | undefined>>();
 
-	prototype.setExtensionStatus = function (key: string, text: string | undefined) {
-		const seen: Map<string, string | undefined> = (this[LAST_STATUS] ??= new Map());
+	const wrappedStatus = function (this: StatusHost, key: string, text: string | undefined) {
+		let seen = seenByHost.get(this);
+		if (!seen) {
+			seen = new Map<string, string | undefined>();
+			seenByHost.set(this, seen);
+		}
 		if (seen.has(key) && seen.get(key) === text) return;
 		seen.set(key, text);
 		return setExtensionStatus.call(this, key, text);
 	};
 
-	prototype.setExtensionWidget = function (key: string, content: unknown, options?: unknown) {
+	const wrappedWidget = function (this: StatusHost, key: string, content: unknown, options?: unknown) {
 		// 清掉一个本来就不存在的 widget 时，Pi 仍会 renderWidgets() → requestRender()。
 		if (content === undefined) {
 			const above = this.extensionWidgetsAbove;
@@ -48,5 +69,17 @@ export function installRenderDedupe(): void {
 			if (!above?.has(key) && !below?.has(key)) return;
 		}
 		return setExtensionWidget.call(this, key, content, options);
+	};
+
+	prototype.setExtensionStatus = wrappedStatus;
+	prototype.setExtensionWidget = wrappedWidget;
+
+	let active = true;
+	return () => {
+		if (!active) return;
+		active = false;
+		restoreMethod(prototype, "setExtensionStatus", wrappedStatus, statusDesc);
+		restoreMethod(prototype, "setExtensionWidget", wrappedWidget, widgetDesc);
+		delete prototype[INSTALLED];
 	};
 }

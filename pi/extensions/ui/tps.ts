@@ -39,7 +39,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("message_update", (event) => {
     if (!publish) return;
     const delta = event.assistantMessageEvent;
-    if (delta.type !== "text_delta" && delta.type !== "thinking_delta" && delta.type !== "toolcall_delta") return;
+    if (!delta || (delta.type !== "text_delta" && delta.type !== "thinking_delta" && delta.type !== "toolcall_delta")) return;
     if (!delta.delta) return;
     last = performance.now();
     first ??= last;
@@ -55,7 +55,7 @@ export default function (pi: ExtensionAPI) {
     if (event.message.role !== "assistant") return;
     stop();
     const seconds = first === undefined ? 0 : (last - first) / 1000;
-    const output = event.message.usage.output;
+    const output = event.message.usage?.output ?? 0;
     // Tiny/buffered bursts cannot provide a meaningful generation-speed sample.
     if (seconds < 0.25 || output <= 0 || event.message.stopReason === "error" || event.message.stopReason === "aborted") {
       show("TPS —");

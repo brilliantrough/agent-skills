@@ -268,11 +268,188 @@ def agents_tail_contract():
     print("PASS 公共块只写宿主用户级文件；旧缓存源码树被四个 setup 拒绝")
 
 
+def _strip_ts_comments(text: str) -> str:
+    """移除 JS/TS 注释，保留字符串与模板字面量中的内容。"""
+    out = []
+    i = 0
+    n = len(text)
+    quote = ""
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if quote:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+            i += 1
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and nxt == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            end = text.find("*/", i + 2)
+            if end == -1:
+                break
+            out.append("\n" * text[i:end + 2].count("\n"))
+            i = end + 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def pi_ui_static_contract():
+    """Pi UI 单主权、无边框、RPC 隔离与模板契约。"""
+    bad = []
+    pkg_path = ROOT / "package.json"
+    if not pkg_path.is_file():
+        bad.append("package.json: 缺失；需在 pi.extensions 声明 pi/extensions/ui/index.ts")
+    else:
+        try:
+            pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            bad.append(f"package.json: JSON 解析失败 ({exc})")
+            pkg = {}
+        exts = pkg.get("pi", {}).get("extensions", [])
+        if not isinstance(exts, list):
+            bad.append("package.json: pi.extensions 不是数组")
+            exts = []
+        if "pi/extensions/ui/index.ts" not in exts:
+            bad.append("package.json: pi.extensions 缺少 pi/extensions/ui/index.ts")
+        if any("pretty-tui" in str(item) for item in exts):
+            bad.append("package.json: pi.extensions 仍含已退役的 pretty-tui；改为只保留 pi/extensions/ui/index.ts")
+
+    if (ROOT / "pi/extensions/pretty-tui").exists():
+        bad.append("pi/extensions/pretty-tui/: 退役扩展目录仍存在；改为由 pi/extensions/ui/transcript.ts 承担并删除旧目录")
+
+    ui_root = ROOT / "pi/extensions/ui"
+    required_files = (
+        "pi/extensions/ui/index.ts",
+        "pi/extensions/ui/composer.ts",
+        "pi/extensions/ui/atelier/extensions/index.ts",
+        "pi/extensions/ui/panels.ts",
+        "pi/extensions/ui/transcript.ts",
+        "pi/extensions/ui/transcript-state.ts",
+    )
+    codes = {}
+    if ui_root.is_dir():
+        for path in sorted(ui_root.rglob("*.ts")):
+            rel = path.relative_to(ROOT).as_posix()
+            codes[rel] = _strip_ts_comments(path.read_text(encoding="utf-8"))
+
+    for rel in required_files:
+        if rel not in codes:
+            bad.append(f"{rel}: 缺失；Pi UI 核心模块必须存在")
+
+    for rel, code in codes.items():
+        if "setEditorComponent(" in code and rel != "pi/extensions/ui/composer.ts":
+            bad.append(f"{rel}: 非授权调用 setEditorComponent(；唯一主权在 pi/extensions/ui/composer.ts")
+        if "setFooter(" in code and rel != "pi/extensions/ui/atelier/extensions/index.ts":
+            bad.append(f"{rel}: 非授权调用 setFooter(；唯一主权在 pi/extensions/ui/atelier/extensions/index.ts")
+        if "UserMessageComponent.prototype" in code and rel not in {
+            "pi/extensions/ui/editor/user-message.ts",
+            "pi/extensions/ui/message-actions.ts",
+        }:
+            bad.append(f"{rel}: 非授权修改 UserMessageComponent.prototype；仅允许 editor/user-message.ts 与 message-actions.ts")
+        if re.search(r"\bregisterTool\s*\(", code):
+            bad.append(f"{rel}: 禁止调用 registerTool(；转录展示须使用 pi.registerToolRenderer(")
+
+    tui_mode_re = re.compile(r'ctx\.mode\s*(?:!==|===)\s*"tui"')
+    for rel in (
+        "pi/extensions/ui/composer.ts",
+        "pi/extensions/ui/atelier/extensions/index.ts",
+        "pi/extensions/ui/panels.ts",
+        "pi/extensions/ui/transcript.ts",
+    ):
+        code = codes.get(rel)
+        if code is not None and not tui_mode_re.search(code):
+            bad.append(f"{rel}: 缺少 ctx.mode !== \"tui\" 守卫；T3 Code RPC 与非 TUI 模式必须零副作用")
+
+    idx_code = codes.get("pi/extensions/ui/index.ts")
+    if idx_code is not None and "MAGIC_CONTEXT_PI_SUBAGENT" not in idx_code:
+        bad.append("pi/extensions/ui/index.ts: 缺少 MAGIC_CONTEXT_PI_SUBAGENT 跳过守卫")
+
+    tr_code = codes.get("pi/extensions/ui/transcript.ts")
+    if tr_code is not None:
+        if "registerToolRenderer(" not in tr_code:
+            bad.append("pi/extensions/ui/transcript.ts: 必须通过 pi.registerToolRenderer( 接管工具折叠视图")
+        if re.search(r"\bsetInterval\s*\(", tr_code):
+            bad.append("pi/extensions/ui/transcript.ts: 禁止使用 setInterval(；动画与重绘须事件驱动")
+
+    for rel, code in sorted(codes.items()):
+        if rel in ("pi/extensions/ui/transcript.ts", "pi/extensions/ui/transcript-state.ts") or rel.startswith(
+            "pi/extensions/ui/transcript/"
+        ):
+            for ch in ("╭", "╮", "╰", "╯", "│"):
+                if ch in code:
+                    bad.append(f"{rel}: 含框线或竖线字符 {ch!r}；转录层须保持无边框可复制渲染")
+                    break
+
+    editor_cfg = ROOT / "templates/pi/agent-skills-editor.json"
+    if not editor_cfg.is_file():
+        bad.append("templates/pi/agent-skills-editor.json: 缺失")
+    else:
+        try:
+            ed = json.loads(editor_cfg.read_text(encoding="utf-8"))
+        except Exception as exc:
+            bad.append(f"templates/pi/agent-skills-editor.json: JSON 解析失败 ({exc})")
+            ed = {}
+        comps = ed.get("components", {}) if isinstance(ed, dict) else {}
+        if comps.get("editor", {}).get("style") != "opencode-copy-friendly":
+            bad.append("templates/pi/agent-skills-editor.json: components.editor.style 必须为 opencode-copy-friendly")
+        if comps.get("userMessages", {}).get("style") != "framed-copy-friendly":
+            bad.append("templates/pi/agent-skills-editor.json: components.userMessages.style 必须为 framed-copy-friendly")
+
+    ui_cfg = ROOT / "templates/pi/agent-skills-ui.json"
+    if not ui_cfg.is_file():
+        bad.append("templates/pi/agent-skills-ui.json: 缺失")
+    else:
+        try:
+            ui = json.loads(ui_cfg.read_text(encoding="utf-8"))
+        except Exception as exc:
+            bad.append(f"templates/pi/agent-skills-ui.json: JSON 解析失败 ({exc})")
+            ui = {}
+        if ui.get("sidebarStyle") != "minimal":
+            bad.append("templates/pi/agent-skills-ui.json: sidebarStyle 必须为 minimal")
+        if ui.get("showSidebarOnStartup") is not True:
+            bad.append("templates/pi/agent-skills-ui.json: showSidebarOnStartup 必须为 true")
+        layout = ui.get("sidebarPanelLayout", [])
+        visible_ids = {
+            item.get("id") for item in layout
+            if isinstance(item, dict) and item.get("visible") is True
+        } if isinstance(layout, list) else set()
+        expected_panels = (
+            "agent", "agent-skills:todos", "context", "agent-skills:cache",
+            "agent-skills:packages", "activity", "alerts", "workspace", "tools",
+        )
+        missing_panels = [p for p in expected_panels if p not in visible_ids]
+        if missing_panels:
+            bad.append(
+                f"templates/pi/agent-skills-ui.json: sidebarPanelLayout 缺少默认可见面板 {', '.join(missing_panels)}"
+            )
+
+    if bad:
+        raise RuntimeError("Pi UI 静态契约失败：\n" + "\n".join(bad))
+    print("PASS Pi UI 静态契约：单主权、无边框、RPC 隔离与模板要求均成立")
+
+
 def static_contract():
     context_output_retirement()
     entry_asset_closure()
     source_channel_contract()
     agents_tail_contract()
+    pi_ui_static_contract()
 
 
 def main():
@@ -961,5 +1138,7 @@ if __name__ == "__main__":
         static_contract()
     elif sys.argv[1:] == ["--context-output-static"]:
         context_output_retirement()
+    elif sys.argv[1:] == ["--pi-ui-static"]:
+        pi_ui_static_contract()
     else:
         main()

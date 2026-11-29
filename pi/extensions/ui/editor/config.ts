@@ -610,7 +610,7 @@ const defaultComponents: ComponentsConfig = {
 	editor: {
 		codexQuota: false,
 		enabled: true,
-		style: "opencode",
+		style: "opencode-copy-friendly",
 		colorSource: "terminal",
 		borderColorMode: "static",
 		modelLabel: "id",
@@ -630,7 +630,7 @@ const defaultComponents: ComponentsConfig = {
 	},
 	userMessages: {
 		enabled: true,
-		style: "framed",
+		style: "framed-copy-friendly",
 		colorSource: "terminal",
 		styles: { framed: {}, "framed-copy-friendly": {}, compact: {}, labeled: {} },
 	},
@@ -1286,7 +1286,10 @@ function resolveEditorStyle(
 	if (hasOwn(polished, "copyFriendly")) {
 		return legacyCopyFriendly(polished) ? "opencode-copy-friendly" : "opencode";
 	}
-	return legacyCopyFriendly(features) ? "opencode-copy-friendly" : "opencode";
+	if (hasOwn(features, "copyFriendly")) {
+		return legacyCopyFriendly(features) ? "opencode-copy-friendly" : "opencode";
+	}
+	return defaultComponents.editor.style;
 }
 
 function resolveFooterStyle(footer: ConfigRecord, features: ConfigRecord): FooterStyle {
@@ -1318,8 +1321,14 @@ function resolveUserMessagesSelection(
 			enabled: normalEnabled,
 		};
 	}
+	if (hasOwn(features, "copyFriendly")) {
+		return {
+			style: legacyCopyFriendly(features) ? "framed-copy-friendly" : "framed",
+			enabled: normalEnabled,
+		};
+	}
 	return {
-		style: legacyCopyFriendly(features) ? "framed-copy-friendly" : "framed",
+		style: defaultComponents.userMessages.style,
 		enabled: normalEnabled,
 	};
 }

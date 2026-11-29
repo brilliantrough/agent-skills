@@ -109,6 +109,18 @@ DSH_TEST_RUNTIME=/path/to/isolated-dsh-runtime node tests/dsh-subagent-host.mjs
 
 宿主加载验收按各宿主 README 的维护说明执行，使用隔离配置、虚拟凭据和本地 dummy 服务，不发真实模型请求。上述档位真实模型验收是另行授权的补充。`--dump-config`、进程仍存在、帮助信息或静态导出都不是加载成功证据。
 
+### Pi UI 契约与分层验收
+
+Pi UI 同时服务终端日常开发（TUI）与 T3 Code（`pi --mode rpc`），按三层验证：
+
+| 层次 | 检查内容 | 命令与触发边界 |
+| --- | --- | --- |
+| 静态契约（红灯校准） | 单主权、RPC 隔离守卫、模板样式、禁止 `pretty-tui` 与 `registerTool` | `python3 tests/source-bench.py --pi-ui-static`（纳入 `scripts/check.sh`）；由 `tests/check-gate.py` 校验失败即红灯 |
+| 离线逻辑回归（零宿主依赖） | `transcript-state` 连续思考+工具分组/正式文本与 compaction 切分/流式幂等/多行 bash/错误指纹/三档归一与无边框标记、`atelier minimal` 折叠、`copy-clean`、同步启动配置 | `bash scripts/check.sh --with-tests`（运行 `ui-transcript.mjs`、`ui-sidebar.mjs`、`ui-copy-clean.mjs`、`ui-render-dedupe.mjs`） |
+| 隔离宿主 TUI/RPC | RPC 零副作用、Pi 1.6 `readonly string[]` 防崩溃、`/fold` 三档折叠与持久化、`/resume` `renderBeforeBind` 预挂载恢复与 `codemode` 多行参数/结果摘要、`clean` 嵌套树二级展开与正文点击映射、多行 `bash` 与 `read`/`grep`/`find`/`ls` 高亮、Assistant Markdown 强调与原型恢复、`ScrollView+split-pane` 微抖与侧栏划词保护 | `PI_HOST_DIR=/tmp/pi-host node tests/pi-ui-host.mjs`（显式注入副本，不指向 live 包或 `~/.pi/agent`） |
+
+涉及交互手感与视觉观感（TUI 启动无三段跳、输入框/用户消息无竖线且拖选复制干净、右栏滚动与点击折叠、`Ctrl+O`/`Ctrl+T` 同步、T3 Code 无串扰）时，还须按实机 5 步清单在本地终端与 T3 Code 抽查确认。
+
 ## 功能复核与整理审查分开
 
 Verification 回答“用户要求的功能是否正确”。开发默认标准档，Unslop 和主 Agent 验证后委派 `verification-reviewer`；用户显式选择轻量档时，低风险任务可不委派。更强项目规则、跨模块共享接口、高风险、发布和证据存疑仍须独立复核。角色未注册时必须披露；临时 `general` 审查不算角色安装验收。`consolidation-reviewer` 只服务显式整理任务，检查语义保持、简洁性及误删／该删未删，不作功能验收或发布签收。

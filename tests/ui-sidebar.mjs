@@ -18,6 +18,7 @@ function load(rel) {
     // 同级 atelier 模块(只有注册函数):给个空实现,避免临时目录里解析相对路径
     .replace(/^import \{ registerSidebarPanel \} from "[^"]*";$/gm, "const registerSidebarPanel = () => ({ update() {}, dispose() {} });")
     .replace(/^import \{ aggregateMetrics, formatTokens \} from "[^"]*";$/gm, "const aggregateMetrics = () => ({}), formatTokens = () => \"\";")
+    .replace('from "./transcript-state.js"', `from "${pathToFileURL(join(root, "pi/extensions/ui/transcript-state.ts")).href}"`)
     .replace(/getAgentDir\(\)/g, "process.env.AGENT_DIR");
   const file = join(dir, rel.split("/").pop().replace(/\.ts$/, "") + ".ts");
   writeFileSync(file, source);
@@ -131,7 +132,84 @@ if (dispatchMouseEvent) {
   const body = dispatchMouseEvent(fresh, evt("click", 2));
   check("真实派发:正文行不拦截(仍可选中文本)", body === undefined);
 } else {
-  console.log("SKIP: pi-tui 真实派发检查未运行（未解析到 @earendil-works/pi-tui）");
+  console.log("INFO: pi-tui 真实派发未在本轮运行（缺 @earendil-works/pi-tui，仅测纯状态路由）");
+}
+
+// minimal 风格（0.22+ 无 ── 分隔线、Title Case 标题）：通过 getSections 结构化边界精准折叠。
+{
+  writeFileSync(config, JSON.stringify({ clearSelectionOnRelease: true }, null, 2));
+  const minimalLines = [
+    "  Agent                         ",
+    "  Model             claude-opus ",
+    "  Provider            anthropic ",
+    "                                ",
+    "  Changed files        +12  −3  ",
+    "  src/index.ts          +12  −3 ",
+    "                                ",
+    "  Tools                         ",
+    "  39 / 45 active ▸              ",
+    "                                ",
+  ];
+  const sections = [
+    { key: "AGENT", title: "Agent", headerRow: 0, endRow: 2 },
+    { key: "CHANGED", title: "Changed files", headerRow: 4, endRow: 5 },
+    { key: "TOOLS", title: "Tools", headerRow: 7, endRow: 8 },
+  ];
+  let toolToggles = 0;
+  const minimalComponent = withCollapsiblePanels(
+    { render: () => minimalLines, invalidate() {} },
+    {
+      getSections: () => sections,
+      onToggleToolNames: () => { toolToggles += 1; },
+    },
+  );
+  const baseRender = minimalComponent.render(40);
+  check("minimal 未折叠保留全部行", baseRender.length === minimalLines.length);
+  const foldClick = minimalComponent.handleMouse({ type: "click", y: 0 });
+  check("minimal 点击 Agent 标题折叠", foldClick?.render === true && readCollapsedPanels().has("AGENT"));
+  const foldedRender = minimalComponent.render(40);
+  check("minimal Agent 折叠后只剩标题+间距", foldedRender.length === minimalLines.length - 2 && foldedRender[0].includes("▸"));
+  // 折叠后 Changed files 标题移动到 row 2，Tools disclosure 移动到 row 6。
+  const disclosureRow = foldedRender.findIndex((line) => line.includes("39 / 45 active"));
+  const toolClick = minimalComponent.handleMouse({ type: "click", y: disclosureRow });
+  check("minimal 折叠后仍能点中 TOOLS active 行", toolClick?.render === true && toolToggles === 1);
+
+  // SGR 序列（\x1b[39m\x1b[22m）紧接在标题后时，插入 ▸ 不得导致行宽溢出并挤掉右侧摘要。
+  writeFileSync(config, JSON.stringify({ clearSelectionOnRelease: true }, null, 2));
+  const ansiMinimal = [
+    "  \u001b[1m\u001b[38;2;100;180;255mContext\u001b[39m\u001b[22m                 12k / 200k",
+    "  ████████░░░░░░░░                6.0%",
+    "                                      ",
+  ];
+  const sgrComp = withCollapsiblePanels(
+    { render: () => ansiMinimal, invalidate() {} },
+    { getSections: () => [{ key: "CONTEXT", title: "Context", headerRow: 0, endRow: 1 }] },
+  );
+  sgrComp.render(36);
+  sgrComp.handleMouse({ type: "click", y: 0 });
+  const sgrCollapsed = sgrComp.render(36);
+  const plainSgr = sgrCollapsed[0].replace(/\u001b\[[0-9;]*m/g, "");
+  check(
+    "minimal 带彩色 SGR 与右侧摘要折叠后不溢出宽度",
+    plainSgr.length <= 36 && plainSgr.includes("Context ▸") && plainSgr.includes("12k / 200k"),
+    JSON.stringify({ len: plainSgr.length, plainSgr }),
+  );
+
+  // 极窄宽度下（标题与摘要间不足 2 空格），折叠标题依然严格钳位在 width 以内。
+  writeFileSync(config, JSON.stringify({ clearSelectionOnRelease: true }, null, 2));
+  const tightOk = [24, 28, 30].every((tightW) => {
+    const tightLine = "  \u001b[1mContext\u001b[22m " + "x".repeat(Math.max(0, tightW - 10));
+    const tightComp = withCollapsiblePanels(
+      { render: () => [tightLine, "  body", ""], invalidate() {} },
+      { getSections: () => [{ key: "CONTEXT", title: "Context", headerRow: 0, endRow: 1 }] },
+    );
+    tightComp.render(tightW);
+    if (!readCollapsedPanels().has("CONTEXT")) tightComp.handleMouse({ type: "click", y: 0 });
+    const out = tightComp.render(tightW);
+    const plain = out[0].replace(/\u001b\[[0-9;]*m/g, "");
+    return plain.length <= tightW && plain.includes("Context ▸");
+  });
+  check("极窄宽度 (24/28/30) minimal 折叠标题不溢出 width", tightOk);
 }
 
 // 隔离环境:用临时 settings.json 与包目录验证真实 installedPackages()。

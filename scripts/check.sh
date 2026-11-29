@@ -470,7 +470,8 @@ if [ "$WITH_TESTS" = 1 ]; then
   t_case tests/ui-copy-clean.mjs "$why" node tests/ui-copy-clean.mjs
 
   if no_node; then why="缺 node"; else why=""; fi
-  t_case tests/pretty-tui-grouping.mjs "$why" node --experimental-strip-types tests/pretty-tui-grouping.mjs
+  t_case tests/ui-transcript.mjs "$why" node --experimental-strip-types tests/ui-transcript.mjs
+  t_case tests/ui-sidebar.mjs "$why" node --experimental-strip-types tests/ui-sidebar.mjs
   t_case tests/verification-agent.mjs "$why" node tests/verification-agent.mjs
 
   if no_node; then why="缺 node"
@@ -478,14 +479,11 @@ if [ "$WITH_TESTS" = 1 ]; then
   else why=""; fi
   t_case context-rewrite/demo.mjs "$why" node context-rewrite/demo.mjs
 
-  if no_node; then why="缺 node"; else why="$(dep_reason @earendil-works/pi-tui)"; fi
-  t_case tests/ui-sidebar.mjs "$why" node --experimental-strip-types tests/ui-sidebar.mjs
-
-  # 会话周期会加载真实宿主；只有显式 PI_HOST_DIR 才跑，隔离由调用方负责。
+  # 隔离宿主回归：需显式 PI_HOST_DIR 指向隔离复制出来的 Pi 宿主（不跑 live 宿主）。
   if no_node; then why="缺 node"
   elif [ -z "${PI_HOST_DIR:-}" ]; then why="需 PI_HOST_DIR 显式指定隔离的 Pi 宿主(不跑 live 宿主)"
   else why=""; fi
-  t_case tests/pretty-tui-session-cycle.mjs "$why" node tests/pretty-tui-session-cycle.mjs
+  t_case tests/pi-ui-host.mjs "$why" node tests/pi-ui-host.mjs
 
   if no_py; then pwhy="缺 python3"; else pwhy=""; fi
   t_case tests/merge-private-preservation.py "$pwhy" python3 tests/merge-private-preservation.py

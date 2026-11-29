@@ -707,7 +707,7 @@ skills 重跑套件同步器即可；共享目录的更新也影响 OpenCode。c
 
 **本仓库也是 Pi 包：** `pi install git:github.com/brilliantrough/agent-skills`。
 
-- 提供个性化 UI（`/ui`）、pretty-tui 工具/思考折叠块与代码块复制、`/later`、任务耗时、`image_gen` 画图工具、one-dark 主题；claude-mem 由官方 Pi 扩展提供
+- 提供个性化 UI（`/ui`：无边框思考/工具折叠、Atelier 底栏/右侧栏与悬停操作）、`/later`、任务耗时、`image_gen` 画图工具、one-dark 主题；claude-mem 由官方 Pi 扩展提供
 - 自动清理旧散装文件
 - 步骤 2 逐包更新后明确显示：`本仓库 Pi 插件已更新: <旧> -> <新>(N 个提交)`
 

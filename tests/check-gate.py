@@ -114,6 +114,37 @@ def main():
         result = run_static("--context-output-static")
         assert result.returncode != 0 and "仍引用退役外置" in result.stdout, result.stdout
 
+        # Pi UI 静态契约：正例通过，任一主权/无边框/RPC 隔离/模板回退必须红灯拦截。
+        def seed_valid_pi_ui():
+            write_fixture("package.json", '{"pi":{"extensions":["pi/extensions/ui/index.ts"]}}\n')
+            write_fixture("pi/extensions/ui/index.ts", 'export default function () { if (process.env.MAGIC_CONTEXT_PI_SUBAGENT === "1") return; }\n')
+            write_fixture("pi/extensions/ui/composer.ts", 'export function install(ctx) { if (ctx.mode !== "tui") return; ctx.ui.setEditorComponent(() => ({})); }\n')
+            write_fixture("pi/extensions/ui/atelier/extensions/index.ts", 'export function layout(ctx) { if (ctx.mode !== "tui") return; ctx.ui.setFooter(() => ({})); }\n')
+            write_fixture("pi/extensions/ui/panels.ts", 'export function panels(ctx) { if (ctx.mode !== "tui") return; }\n')
+            write_fixture("pi/extensions/ui/transcript.ts", 'export function install(pi, ctx) { if (ctx.mode !== "tui") return; pi.registerToolRenderer(() => undefined); }\n')
+            write_fixture("pi/extensions/ui/transcript-state.ts", 'export const marker = "$";\n')
+            write_fixture("templates/pi/agent-skills-editor.json", '{"components":{"editor":{"style":"opencode-copy-friendly"},"userMessages":{"style":"framed-copy-friendly"}}}\n')
+            write_fixture("templates/pi/agent-skills-ui.json", '{"sidebarStyle":"minimal","showSidebarOnStartup":true,"sidebarPanelLayout":[{"id":"agent","visible":true},{"id":"agent-skills:todos","visible":true},{"id":"context","visible":true},{"id":"agent-skills:cache","visible":true},{"id":"agent-skills:packages","visible":true},{"id":"activity","visible":true},{"id":"alerts","visible":true},{"id":"workspace","visible":true},{"id":"tools","visible":true}]}\n')
+
+        seed_valid_pi_ui()
+        result = run_static("--pi-ui-static")
+        assert result.returncode == 0 and "PASS Pi UI 静态契约" in result.stdout, result.stdout
+
+        for mutate, needle in (
+            (lambda: write_fixture("package.json", '{"pi":{"extensions":["pi/extensions/ui/index.ts","pi/extensions/pretty-tui/index.ts"]}}\n'), "pretty-tui"),
+            (lambda: write_fixture("pi/extensions/ui/atelier/extensions/index.ts", 'export function layout(ctx) { if (ctx.mode !== "tui") return; ctx.ui.setFooter(() => ({})); ctx.ui.setEditorComponent(undefined); }\n'), "setEditorComponent("),
+            (lambda: write_fixture("pi/extensions/ui/transcript.ts", 'export function install(pi, ctx) { if (ctx.mode !== "tui") return; pi.registerTool({}); }\n'), "registerTool("),
+            (lambda: write_fixture("pi/extensions/ui/transcript.ts", 'export function install(pi) { pi.registerToolRenderer(() => undefined); }\n'), "ctx.mode"),
+            (lambda: write_fixture("pi/extensions/ui/transcript-state.ts", 'export const box = "╭──╮";\n'), "框线或竖线"),
+            (lambda: write_fixture("templates/pi/agent-skills-editor.json", '{"components":{"editor":{"style":"opencode"},"userMessages":{"style":"framed"}}}\n'), "opencode-copy-friendly"),
+            (lambda: write_fixture("templates/pi/agent-skills-ui.json", '{"sidebarStyle":"boxed","showSidebarOnStartup":true,"sidebarPanelLayout":[]}\n'), "minimal"),
+        ):
+            seed_valid_pi_ui()
+            mutate()
+            result = run_static("--pi-ui-static")
+            assert result.returncode != 0 and needle in result.stdout, (needle, result.stdout)
+        seed_valid_pi_ui()
+
         # 引号路径合法；普通未跟踪、add -N 和 PYTHONOPTIMIZE 都不能冒充已入库。
         shutil.copy2(ROOT / "pi/extensions/context-rewrite.ts", static_root / "pi/extensions/context-rewrite.ts")
         write_fixture("scripts/check.sh", "  t_case \"tests/formal.mjs\" \"$why\" node tests/formal.mjs\n")

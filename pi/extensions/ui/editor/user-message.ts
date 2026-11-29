@@ -295,7 +295,8 @@ function rememberMessageCopy(
 	lines: string[],
 	config: ZentuiConfig,
 ): void {
-	const chrome = `${config.icons.rail} `;
+	const copyFriendly = config.components.userMessages.style === "framed-copy-friendly";
+	const chrome = copyFriendly ? " " : `${config.icons.rail} `;
 	const key = messageKeys.get(instance) ?? nextMessageKey++;
 	messageKeys.set(instance, key);
 	const width = paneWidthOf(lines);
@@ -304,11 +305,13 @@ function rememberMessageCopy(
 		chrome,
 		lines.map((line, index) => {
 			const screen = plainRow(line);
+			const isOuterRule = index === 0 || index === lines.length - 1;
+			const isInnerSpacer = copyFriendly && (index === 1 || index === lines.length - 2) && screen === "";
 			return {
 				screen,
 				clean: screen.startsWith(chrome) ? screen.slice(chrome.length) : "",
-				// framed 风格的上下两条分隔线是装饰，别当空行贴进去。
-				drop: (index === 0 || index === lines.length - 1) && plainRow(line) !== "",
+				// framed 风格的上下分隔线/留白空行是装饰，复制时不带入。
+				drop: (isOuterRule && screen !== "") || isInnerSpacer,
 				width,
 			};
 		}),

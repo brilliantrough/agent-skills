@@ -14,18 +14,37 @@ import {
 	createCompletionNotifier,
 	type SpawnNotificationProcess,
 } from "../src/completion-notifier.js";
-import { DEFAULT_CONFIG, loadConfig, saveUserConfigPatch } from "../src/config.js";
+import { DEFAULT_CONFIG, loadConfig, loadConfigSync, saveUserConfigPatch } from "../src/config.js";
+import { planShortcuts } from "../src/shortcuts.js";
 import { installClearSelectionOnRelease } from "../../selection.js";
+import { handleTranscriptFoldCommand } from "../../transcript.js";
 import { type AtelierFooterComponent, createFooterComponent } from "../src/footer.js";
 import { createImageCompositorBinding } from "../src/image-compositor.js";
-import { openAtelierControlCenter, openDisplaySettingsWorkspace, sidebarStatusLabel } from "../src/menu.js";
+import {
+	openAtelierControlCenter,
+	openSettingsWorkspace,
+	type SidebarControls,
+	sidebarStatusLabel,
+} from "../src/menu.js";
 import type { OverlayLifetime } from "../src/overlay-lifecycle.js";
-import { createRunActivityTracker, type RunActivityTracker } from "../src/run-activity.js";
-import type { SidebarPanelSetting } from "../src/settings-workspace.js";
+import {
+	createPrefillThrottle,
+	createPrefillTracker,
+	OPENAI_COMPLETIONS_API,
+	type PrefillThrottle,
+	type PrefillTracker,
+} from "../src/prefill.js";
+import {
+	createRunActivityTracker,
+	isCompletionGlowing,
+	type RunActivityTracker,
+} from "../src/run-activity.js";
+import { SETTINGS_PAGES, type SettingsPage, type SidebarPanelSetting } from "../src/settings-workspace.js";
 import {
 	buildSidebarSnapshot,
 	createSidebarController,
 	type SidebarController,
+	type SessionPanelState,
 	type SidebarSnapshot,
 } from "../src/sidebar.js";
 import {
@@ -34,6 +53,15 @@ import {
 	type SidebarPanelData,
 	type SidebarPanelRegistry,
 } from "../src/sidebar-panels.js";
+import {
+	normalizeGoal,
+	recapFromSession,
+	SESSION_GOAL_ENTRY,
+	SESSION_RECAP_ENTRY,
+	type SessionRecapView,
+	withActiveTodo,
+} from "../src/session-recap.js";
+import { createRecapRunner, type RecapRunner } from "../src/session-recap-runner.js";
 import { AtelierRuntime, createInertAtelierState } from "../src/state.js";
 import { emptySubagentUsage } from "../src/subagent-usage.js";
 import { openSubagentUsage } from "../src/subagent-usage-view.js";
@@ -83,8 +111,36 @@ export type {
 	SidebarPanelLayoutEntry,
 } from "../src/types.js";
 
+/**
+ * `provider_stream_event` only exists from Pi 0.99, while the pinned devDependency is older, so
+ * registration goes through a narrow local shape. On a Pi that never emits the event the handler
+ * simply stays inert. Pi emits it as `{ type, provider, api, model, data }`, where `data` is the
+ * raw parsed stream chunk — for `openai-completions` that is the chunk object itself, carrying
+ * `prompt_progress` when the request asked for it. Pi 0.99 also returns an unsubscribe from `on`,
+ * which the pinned types do not declare.
+ */
+interface ProviderStreamEventLike {
+	readonly api?: string;
+	readonly data: unknown;
+}
+
+/** Start listening for provider stream chunks and return the way to stop. */
+function registerProviderStreamHandler(
+	pi: ExtensionAPI,
+	handler: (event: ProviderStreamEventLike, ctx: ExtensionContext) => void,
+): () => void {
+	const capable = pi as ExtensionAPI & {
+		on(
+			event: "provider_stream_event",
+			handler: (event: ProviderStreamEventLike, ctx: ExtensionContext) => void,
+		): (() => void) | void;
+	};
+	const unsubscribe = capable.on("provider_stream_event", handler);
+	return typeof unsubscribe === "function" ? unsubscribe : (): void => undefined;
+}
+
 export interface AtelierExtensionDependencies {
-	loadConfig?: typeof loadConfig;
+	loadConfig?: typeof loadConfig | typeof loadConfigSync;
 	saveConfigPatch?: typeof saveUserConfigPatch;
 	notificationPlatform?: NodeJS.Platform;
 	spawnNotificationProcess?: SpawnNotificationProcess;
@@ -98,18 +154,29 @@ interface ActiveSession {
 	readonly sidebar: SidebarController;
 	readonly panelRegistry: SidebarPanelRegistry;
 	readonly runActivity: RunActivityTracker;
+	/** Live prefill progress for the current provider request, plus the render coalescing it needs. */
+	readonly prefill: PrefillTracker;
+	readonly prefillThrottle: PrefillThrottle;
 	readonly completionNotifier: CompletionNotifier;
+	/** Writes the opt-in model recap after a run settles. */
+	readonly recapRunner: RecapRunner;
 	readonly retiredState: AtelierState;
 	readonly retiredConfig: AtelierConfig;
-	readonly retiredCwd: string;
 	readonly overlayCancellations: Set<() => void>;
 	readonly overlayLifetime: OverlayLifetime;
 	footerDisposer: (() => void) | undefined;
 	footerGeneration: number;
+	/** Whether Atelier owns Pi's footer and composer; when false, they belong to Pi or another extension. */
+	footerInstalled: boolean;
 	unsubscribeAskUserBlocked: (() => void) | undefined;
 	askUserBlocked: boolean;
 	inputRequestSequence: number;
 	todos: NormalizedTodo[];
+	/** The Session panel as the branch last described it; rebuilt lazily once marked stale. */
+	sessionRecap: SessionRecapView;
+	sessionRecapStale: boolean;
+	/** Whether the latest Turn ended in a provider error that the user did not abort. */
+	providerFailed: boolean;
 	requestFooterRender: () => void;
 	extensionStatuses: readonly string[];
 }
@@ -119,7 +186,6 @@ interface LifecycleToken {
 }
 
 const NOT_ACTIVE = "Agent Skills UI is not active in this session";
-const RESIZE_SHORTCUT = "ctrl+shift+r";
 
 const userConfigPath = (): string => join(getAgentDir(), "agent-skills-ui.json");
 
@@ -132,7 +198,7 @@ function attempt(action: () => void): void {
 	}
 }
 
-/** Restore Pi's footer. */
+/** Restore Pi's default footer (composer ownership stays with ui/composer.ts). */
 function resetHostUi(ctx: ExtensionContext | undefined): void {
 	attempt(() => ctx?.ui.setFooter(undefined));
 }
@@ -141,12 +207,13 @@ export default function atelierExtension(
 	pi: ExtensionAPI,
 	dependencies: AtelierExtensionDependencies = {},
 ): void {
-	const loadAtelierConfig = dependencies.loadConfig ?? loadConfig;
 	const saveConfigPatch = dependencies.saveConfigPatch ?? saveUserConfigPatch;
 	const noopRender = (): void => undefined;
 	let activeSession: ActiveSession | undefined;
 	let enabled = true;
-	let customShortcutRegistered = false;
+	/** Set while a prefill-annotated request is in flight; `on` gives the unsubscribe on Pi 0.99. */
+	let prefillStreamOff: (() => void) | undefined;
+	let configuredShortcutsRegistered = false;
 	let lifecycleToken: LifecycleToken = { id: 0 };
 	let initializingSessionManager: ExtensionContext["sessionManager"] | undefined;
 
@@ -198,29 +265,64 @@ export default function atelierExtension(
 		if (!enabled || activeSession !== targetSession) {
 			return buildSidebarSnapshot({
 				state: targetSession.retiredState,
-				cwd: targetSession.retiredCwd,
-				branchEntryCount: 0,
 				activeToolCount: 0,
 				availableToolCount: 0,
 			});
 		}
-		const { ctx, panelRegistry, runActivity, runtime } = targetSession;
+		const { ctx, panelRegistry, prefill, runActivity, runtime } = targetSession;
 		const sessionName = ctx.sessionManager.getSessionName();
-		const sessionFile = ctx.sessionManager.getSessionFile();
 		const activeTools = pi.getActiveTools();
+		const prefillProgress = prefill.getSnapshot();
+		const sessionRecap = isSessionPanelVisible(targetSession)
+			? currentSessionRecap(targetSession)
+			: undefined;
 		return buildSidebarSnapshot({
 			state: { ...runtime.getState(), extensionStatuses: targetSession.extensionStatuses },
-			cwd: ctx.cwd,
 			...(sessionName ? { sessionName } : {}),
-			...(sessionFile ? { sessionFile } : {}),
-			branchEntryCount: ctx.sessionManager.getBranch().length,
 			activeToolCount: activeTools.length,
 			availableToolCount: pi.getAllTools().length,
 			activeToolNames: activeTools,
 			runActivity: runActivity.getSnapshot(),
 			todos: targetSession.todos,
 			sidebarPanels: panelRegistry.getAvailable(),
+			...(prefillProgress ? { prefill: prefillProgress } : {}),
+			...(sessionRecap ? { sessionRecap } : {}),
 		});
+	}
+
+	/** Pi's `blockImages` setting; unknown counts as on, which only costs the warm recap. */
+	function readBlockImages(ctx: ExtensionContext): boolean {
+		try {
+			return SettingsManager.create(ctx.isProjectTrusted() ? ctx.cwd : getAgentDir()).getBlockImages();
+		} catch {
+			return true;
+		}
+	}
+
+	function isSessionPanelVisible(targetSession: ActiveSession): boolean {
+		return targetSession.runtime
+			.getConfig()
+			.sidebarPanelLayout.some((entry) => entry.id === "session" && entry.visible);
+	}
+
+	/** Branch reads happen only when the panel is shown and something changed since the last one. */
+	function currentSessionRecap(targetSession: ActiveSession): SessionPanelState {
+		if (targetSession.sessionRecapStale) {
+			targetSession.sessionRecapStale = false;
+			const { sessionManager } = targetSession.ctx;
+			targetSession.sessionRecap = recapFromSession(
+				sessionManager.getBranch(),
+				sessionManager.getSessionName(),
+			);
+		}
+		const view = withActiveTodo(targetSession.sessionRecap, targetSession.todos);
+		return targetSession.recapRunner.isRunning() ? { ...view, summarizing: true } : view;
+	}
+
+	/** The branch changed in a way the Session panel shows: a run ended, the goal or name changed, or the tree moved. */
+	function invalidateSessionRecap(targetSession: ActiveSession): void {
+		targetSession.sessionRecapStale = true;
+		targetSession.sidebar.requestRender();
 	}
 
 	function contextUsesSessionManager(
@@ -252,8 +354,11 @@ export default function atelierExtension(
 		session.footerGeneration += 1;
 		const footerDisposer = session.footerDisposer;
 		session.footerDisposer = undefined;
+		const installed = session.footerInstalled;
+		session.footerInstalled = false;
 		// Pi may retain the old footer when removal fails; it is disposed below regardless.
-		if (restoreHostUi) resetHostUi(session.ctx);
+		// Never reset a footer or composer that Atelier does not own.
+		if (restoreHostUi && installed) resetHostUi(session.ctx);
 		if (footerDisposer) attempt(footerDisposer);
 	}
 
@@ -275,6 +380,7 @@ export default function atelierExtension(
 		attempt(() => session.runtime.dispose());
 		attempt(() => session.runActivity.reset());
 		attempt(() => session.completionNotifier.reset());
+		attempt(() => session.recapRunner.cancel());
 		const unsubscribe = session.unsubscribeAskUserBlocked;
 		session.unsubscribeAskUserBlocked = undefined;
 		if (unsubscribe) attempt(unsubscribe);
@@ -291,6 +397,8 @@ export default function atelierExtension(
 		ctx: ExtensionContext,
 		visible: boolean | undefined,
 		targetSession: ActiveSession,
+		notify: (message: string, kind: "info" | "warning") => void = (message, kind) =>
+			ctx.ui.notify(message, kind),
 	): Promise<void> {
 		const { runtime } = targetSession;
 		const next = visible ?? !runtime.getConfig().showSidebarToolNames;
@@ -300,13 +408,30 @@ export default function atelierExtension(
 		try {
 			await lifecycleGuardedSavePatch(targetSession)(userConfigPath(), { showSidebarToolNames: next });
 			if (activeSession !== targetSession) return;
-			ctx.ui.notify(`Sidebar tool list ${next ? "expanded" : "collapsed"}`, "info");
+			notify(`Sidebar tool list ${next ? "expanded" : "collapsed"}`, "info");
 		} catch (error) {
 			if (activeSession !== targetSession) return;
-			ctx.ui.notify(
+			notify(
 				`Sidebar tool list changed for this session but could not be saved: ${errorMessage(error)}`,
 				"warning",
 			);
+		}
+	}
+
+	/** A confirmed resize becomes the starting width for future sessions. */
+	async function saveSidebarWidth(
+		ctx: ExtensionContext,
+		width: number,
+		targetSession: ActiveSession,
+	): Promise<void> {
+		targetSession.runtime.setConfig({ ...targetSession.runtime.getConfig(), sidebarWidth: width });
+		try {
+			await lifecycleGuardedSavePatch(targetSession)(userConfigPath(), { sidebarWidth: width });
+			if (activeSession !== targetSession) return;
+			ctx.ui.notify(`Sidebar width saved: ${width} columns`, "info");
+		} catch (error) {
+			if (activeSession !== targetSession) return;
+			ctx.ui.notify(`Sidebar width could not be saved: ${errorMessage(error)}`, "warning");
 		}
 	}
 
@@ -343,6 +468,15 @@ export default function atelierExtension(
 		];
 	}
 
+	/** Install or remove the Atelier footer to match the `showFooter` preference. */
+	function syncFooter(targetSession: ActiveSession): void {
+		if (!enabled || activeSession !== targetSession) return;
+		const wanted = targetSession.runtime.getConfig().showFooter;
+		if (wanted === targetSession.footerInstalled) return;
+		if (wanted) installFooter(targetSession);
+		else clearFooter(targetSession, true);
+	}
+
 	async function openUsage(ctx: ExtensionContext, expected?: ActiveSession): Promise<void> {
 		const current = getActiveSession(ctx);
 		if (ctx.mode !== "tui" || !current || !enabled || (expected && current !== expected)) {
@@ -363,57 +497,67 @@ export default function atelierExtension(
 		);
 	}
 
+	function sidebarControls(ctx: ExtensionContext, current: ActiveSession): SidebarControls {
+		const { runtime, sidebar } = current;
+		const isCurrent = (): boolean => activeSession === current;
+		return {
+			getStatus: () => sidebar.getStatus(),
+			setMode: (mode) => {
+				if (enabled && isCurrent()) sidebar.setMode(mode);
+			},
+			toggle: () => {
+				if (enabled && isCurrent()) sidebar.toggle();
+			},
+			isToolListExpanded: () => isCurrent() && runtime.getConfig().showSidebarToolNames,
+			toggleToolList: async (notify) => {
+				if (isCurrent()) await setSidebarToolNames(ctx, undefined, current, notify);
+			},
+			getSidebarPanelSettings: () => (isCurrent() ? getSidebarPanelSettings(current) : []),
+		};
+	}
+
 	async function openMenu(ctx: ExtensionContext): Promise<void> {
 		const current = requireActiveSession(ctx);
 		if (!current) return;
-		const { runtime, sidebar } = current;
-		const isCurrent = (): boolean => activeSession === current;
 		await openAtelierControlCenter(
 			pi,
 			ctx,
-			runtime,
+			current.runtime,
 			userConfigPath(),
-			{
-				getStatus: () => sidebar.getStatus(),
-				setMode: (mode) => {
-					if (enabled && isCurrent()) sidebar.setMode(mode);
-				},
-				toggle: () => {
-					if (enabled && isCurrent()) sidebar.toggle();
-				},
-				isToolListExpanded: () => isCurrent() && runtime.getConfig().showSidebarToolNames,
-				toggleToolList: async () => {
-					if (isCurrent()) await setSidebarToolNames(ctx, undefined, current);
-				},
-				getSidebarPanelSettings: () => (isCurrent() ? getSidebarPanelSettings(current) : []),
-			},
+			sidebarControls(ctx, current),
 			() => requestAllRenders(current),
 			lifecycleGuardedSavePatch(current),
-			{ lifetime: current.overlayLifetime, openUsage: () => openUsage(ctx, current) },
+			{
+				lifetime: current.overlayLifetime,
+				openUsage: () => openUsage(ctx, current),
+				syncFooter: () => syncFooter(current),
+			},
 		);
 	}
 
-	async function openDisplay(ctx: ExtensionContext): Promise<void> {
+	async function openSettings(ctx: ExtensionContext, page?: SettingsPage): Promise<void> {
 		if (ctx.mode !== "tui") {
-			ctx.ui.notify("Agent Skills UI Display settings require TUI mode", "warning");
+			ctx.ui.notify("Agent Skills UI Settings require TUI mode", "warning");
 			return;
 		}
 		const current = requireActiveSession(ctx);
 		if (!current) return;
-		await openDisplaySettingsWorkspace(
+		await openSettingsWorkspace(
+			pi,
 			ctx,
 			current.runtime,
-			() => getSidebarPanelSettings(current),
 			userConfigPath(),
+			sidebarControls(ctx, current),
 			() => requestAllRenders(current),
 			lifecycleGuardedSavePatch(current),
-			{ lifetime: current.overlayLifetime },
+			{ lifetime: current.overlayLifetime, syncFooter: () => syncFooter(current), ...(page ? { page } : {}) },
 		);
 	}
 
 	function installFooter(targetSession: ActiveSession): void {
 		const { ctx, token, retiredState, retiredConfig } = targetSession;
 		const generation = ++targetSession.footerGeneration;
+		targetSession.footerInstalled = true;
 		const getCurrentSession = (): ActiveSession | undefined => {
 			const current = activeSession;
 			return enabled && current?.token === token && current.footerGeneration === generation
@@ -475,7 +619,6 @@ export default function atelierExtension(
 			else mounted.dispose();
 			return mounted;
 		});
-
 	}
 
 	type CommandHandler = (ctx: ExtensionContext, args: readonly string[]) => Promise<void> | void;
@@ -484,15 +627,49 @@ export default function atelierExtension(
 	const isOnOff = (value: string | undefined): boolean =>
 		value === undefined || value === "on" || value === "off";
 
+	/**
+	 * `/ui goal <text>` sets the goal and `/ui goal` alone clears it, falling back to the
+	 * generated one; `/ui goal auto` discards the generated goal so the next recap writes a new
+	 * one. Stored in the session, so it survives `/resume`.
+	 */
+	function setGoal(ctx: ExtensionContext, rawText: string): void {
+		const current = requireActiveSession(ctx);
+		if (!current) return;
+		const hint = isSessionPanelVisible(current)
+			? ""
+			: " · turn on the Session panel in /ui settings sidebar";
+		if (rawText.trim().toLowerCase() === "auto") {
+			pi.appendEntry(SESSION_GOAL_ENTRY, { text: null, regenerate: true });
+			invalidateSessionRecap(current);
+			const recapOn = current.runtime.getConfig().sessionRecap;
+			ctx.ui.notify(
+				recapOn
+					? `Goal will be written again after the next run${hint}`
+					: "Goal cleared · turn on Session recap in /ui settings recap to have it written",
+				"info",
+			);
+			return;
+		}
+		const goal = normalizeGoal(rawText);
+		pi.appendEntry(SESSION_GOAL_ENTRY, { text: goal ?? null });
+		invalidateSessionRecap(current);
+		ctx.ui.notify(goal ? `Goal: ${goal}${hint}` : "Goal cleared", "info");
+	}
+
 	const commands = new Map<string, CommandHandler>(
 		Object.entries({
 			usage: async (ctx, args) => {
 				if (args.length > 0) usage(ctx, "usage");
 				else await openUsage(ctx);
 			},
+			settings: async (ctx, args) => {
+				const page = SETTINGS_PAGES.find((name) => name === (args[0] ?? "general"));
+				if (args.length > 1 || !page) usage(ctx, "settings [general|rail|sidebar|recap]");
+				else await openSettings(ctx, page);
+			},
 			display: async (ctx, args) => {
 				if (args.length > 0) usage(ctx, "display");
-				else await openDisplay(ctx);
+				else await openSettings(ctx, "rail");
 			},
 			sidebar: async (ctx, [sidebarAction, ...extra]) => {
 				if (ctx.mode !== "tui") {
@@ -536,6 +713,7 @@ export default function atelierExtension(
 				current.runtime.setEnabled(false);
 				current.runActivity.resetResponse();
 				current.completionNotifier.reset();
+				current.recapRunner.cancel();
 				current.todos = [];
 				current.sidebar.hide();
 				updateExtensionStatuses(current, []);
@@ -549,9 +727,12 @@ export default function atelierExtension(
 					enabled = true;
 					current.todos = reconstructTodos(current.ctx);
 					current.runtime.setEnabled(true);
-					installFooter(current);
+					syncFooter(current);
 				}
 				ctx.ui.notify("Agent Skills UI enabled", "info");
+			},
+			fold: async (ctx, args) => {
+				await handleTranscriptFoldCommand(ctx, args.join(" "));
 			},
 		} satisfies Record<string, CommandHandler>),
 	);
@@ -559,6 +740,12 @@ export default function atelierExtension(
 	pi.registerCommand("ui", {
 		description: "Open or control the Agent Skills UI status menu",
 		handler: async (args, ctx) => {
+			// The goal keeps its case and spacing, so it is split off before the rest is normalized.
+			const goal = /^\s*goal(?:\s+([\s\S]*))?$/i.exec(args);
+			if (goal) {
+				setGoal(ctx, goal[1] ?? "");
+				return;
+			}
 			const [action, ...rest] = args.trim().toLowerCase().split(/\s+/).filter(Boolean);
 			const command = action === undefined ? undefined : commands.get(action);
 			if (command) await command(ctx, rest);
@@ -570,34 +757,41 @@ export default function atelierExtension(
 		description: "Open Agent Skills UI",
 		handler: async (shortcutContext) => openMenu(shortcutContext),
 	});
-	pi.registerShortcut(RESIZE_SHORTCUT, {
-		description: "Resize Agent Skills UI sidebar",
-		handler: (shortcutContext) => {
-			const current = getActiveSession(shortcutContext);
-			if (!current?.sidebar.getStatus().enabled) {
-				shortcutContext.ui.notify("Show the Agent Skills UI sidebar before resizing it", "warning");
-				return;
-			}
-			current.sidebar.beginResize();
-		},
-	});
-
-	/** A configured shortcut is read from the first loaded config; Pi cannot unregister shortcuts. */
-	function registerCustomShortcut(ctx: ExtensionContext, shortcut: string): void {
-		if (customShortcutRegistered) return;
-		customShortcutRegistered = true;
-		if (shortcut.toLowerCase() === DEFAULT_CONFIG.shortcut) return;
-		try {
-			pi.registerShortcut(shortcut as KeyId, {
+	const resizeSidebar = (shortcutContext: ExtensionContext): void => {
+		const current = getActiveSession(shortcutContext);
+		if (!current?.sidebar.getStatus().enabled) {
+			shortcutContext.ui.notify("Show the Agent Skills UI sidebar before resizing it", "warning");
+			return;
+		}
+		current.sidebar.beginResize();
+	};
+	/**
+	 * Configured shortcuts are read from the first loaded config; Pi cannot unregister shortcuts.
+	 * The resize key is bound only here so a custom `resizeShortcut` leaves `ctrl+shift+r` free.
+	 */
+	function registerConfiguredShortcuts(ctx: ExtensionContext, config: AtelierConfig): void {
+		if (configuredShortcutsRegistered) return;
+		configuredShortcutsRegistered = true;
+		const plan = planShortcuts(config);
+		if (plan.open) {
+			pi.registerShortcut(plan.open as KeyId, {
 				description: "Open Agent Skills UI",
 				handler: async (shortcutContext) => openMenu(shortcutContext),
 			});
-		} catch {
-			ctx.ui.notify(
-				`Cannot register Atelier shortcut "${shortcut}"; ${DEFAULT_CONFIG.shortcut} remains available`,
-				"warning",
-			);
 		}
+		if (plan.resize) {
+			pi.registerShortcut(plan.resize as KeyId, {
+				description: "Resize Agent Skills UI sidebar",
+				handler: resizeSidebar,
+			});
+		}
+		if (plan.toggle) {
+			pi.registerShortcut(plan.toggle as KeyId, {
+				description: "Toggle Agent Skills UI sidebar",
+				handler: async (shortcutContext) => commands.get("sidebar")?.(shortcutContext, []),
+			});
+		}
+		for (const warning of plan.warnings) ctx.ui.notify(warning, "warning");
 	}
 
 	/** Builds a session from loaded config; nothing here awaits, so the caller's token stays fresh. */
@@ -613,8 +807,22 @@ export default function atelierExtension(
 			const current = activeSession;
 			if (current?.token === token) requestAllRenders(current);
 		};
+		cleanup.push(pi.events.on("agent-skills:ui:request-render", () => requestRenders()));
 		const runActivity = createRunActivityTracker({ cwd: ctx.cwd, onChange: requestRenders });
 		cleanup.push(() => runActivity.reset());
+		const prefill = createPrefillTracker({ providers: config.prefillProviders });
+		const prefillThrottle = createPrefillThrottle({
+			requestRender: () => {
+				const current = activeSession;
+				if (current?.token === token) current.sidebar.requestRender();
+			},
+			schedule: (delayMs, run) => {
+				const timer = setTimeout(run, delayMs);
+				return () => clearTimeout(timer);
+			},
+		});
+		cleanup.push(() => prefillThrottle.cancel());
+		cleanup.push(() => stopListeningForPrefillChunks());
 		let autoCompact: boolean | null = null;
 		try {
 			autoCompact = SettingsManager.create(
@@ -650,6 +858,33 @@ export default function atelierExtension(
 				: { spawn: dependencies.spawnNotificationProcess }),
 		});
 		cleanup.push(() => completionNotifier.reset());
+		const recapRunner = createRecapRunner({
+			// Written only while this session is current and idle, so the entry never lands mid-run, and
+			// only while the user still wants recaps: turning them off or hiding the panel discards one in flight.
+			isCurrent: () => {
+				const current = activeSession;
+				return (
+					current?.token === token &&
+					enabled &&
+					ctx.isIdle() &&
+					current.runtime.getConfig().sessionRecap &&
+					isSessionPanelVisible(current)
+				);
+			},
+			save: (entry) => {
+				pi.appendEntry(SESSION_RECAP_ENTRY, entry);
+				const current = activeSession;
+				if (current?.token === token) current.sessionRecapStale = true;
+			},
+			onStateChange: () => {
+				const current = activeSession;
+				if (current?.token === token) current.sidebar.requestRender();
+			},
+			onWarning: (message) => {
+				if (isPublished()) ctx.ui.notify(message, "warning");
+			},
+		});
+		cleanup.push(() => recapRunner.cancel());
 		const sidebar = createSidebarController({
 			ctx,
 			getSnapshot: () => {
@@ -659,10 +894,18 @@ export default function atelierExtension(
 			},
 			getConfig: () => (isPublished() ? runtime.getConfig() : config),
 			colorEnabled: isColorEnabled(),
-			shouldAnimate: () => enabled && isPublished() && runActivity.isRunning(),
+			shouldAnimate: () =>
+				enabled &&
+				isPublished() &&
+				(runActivity.isRunning() || isCompletionGlowing(runActivity.getSnapshot(), Date.now())),
 			onToggleToolNames: () => {
 				const current = activeSession;
 				if (current?.token === token) void setSidebarToolNames(ctx, undefined, current);
+			},
+			initialWidth: config.sidebarWidth,
+			onResizeCommit: (width) => {
+				const current = activeSession;
+				if (current?.token === token) void saveSidebarWidth(ctx, width, current);
 			},
 			onWarning: (message) => ctx.ui.notify(message, "warning"),
 			onError: (error) => ctx.ui.notify(`Agent Skills UI sidebar failed: ${errorMessage(error)}`, "error"),
@@ -677,18 +920,24 @@ export default function atelierExtension(
 			sidebar,
 			panelRegistry,
 			runActivity,
+			prefill,
+			prefillThrottle,
 			completionNotifier,
+			recapRunner,
 			retiredState: createInertAtelierState(autoCompact),
 			retiredConfig: structuredClone(config),
-			retiredCwd: ctx.cwd,
 			overlayCancellations,
 			overlayLifetime: createOverlayLifetime(token, overlayCancellations),
 			footerDisposer: undefined,
 			footerGeneration: 0,
+			footerInstalled: false,
 			unsubscribeAskUserBlocked: undefined,
 			askUserBlocked: false,
 			inputRequestSequence: 0,
 			todos: enabled ? reconstructTodos(ctx) : [],
+			sessionRecap: {},
+			sessionRecapStale: true,
+			providerFailed: false,
 			requestFooterRender: noopRender,
 			extensionStatuses: [],
 		};
@@ -714,7 +963,7 @@ export default function atelierExtension(
 		});
 	}
 
-	pi.on("session_start", async (_event, ctx) => {
+	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") {
 			startLifecycleGeneration(undefined);
 			if (activeSession) teardownActiveSession();
@@ -725,14 +974,10 @@ export default function atelierExtension(
 		// Resources of a session that never became active; released if initialization fails.
 		const candidateCleanup: (() => void)[] = [];
 		let published: ActiveSession | undefined;
-		try {
-			const loaded = await loadAtelierConfig({
-				userPath: userConfigPath(),
-				projectPath: join(ctx.cwd, CONFIG_DIR_NAME, "agent-skills-ui.json"),
-				projectTrusted: ctx.isProjectTrusted(),
-			});
-			// The only await: a newer lifecycle may have started meanwhile.
+		const finishStart = (loaded: ReturnType<typeof loadConfigSync>) => {
 			if (!isFresh()) return;
+			// Before session creation, so a failed session still leaves the keys bound.
+			registerConfiguredShortcuts(ctx, loaded.config);
 			for (const warning of loaded.warnings) ctx.ui.notify(warning, "warning");
 			const session = createSession(ctx, token, loaded.config, loaded, candidateCleanup);
 			candidateCleanup.length = 0;
@@ -743,22 +988,43 @@ export default function atelierExtension(
 			activeSession = session;
 			published = session;
 			if (previousSession) disposeSession(previousSession, { clearFooter: true });
-			registerCustomShortcut(ctx, loaded.config.shortcut);
 			session.sidebar.setMode("manual");
 			if (enabled) {
-				installFooter(session);
+				syncFooter(session);
 				if (loaded.config.showSidebarOnStartup) session.sidebar.show();
 			}
 			void session.runtime.flushWorkspacePulseRefresh();
-		} catch (error) {
+		};
+		const failStart = (error: unknown) => {
 			if (!published) {
-				// This session never became active, so only its own resources are released.
 				for (const cleanup of candidateCleanup.reverse()) attempt(cleanup);
 			} else if (activeSession === published) {
 				teardownActiveSession(ctx);
 			} else return;
 			if (isFresh()) ctx.ui.notify(`Agent Skills UI could not start: ${errorMessage(error)}`, "error");
-		} finally {
+		};
+		const configOptions = {
+			userPath: userConfigPath(),
+			projectPath: join(ctx.cwd, CONFIG_DIR_NAME, "agent-skills-ui.json"),
+			projectTrusted: ctx.isProjectTrusted(),
+		};
+		try {
+			const loadedOrPromise = dependencies.loadConfig
+				? dependencies.loadConfig(configOptions)
+				: loadConfigSync(configOptions);
+			if (loadedOrPromise && typeof (loadedOrPromise as PromiseLike<unknown>).then === "function") {
+				void (loadedOrPromise as Promise<ReturnType<typeof loadConfigSync>>)
+					.then(finishStart)
+					.catch(failStart)
+					.finally(() => {
+						if (lifecycleToken === token) initializingSessionManager = undefined;
+					});
+				return;
+			}
+			finishStart(loadedOrPromise as ReturnType<typeof loadConfigSync>);
+			if (lifecycleToken === token) initializingSessionManager = undefined;
+		} catch (error) {
+			failStart(error);
 			if (lifecycleToken === token) initializingSessionManager = undefined;
 		}
 	});
@@ -769,6 +1035,7 @@ export default function atelierExtension(
 		const current = getActiveSession(ctx);
 		if (!enabled || !current) return;
 		current.todos = reconstructTodos(ctx);
+		current.sessionRecapStale = true;
 		void current.runtime.refreshSubagentUsage();
 		requestAllRenders(current);
 	});
@@ -777,6 +1044,9 @@ export default function atelierExtension(
 		if (!current) return;
 		current.runActivity.startRun();
 		current.completionNotifier.runStarted();
+		// A new run makes any recap in flight describe an old stopping point.
+		current.recapRunner.cancel();
+		current.providerFailed = false;
 		current.runtime.setActivity("working");
 	});
 	pi.on("turn_start", (event, ctx) => {
@@ -786,8 +1056,47 @@ export default function atelierExtension(
 		current.completionNotifier.runStarted();
 		current.runtime.scheduleWorkspacePulseRefresh();
 	});
-	pi.on("before_provider_request", (_event, ctx) => {
-		if (enabled) getActiveSession(ctx)?.runActivity.startResponse();
+	/** Pi awaits a per-chunk emit for every registered handler, so the chunk listener exists only
+	 *  while a request that asked for progress is in flight. */
+	function listenForPrefillChunks(): void {
+		if (prefillStreamOff) return;
+		prefillStreamOff = registerProviderStreamHandler(pi, (event, ctx) => {
+			const current = getActiveSession(ctx);
+			if (!enabled || !current || event.api !== OPENAI_COMPLETIONS_API) return;
+			const wasShowing = current.prefill.getSnapshot() !== undefined;
+			if (current.prefill.noteChunk(event.data)) {
+				current.prefillThrottle.note();
+				return;
+			}
+			// Generation started: the transient panel is gone, so redraw once to drop it.
+			if (wasShowing) {
+				current.prefillThrottle.cancel();
+				current.sidebar.requestRender();
+			}
+		});
+	}
+
+	function stopListeningForPrefillChunks(): void {
+		prefillStreamOff?.();
+		prefillStreamOff = undefined;
+	}
+
+	pi.on("before_provider_request", (event, ctx) => {
+		const current = getActiveSession(ctx);
+		if (!enabled || !current) return;
+		current.runActivity.startResponse();
+		const config = current.runtime.getConfig();
+		if (!config.prefillEnabled || config.prefillProviders.length === 0) {
+			stopListeningForPrefillChunks();
+			return;
+		}
+		if (!current.prefill.noteRequest(ctx.model, event.payload)) {
+			stopListeningForPrefillChunks();
+			return;
+		}
+		// The provider is allow-listed and streams: ask it to report prefill progress.
+		listenForPrefillChunks();
+		return { ...(event.payload as Record<string, unknown>), return_progress: true };
 	});
 	pi.on("message_update", (event, ctx) => {
 		const current = getActiveSession(ctx);
@@ -800,7 +1109,7 @@ export default function atelierExtension(
 			getActiveSession(ctx)?.runtime.observeSubagentMetadata(event.message.details);
 		}
 		if (event.message.role !== "assistant") return;
-		getActiveSession(ctx)?.runActivity.finishResponse(event.message.usage.output);
+		getActiveSession(ctx)?.runActivity.finishResponse(event.message.usage?.output ?? 0);
 	});
 	pi.on("tool_execution_start", (event, ctx) => {
 		getActiveSession(ctx)?.runActivity.startTool(enabled ? event : { ...event, args: undefined });
@@ -817,32 +1126,39 @@ export default function atelierExtension(
 		if (!current || event.isError) return;
 		const todos = todosFromDetails(event.details);
 		if (!todos) return;
-		// Keep state updates independent from whether the TODO panel is currently presented.
+		// Leave the result content untouched: it is what the model reads, including task ids.
 		current.todos = todos;
-		const sidebarVisible = current.sidebar.isVisible();
 		current.sidebar.requestRender();
-		const todoPanelVisible = current.runtime
-			.getConfig()
-			.sidebarPanelLayout.some((entry) => entry.id === "todos" && entry.visible);
-		// The sidebar shows the list, so collapse the tool output to a summary.
-		if (!todoPanelVisible || !sidebarVisible || todos.length === 0) return;
-		const done = todos.filter((todo) => todo.status === "completed").length;
-		return { content: [{ type: "text", text: `${done}/${todos.length} done · see sidebar` }] };
 	});
 	pi.on("agent_settled", (_event, ctx) => {
 		const current = getActiveSession(ctx);
 		if (!current || !ctx.isIdle()) return;
 		current.runActivity.settle();
-		current.runtime.setActivity("ready");
+		current.prefill.clear();
+		current.prefillThrottle.cancel();
+		current.runtime.setActivity(current.providerFailed ? "error" : "ready");
+		current.sessionRecapStale = true;
 		if (!enabled) return;
 		current.sidebar.requestRender();
+		const config = current.runtime.getConfig();
+		if (config.sessionRecap && isSessionPanelVisible(current)) {
+			current.recapRunner.request({
+				ctx,
+				modelSetting: config.sessionRecapModel,
+				thinkingLevel: pi.getThinkingLevel(),
+				blockImages: readBlockImages(ctx),
+			});
+		}
 		if (current.runtime.getConfig().completionNotifications) {
 			current.completionNotifier.turnSettled(completionNotification(current));
 		}
 	});
-	pi.on("turn_end", async (_event, ctx) => {
+	pi.on("turn_end", async (event, ctx) => {
 		const current = getActiveSession(ctx);
 		if (!current) return;
+		// Pi can record a user abort as `stopReason: "error"`, so the run signal decides.
+		current.providerFailed =
+			event.message?.role === "assistant" && event.message.stopReason === "error" && !ctx.signal?.aborted;
 		current.runtime.refreshUsage();
 		await current.runtime.flushWorkspacePulseRefresh();
 	});
@@ -851,7 +1167,12 @@ export default function atelierExtension(
 	pi.on("model_select", refreshUsage);
 	pi.on("thinking_level_select", refreshUsage);
 	pi.on("session_compact", refreshUsage);
-	pi.on("session_info_changed", refreshUsage);
+	pi.on("session_info_changed", (_event, ctx) => {
+		const current = getActiveSession(ctx);
+		if (!current) return;
+		current.runtime.refreshUsage();
+		invalidateSessionRecap(current);
+	});
 	pi.on("session_shutdown", (_event, ctx) => {
 		const current = getActiveSession(ctx);
 		const initializing = initializingSessionManager;

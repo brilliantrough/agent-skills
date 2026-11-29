@@ -142,11 +142,20 @@ function renderFramedCopyFriendly(input: UserMessageStyleRenderInput): string[] 
 	const { width, theme, config } = input;
 	if (width <= 0) return [""];
 	const prefix = width > 1 ? " " : "";
-	const body = renderMarkdown(input, width - prefix.length).map((line) =>
+	const body = renderMarkdown(input, Math.max(1, width - prefix.length)).map((line) =>
 		fillLine(`${prefix}${line}`, width),
 	);
-	const rule = truncateToWidth(border(theme, config, "─".repeat(width)), width, "");
-	return [rule, "", ...body, "", rule];
+	const labelText = "❯ You";
+	const labelWidth = visibleWidth(labelText);
+	const top = truncateToWidth(
+		width > labelWidth + 1
+			? `${accent(theme, config, labelText)} ${border(theme, config, "─".repeat(Math.max(0, width - labelWidth - 1)))}`
+			: accent(theme, config, labelText),
+		width,
+		"",
+	);
+	const bottom = truncateToWidth(border(theme, config, "─".repeat(width)), width, "");
+	return [top, "", ...body, "", bottom];
 }
 
 function renderCompact(input: UserMessageStyleRenderInput): string[] {

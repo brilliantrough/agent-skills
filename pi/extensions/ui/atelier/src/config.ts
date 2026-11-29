@@ -1,55 +1,75 @@
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
 	applyDisplayTemplate,
 	cloneLayout,
 	derivePresetIdentity,
+	FOOTER_FIELD_IDS,
 	isDensity,
+	isFooterFieldId,
 	isPresetName,
 	isSegmentId,
 	legacySegmentsToLayout,
 	normalizeSegmentLayout,
 	PRODUCT_SEGMENT_ORDER,
 } from "./display.js";
-import { normalizeSidebarPanelLayout } from "./sidebar-panels.js";
-import { errorMessage, isRecord } from "./text.js";
+import { SIDEBAR_PREFILL_VIEWS } from "./prefill.js";
+import { DEFAULT_SIDEBAR_PANEL_LAYOUT, normalizeSidebarPanelLayout } from "./sidebar-panels.js";
+import { DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "./split-pane.js";
+import { clamp, errorMessage, isRecord } from "./text.js";
 import type {
 	AtelierConfig,
 	ConfigurationSource,
 	DisplayLayerState,
 	DisplayProvenance,
 	DisplaySettings,
+	FooterFieldId,
 	PresetName,
 	SegmentId,
 	SegmentLayout,
 	SidebarPanelLayout,
+	PrefillView,
 } from "./types.js";
 
 export const MAX_CURRENCY_DECIMALS = 6;
 
 export const DEFAULT_CONFIG: AtelierConfig = {
 	...applyDisplayTemplate("editorial"),
-	nerdFont: true,
+	nerdFont: false,
 	shortcut: "f6",
+	resizeShortcut: "ctrl+shift+r",
+	toggleShortcut: "",
 	contextWarning: 70,
 	contextDanger: 90,
 	currencyDecimals: 3,
 	showSidebarToolNames: false,
 	showSidebarOnStartup: true,
+	sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+	sidebarStyle: "minimal",
 	sidebarPanelLayout: [
+		{ id: "session", visible: false },
 		{ id: "agent", visible: true },
-		{ id: "activity", visible: true },
-		{ id: "alerts", visible: true },
-		{ id: "todos", visible: false },
 		{ id: "agent-skills:todos", visible: true },
 		{ id: "context", visible: true },
-		{ id: "workspace", visible: true },
-		{ id: "usage", visible: false },
+		{ id: "prefill", visible: true },
 		{ id: "agent-skills:cache", visible: true },
-		{ id: "subagents", visible: true },
+		{ id: "agent-skills:packages", visible: true },
+		{ id: "activity", visible: true },
+		{ id: "alerts", visible: true },
+		{ id: "workspace", visible: true },
 		{ id: "tools", visible: true },
+		{ id: "todos", visible: false },
+		{ id: "usage", visible: false },
+		{ id: "subagents", visible: true },
 	],
 	completionNotifications: false,
+	showFooter: true,
+	prefillEnabled: true,
+	prefillViews: SIDEBAR_PREFILL_VIEWS,
+	prefillProviders: ["llama.cpp"],
+	sessionRecap: true,
+	sessionRecapModel: "",
 };
 
 export interface ConfigLoadResult {
@@ -73,11 +93,21 @@ const isOrnament = (value: unknown): value is Ornament => value === "none" || va
 /** Settings that only the global User layer may change. */
 const USER_ONLY_KEYS: ReadonlySet<string> = new Set([
 	"showSidebarOnStartup",
+	"sidebarWidth",
+	"sidebarStyle",
 	"completionNotifications",
 	"nerdFont",
+	"showFooter",
+	// Recaps spend tokens and can send the transcript to another model: only the user decides.
+	"sessionRecap",
+	"sessionRecapModel",
 ]);
 
 const isEnoent = (error: unknown): boolean => (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+
+/** Views PREFILL accepts: the same set the dock can show, since every view now has a place to
+ *  render. The bar is the panel's own meter and is never configured away. */
+const PREFILL_VIEWS: readonly string[] = SIDEBAR_PREFILL_VIEWS;
 
 const invalidEnum = (name: string, value: unknown): string =>
 	typeof value === "string" ? `Unknown ${name}: ${value}` : `${name} must be a string`;
@@ -151,6 +181,19 @@ function parsePersistedLayout(value: unknown, warnings: string[]): SegmentLayout
 	return normalizeSegmentLayout(entries);
 }
 
+function parseHiddenFooterFields(value: unknown, warnings: string[]): FooterFieldId[] | undefined {
+	if (!Array.isArray(value)) {
+		warnings.push("hiddenFooterFields must be an array");
+		return undefined;
+	}
+	const hidden = new Set<FooterFieldId>();
+	for (const item of value) {
+		if (isFooterFieldId(item)) hidden.add(item);
+		else warnings.push(invalidEnum("hiddenFooterFields", item));
+	}
+	return FOOTER_FIELD_IDS.filter((id) => hidden.has(id));
+}
+
 function parseLegacySegments(value: unknown, warnings: string[]): SegmentLayout | undefined {
 	if (!Array.isArray(value)) {
 		warnings.push("segments must be an array");
@@ -186,6 +229,7 @@ export function resolveDisplayLayers(layers: DisplayLayerState): {
 		preset: DEFAULT_CONFIG.preset,
 		density: DEFAULT_CONFIG.density,
 		segmentLayout: cloneLayout(DEFAULT_CONFIG.segmentLayout),
+		hiddenFooterFields: [...DEFAULT_CONFIG.hiddenFooterFields],
 	};
 	const provenance: DisplayProvenance = {
 		preset: "product",
@@ -195,6 +239,7 @@ export function resolveDisplayLayers(layers: DisplayLayerState): {
 			SegmentId,
 			ConfigurationSource
 		>,
+		fields: "product",
 	};
 	const compatibility: CompatibilityState = {
 		preset: "editorial",
@@ -235,7 +280,7 @@ export function resolveDisplayLayers(layers: DisplayLayerState): {
 				provenance.preset = source;
 				suppliedPreset = true;
 				if (input.preset !== "custom") {
-					display = applyDisplayTemplate(input.preset);
+					display = applyDisplayTemplate(input.preset, display.hiddenFooterFields);
 					provenance.density = source;
 					provenance.order = source;
 					markAllVisibility();
@@ -249,6 +294,14 @@ export function resolveDisplayLayers(layers: DisplayLayerState): {
 				provenance.density = source;
 				changedTemplateField = true;
 			} else warnings.push(invalidEnum("density", input.density));
+		}
+
+		if ("hiddenFooterFields" in input) {
+			const hidden = parseHiddenFooterFields(input.hiddenFooterFields, warnings);
+			if (hidden) {
+				display.hiddenFooterFields = hidden;
+				provenance.fields = source;
+			}
 		}
 
 		const layout = "segmentLayout" in input ? parsePersistedLayout(input.segmentLayout, warnings) : undefined;
@@ -322,6 +375,14 @@ function applyNonDisplay(
 			config.shortcut = shortcut.toLowerCase() === "alt+a" ? DEFAULT_CONFIG.shortcut : shortcut;
 		} else warnings.push("Shortcut cannot be empty");
 	} else if ("shortcut" in input) warnings.push("shortcut must be a string");
+	if (typeof input.resizeShortcut === "string") {
+		const resizeShortcut = input.resizeShortcut.trim();
+		if (resizeShortcut) config.resizeShortcut = resizeShortcut;
+		else warnings.push("resizeShortcut cannot be empty");
+	} else if ("resizeShortcut" in input) warnings.push("resizeShortcut must be a string");
+	// Unlike `shortcut`, an empty value is valid: it clears the optional binding.
+	if (typeof input.toggleShortcut === "string") config.toggleShortcut = input.toggleShortcut.trim();
+	else if ("toggleShortcut" in input) warnings.push("toggleShortcut must be a string");
 
 	applyContextThresholds(input, config, warnings);
 
@@ -334,11 +395,32 @@ function applyNonDisplay(
 			config.currencyDecimals = input.currencyDecimals;
 		else warnings.push(`currencyDecimals must be an integer from 0 through ${MAX_CURRENCY_DECIMALS}`);
 	}
+	if ("sidebarStyle" in input) {
+		const style = input.sidebarStyle;
+		if (style === "framed" || style === "minimal") {
+			if (userLayer) config.sidebarStyle = style;
+		} else warnings.push(invalidEnum("sidebarStyle", style));
+	}
+	if ("sidebarWidth" in input) {
+		const width = input.sidebarWidth;
+		if (typeof width !== "number" || !Number.isInteger(width))
+			warnings.push("sidebarWidth must be an integer");
+		else {
+			const next = clamp(width, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
+			if (next !== width)
+				warnings.push(
+					`sidebarWidth must be from ${MIN_SIDEBAR_WIDTH} through ${MAX_SIDEBAR_WIDTH}; using ${next}`,
+				);
+			if (userLayer) config.sidebarWidth = next;
+		}
+	}
 	for (const key of [
 		"showSidebarToolNames",
 		"showSidebarOnStartup",
 		"completionNotifications",
 		"nerdFont",
+		"showFooter",
+		"sessionRecap",
 	] as const) {
 		const value = input[key];
 		if (typeof value === "boolean") {
@@ -347,6 +429,48 @@ function applyNonDisplay(
 	}
 	for (const key of ["showSidebarAgent", "showSidebarTodos"] as const) {
 		if (key in input && typeof input[key] !== "boolean") warnings.push(`${key} must be boolean`);
+	}
+	if (typeof input.sessionRecapModel === "string") {
+		const model = input.sessionRecapModel.trim();
+		if (model && !/^[^/\s]+\/\S+$/.test(model))
+			warnings.push("sessionRecapModel must be provider/model or empty");
+		else if (userLayer) config.sessionRecapModel = model;
+	} else if ("sessionRecapModel" in input) warnings.push("sessionRecapModel must be a string");
+	applyPrefill(input, config, warnings, userLayer);
+}
+
+function applyPrefill(
+	input: Record<string, unknown>,
+	config: AtelierConfig,
+	warnings: string[],
+	userLayer: boolean,
+): void {
+	if (typeof input.prefillEnabled === "boolean") config.prefillEnabled = input.prefillEnabled;
+	else if ("prefillEnabled" in input) warnings.push("prefillEnabled must be boolean");
+
+	if ("prefillViews" in input) {
+		if (!Array.isArray(input.prefillViews)) {
+			warnings.push("prefillViews must be an array");
+		} else {
+			const views: PrefillView[] = [];
+			for (const view of input.prefillViews) {
+				if (typeof view === "string" && PREFILL_VIEWS.includes(view)) views.push(view as PrefillView);
+				else warnings.push(invalidEnum("prefillViews", view));
+			}
+			config.prefillViews = views;
+		}
+	}
+
+	// Which providers get a field injected into their request body is a global decision:
+	// a project or session layer may not widen what the user allows.
+	if ("prefillProviders" in input) {
+		if (!Array.isArray(input.prefillProviders)) {
+			warnings.push("prefillProviders must be an array");
+		} else if (userLayer) {
+			config.prefillProviders = input.prefillProviders.filter(
+				(provider): provider is string => typeof provider === "string" && provider.trim().length > 0,
+			);
+		}
 	}
 }
 
@@ -382,6 +506,7 @@ export function resolveConfig(input: {
 	const config: AtelierConfig = {
 		...DEFAULT_CONFIG,
 		segmentLayout: cloneLayout(DEFAULT_CONFIG.segmentLayout),
+		hiddenFooterFields: [...DEFAULT_CONFIG.hiddenFooterFields],
 		sidebarPanelLayout: cloneLayout(DEFAULT_CONFIG.sidebarPanelLayout),
 	};
 	const warnings: string[] = [];
@@ -402,24 +527,69 @@ export function resolveConfig(input: {
 	};
 }
 
+function parseLoadedJson(raw: string, path: string): { value?: unknown; warning?: string } {
+	try {
+		return { value: JSON.parse(raw) };
+	} catch (error) {
+		return { warning: `Cannot load ${path}: ${errorMessage(error)}` };
+	}
+}
+
 async function readJson(path: string): Promise<{ value?: unknown; warning?: string }> {
 	try {
-		return { value: JSON.parse(await readFile(path, "utf8")) };
+		return parseLoadedJson(await readFile(path, "utf8"), path);
 	} catch (error) {
 		if (isEnoent(error)) return {};
 		return { warning: `Cannot load ${path}: ${errorMessage(error)}` };
 	}
 }
 
-export async function loadConfig(options: LoadConfigOptions): Promise<ConfigLoadResult> {
-	const user = await readJson(options.userPath);
-	const project = options.projectTrusted ? await readJson(options.projectPath) : {};
-	const resolved = resolveConfig({ user: user.value, project: project.value, session: options.session });
+function readJsonSync(path: string): { value?: unknown; warning?: string } {
+	try {
+		return parseLoadedJson(readFileSync(path, "utf8"), path);
+	} catch (error) {
+		if (isEnoent(error)) return {};
+		return { warning: `Cannot load ${path}: ${errorMessage(error)}` };
+	}
+}
+
+function combineLoadedConfig(
+	user: { value?: unknown; warning?: string },
+	project: { value?: unknown; warning?: string },
+	session: unknown,
+): ConfigLoadResult {
+	const resolved = resolveConfig({ user: user.value, project: project.value, session });
 	const fileWarnings = [user.warning, project.warning].filter((item): item is string => item !== undefined);
 	return { ...resolved, warnings: [...fileWarnings, ...resolved.warnings] };
 }
 
-export async function saveUserConfigPatch(path: string, patch: Partial<AtelierConfig>): Promise<void> {
+export async function loadConfig(options: LoadConfigOptions): Promise<ConfigLoadResult> {
+	const user = await readJson(options.userPath);
+	const project = options.projectTrusted ? await readJson(options.projectPath) : {};
+	return combineLoadedConfig(user, project, options.session);
+}
+
+/** 同步读取配置，保证 TUI session_start 与 composer 同 tick 挂载。 */
+export function loadConfigSync(options: LoadConfigOptions): ConfigLoadResult {
+	const user = readJsonSync(options.userPath);
+	const project = options.projectTrusted ? readJsonSync(options.projectPath) : {};
+	return combineLoadedConfig(user, project, options.session);
+}
+
+/** Pending saves per path; each read-merge-write waits for the previous one. */
+const saveQueues = new Map<string, Promise<void>>();
+
+export function saveUserConfigPatch(path: string, patch: Partial<AtelierConfig>): Promise<void> {
+	const saved = (saveQueues.get(path) ?? Promise.resolve()).then(() => applyUserConfigPatch(path, patch));
+	const settled = saved.catch(() => undefined);
+	saveQueues.set(path, settled);
+	void settled.then(() => {
+		if (saveQueues.get(path) === settled) saveQueues.delete(path);
+	});
+	return saved;
+}
+
+async function applyUserConfigPatch(path: string, patch: Partial<AtelierConfig>): Promise<void> {
 	let current: Record<string, unknown> = {};
 	try {
 		const parsed: unknown = JSON.parse(await readFile(path, "utf8"));

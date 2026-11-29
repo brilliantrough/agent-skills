@@ -175,7 +175,7 @@ bash scripts/check.sh --with-tests
 ```bash
 python3 tests/merge-private-preservation.py   # 私密值保留
 python3 tests/nju-ppt-install.py              # 安装与分组策略
-node tests/pretty-tui-grouping.mjs            # 或其它 tests/*.mjs
+node --experimental-strip-types tests/ui-transcript.mjs  # 或其它 tests/*.mjs
 ```
 
 只改文档时也要跑 `check.sh`：计数漂移在那一步就能发现。

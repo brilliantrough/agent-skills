@@ -1,10 +1,12 @@
 {
   "components": {
     "editor": {
+      "style": "opencode-copy-friendly",
       "modelLabel": "name",
       "colorSource": "theme"
     },
     "userMessages": {
+      "style": "framed-copy-friendly",
       "colorSource": "theme"
     },
     "footer": {
