@@ -103,7 +103,7 @@ def same_fs_path(got, expected):
 
 def with_win_env(env):
     if os.name == "nt":
-        for k in ("SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "PATHEXT", "MSYSTEM"):
+        for k in ("SYSTEMDRIVE", "SYSTEMROOT", "WINDIR", "PROGRAMDATA", "COMSPEC", "TEMP", "TMP", "PATHEXT", "MSYSTEM"):
             if k in os.environ:
                 env[k] = os.environ[k]
     return env
@@ -1037,6 +1037,11 @@ def main():
             assert "fnm_multishells" not in mem_cmd and mem_cmd == str(real_fnm_node.resolve()), parsed_fnm
         print("PASS --antigravity-mcp:合并基础 MCP、保留自定义配置、0600 权限并安全桥接 T3")
 
+        py_shim = (
+            'if ! python3 -c pass >/dev/null 2>&1; then\n'
+            f'  python3() {{ "$(cygpath -u {shlex.quote(sys.executable)} 2>/dev/null || printf %s {shlex.quote(sys.executable)})" "$@"; }}\n'
+            'fi\n'
+        )
         # 7) Pi 本地路径包：真实 Pi 会把绝对安装路径写成相对 agent dir 的 source。
         agent = tmp / "relative-agent"
         source = tmp / "relative-src"
@@ -1045,7 +1050,7 @@ def main():
         (agent / "settings.json").write_text('{"packages": ["../relative-src"]}\n', encoding="utf-8")
         probe = tmp / "pkg-installed.sh"
         probe.write_text(
-            "set -euo pipefail\nIS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
+            "set -euo pipefail\n" + py_shim + "IS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
             f"AGENT_DIR={shlex.quote(str(agent))}\nSETTINGS={shlex.quote(str(agent / 'settings.json'))}\n"
             + function(ROOT / "pi-setup.sh", "pkg_installed")
             + "\npkg_installed \"$1\"\n",
@@ -1091,7 +1096,8 @@ def main():
         (repo / "pi/extensions/ui/index.ts").write_text("export {};\n", encoding="utf-8")
         link_probe = tmp / "link-dev-types.sh"
         link_probe.write_text(
-            "set -euo pipefail\nIS_WIN=0\n" + f"SOURCE_ROOT={shlex.quote(str(repo))}\n"
+            "set -euo pipefail\nIS_WIN=0\n"
+            + f'SOURCE_ROOT="$(cd {shlex.quote(str(repo))} && pwd -P)"\n'
             + function(ROOT / "pi-setup.sh", "link_dev_types") + "\nlink_dev_types\n",
             encoding="utf-8", newline="\n")
         linked = subprocess.run(["bash", str(link_probe)], capture_output=True, text=True, cwd=repo, check=False)
@@ -1134,7 +1140,7 @@ def main():
         vendor = tmp / "pi-agent/vendor/agent-skills"
         prepare = tmp / "prepare-pi.sh"
         prepare.write_text(
-            "set -euo pipefail\nIS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
+            "set -euo pipefail\n" + py_shim + "IS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
             f"AGENT_DIR={shlex.quote(str(tmp / 'pi-agent'))}\nSOURCE_ROOT={shlex.quote(str(repo))}\n"
             "REPO_PI_SPEC=\"$AGENT_DIR/vendor/agent-skills\"\n"
             "REPO_PI_PKG=\"$REPO_PI_SPEC\"\nPLAN_PI_PKGS=1\nPLAN_PI_UPDATE=0\nPLAN_WRITE_CFG=1\n"
@@ -1231,7 +1237,7 @@ def main():
         (repo / "pi/extensions/ui/index.ts").write_text("// updated\n", encoding="utf-8")
         sync_probe = tmp / "sync-probe.sh"
         sync_body = (
-            "set -euo pipefail\nIS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
+            "set -euo pipefail\n" + py_shim + "IS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
             f"AGENT_DIR={shlex.quote(str(tmp / 'pi-agent'))}\nSOURCE_ROOT={shlex.quote(str(repo))}\n"
             'REPO_PI_SPEC="$AGENT_DIR/vendor/agent-skills"\nREPO_PI_PKG="$REPO_PI_SPEC"\n'
             + function(ROOT / "pi-setup.sh", "prepare_repo_pi_pkg")
@@ -1280,7 +1286,7 @@ def main():
         (repo / "package-lock.json").write_text('{"lockfileVersion":3,"fail":true}\n', encoding="utf-8")
         fail_sync = tmp / "fail-sync.sh"
         fail_sync.write_text(
-            "set -euo pipefail\nIS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
+            "set -euo pipefail\n" + py_shim + "IS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
             f"AGENT_DIR={shlex.quote(str(tmp / 'pi-agent'))}\nSOURCE_ROOT={shlex.quote(str(repo))}\n"
             'REPO_PI_SPEC="$AGENT_DIR/vendor/agent-skills"\nREPO_PI_PKG="$REPO_PI_SPEC"\n'
             + function(ROOT / "pi-setup.sh", "prepare_repo_pi_pkg")
@@ -1346,7 +1352,7 @@ def main():
         (fake_bin / "pi").chmod(0o755)
         inst_probe = tmp / "inst-probe.sh"
         inst_probe.write_text(
-            "set -euo pipefail\nIS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
+            "set -euo pipefail\n" + py_shim + "IS_WIN=0\nnpath() { printf '%s' \"$1\"; }\n"
             f"AGENT_DIR={shlex.quote(str(inst_dir))}\nSETTINGS={shlex.quote(str(inst_settings))}\n"
             f"SOURCE_ROOT={shlex.quote(str(repo))}\nPI_BIN={shlex.quote(str(fake_bin / 'pi'))}\n"
             'REPO_PI_SPEC="$AGENT_DIR/vendor/agent-skills"\nREPO_PI_PKG="$REPO_PI_SPEC"\n'
@@ -1403,7 +1409,7 @@ def main():
         sec6_head = sec6_match.group(1) + "\n  :\nfi"
         leg_probe = tmp / "legacy-probe.sh"
         leg_probe.write_text(
-            "set -euo pipefail\nIS_WIN=0\nPI_OK=1\nnpath() { printf '%s' \"$1\"; }\n"
+            "set -euo pipefail\n" + py_shim + "IS_WIN=0\nPI_OK=1\nnpath() { printf '%s' \"$1\"; }\n"
             f"AGENT_DIR={shlex.quote(str(leg_dir))}\nSETTINGS={shlex.quote(str(leg_settings))}\n"
             'REPO_PI_SPEC="$AGENT_DIR/vendor/agent-skills"\nREPO_PI_PKG="$REPO_PI_SPEC"\n'
             + function(ROOT / "pi-setup.sh", "pkg_installed") + "\n"
