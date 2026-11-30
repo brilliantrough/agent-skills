@@ -17,7 +17,7 @@
 #   2. pi 本体与已装包更新:已装 → 默认 Y,逐包 pi update(不用 --all,它会连带升 magic-context)
 #      唯独不碰 magic-context:它与 opencode 侧共享 context.db,升级要迁移 DB、会打断正在跑的
 #      进程,所以独立一问、默认 Y(步骤 3.1);仍须确认两边都没人使用
-#   3. pi 包(pi install,幂等):@dietrichgebert/ponytail / pi-subagents-j0k3r /
+#   3. pi 包(pi install,幂等):@dietrichgebert/ponytail / pi-subagents(旧 pi-subagents-j0k3r 自动迁移) /
 #      pi-lens / @juicesharp/rpiv-ask-user-question / pi-autoname@0.6.8 / @cortexkit/pi-magic-context /
 #      git:github.com/brilliantrough/agent-skills 的旧登记会退役；本仓库自身改从 SOURCE_ROOT
 #      本地 staged 路径安装(含个性化 UI、later、任务耗时扩展、one-dark 主题；setup 刷新副本后重载)。
@@ -314,7 +314,7 @@ ask_builtin() { # $1=提示 $2=默认(Y/N,缺省 N)
 # 本机安装偏好：只保存经过校验的是非选择与模块名单，不保存凭据，也不执行文件内容。
 PREF_FILE=""; PREF_SESSION=""; PREF_ORIGINAL=""; PREF_REUSE=0; PREF_WRITE=1; PREF_COUNT=0
 PREF_KNOWN_KEYS="SHARED_PROXY SHARED_PYTHON_UV SHARED_NODE SHARED_BUN SHARED_UV_INSTALL SHARED_UV_UPGRADE SHARED_UV_MIRROR SHARED_RESEARCH SHARED_ACCEL SHARED_KB SHARED_PPT SHARED_EXTERNAL SHARED_AGENTS_TAIL \
-PI_AGENTS_TAIL PI_GIT_BASH PI_INSTALL PI_UPDATE PI_PKGS PI_OC_CACHE_CLEAN PI_MC_UPGRADE PI_MC_FORCE PI_CM_GROUP PI_MCP_MIGRATE PI_WRITE_CFG PI_MEM_RUNTIME PI_LEGACY_CLEAN PI_NODE_UPGRADE PI_MODULES PI_MODULES_KNOWN \
+PI_AGENTS_TAIL PI_GIT_BASH PI_INSTALL PI_UPDATE PI_PKGS PI_OC_CACHE_CLEAN PI_MC_UPGRADE PI_MC_FORCE PI_CM_GROUP PI_MCP_MIGRATE PI_SUBAGENTS_MIGRATE PI_WRITE_CFG PI_MEM_RUNTIME PI_LEGACY_CLEAN PI_NODE_UPGRADE PI_MODULES PI_MODULES_KNOWN \
 OC_AGENTS_TAIL OC_UPGRADE OC_PONYTAIL OC_MC_REFRESH OC_CLAUDE_MEM OC_WRITE_CFG OC_FORCE_MANUAL OC_COMPACTION OC_TUI_KEYS OC_MODULES OC_MODULES_KNOWN \
 CODEX_AGENTS_TAIL CODEX_WRITE_CFG CODEX_MEM_INSTALLER CODEX_PLUGINS CODEX_HOOKS CODEX_REVIEWER CODEX_MODULES CODEX_MODULES_KNOWN \
 DSH_AGENTS_TAIL DSH_NODE DSH_SKILLS DSH_MODULES DSH_MODULES_KNOWN SHARED_HOSTS SHARED_MODULES SHARED_MODULES_KNOWN"
@@ -1274,11 +1274,15 @@ collect_setup_plan() {
   fi
   # 缺失包:新装 Pi 时全部视为缺失(否则新机器不会装任何包);已装时按 settings.json 比对
   local missing=0 spec
-  for spec in npm:@dietrichgebert/ponytail npm:pi-subagents-j0k3r npm:pi-lens \
+  for spec in npm:@dietrichgebert/ponytail npm:pi-subagents npm:pi-lens \
               npm:@juicesharp/rpiv-ask-user-question npm:pi-background-tasks@2.6.10 \
               "$REPO_PI_SPEC" npm:@cortexkit/pi-magic-context; do
     pkg_installed "$spec" || missing=1
   done
+  # deprecated: subagents-j0k3r-migration；旧子代理插件让位给主流 pi-subagents，用户确认退役后删除本段。
+  if pkg_installed npm:pi-subagents-j0k3r; then
+    ask "检测到已停更的子代理插件 pi-subagents-j0k3r：卸载并迁移到 pi-subagents(角色定义改写 frontmatter，历史记录保留)?" Y PI_SUBAGENTS_MIGRATE && PLAN_SUBAGENTS_MIGRATE=1
+  fi
   if [ "$AGENT_DIR" = "$HOME/.pi/agent" ]; then _pkg_registered npm:pi-autoname@0.6.8 || missing=1; fi
   if [ -n "$pi_probe" ]; then
     [ "$missing" = 1 ] && { ask "安装缺失的 Pi 包(ponytail/pi-subagents/pi-lens/rpiv-ask/background-tasks/autoname/本仓库/magic-context)?" Y PI_PKGS && PLAN_PI_PKGS=1; }
@@ -1680,10 +1684,10 @@ PY
   fi
 }
 
-# deploy_staged_file <template> <dest> <label> [previous-model]
-#   内容一致不写，有差异先备份；指定旧模型时只更新套件旧定义。
+# deploy_staged_file <template> <dest> <label> [previous-model] [legacy-sed]
+#   内容一致不写，有差异先备份；指定旧模型，或 legacy-sed 能把新模板变回旧模板时，只更新套件旧定义。
 deploy_staged_file() {
-  local tmp="$1" dest="$2" label="$3" previous_model="${4:-}" target state
+  local tmp="$1" dest="$2" label="$3" previous_model="${4:-}" legacy_sed="${5:-}" target state legacy=""
   target="$(rpath "$dest")" || return 1
   if [ -e "$target" ] && [ ! -f "$target" ]; then
     echo "ERROR: $dest 不是普通文件，未部署 $label" >&2; return 1
@@ -1692,15 +1696,28 @@ deploy_staged_file() {
     if cmp -s "$tmp" "$dest"; then
       echo "unchanged: $dest"; return 0
     fi
-    if [ -n "$previous_model" ]; then
-      state="$(python3 - "$(npath "$tmp")" "$(npath "$dest")" "$previous_model" <<'PY'
+    if [ -n "$previous_model" ] || [ -n "$legacy_sed" ]; then
+      if [ -n "$legacy_sed" ]; then legacy="$(mktemp)" && tr -d '\r' < "$tmp" | sed "$legacy_sed" > "$legacy" || legacy=""; fi
+      state="$(python3 - "$(npath "$tmp")" "$(npath "$dest")" "$previous_model" "${legacy:+$(npath "$legacy")}" <<'PY'
 import re, sys
 from pathlib import Path
 new, live = (Path(path).read_bytes().replace(b'\r\n', b'\n') for path in sys.argv[1:3])
-old = re.sub(rb'^model: .*$', b'model: ' + sys.argv[3].encode(), new, count=1, flags=re.M)
-print('unchanged' if live == new else 'migrate' if live == old else '保留本机自定义')
+previous, legacy_path = sys.argv[3], sys.argv[4]
+def with_model(text):
+    return re.sub(rb'^model: .*$', b'model: ' + previous.encode(), text, count=1, flags=re.M) if previous else None
+known = [new]
+if legacy_path:
+    legacy = Path(legacy_path).read_bytes().replace(b'\r\n', b'\n')
+    known += [legacy, with_model(legacy)]
+if previous:
+    known.append(with_model(new))
+known = [text for text in known if text is not None]
+print('unchanged' if live == new else 'migrate' if live in known else '保留本机自定义')
 PY
-)" || return 1
+)"
+      rc=$?
+      rm -f "$legacy"
+      [ "$rc" = 0 ] || return 1
       if [ "$state" != migrate ]; then
         echo "$state: $dest"; return 0
       fi
@@ -1709,6 +1726,50 @@ PY
   fi
   mkdir -p "$(dirname "$target")" && mv "$tmp" "$target" || return 1
   echo "wrote: $dest"
+}
+
+# deprecated: subagents-j0k3r-migration；先装新包、确认已登记再退役旧包，两包不能共存。
+# 任一步失败都不动角色定义；卸载失败时只撤回本轮新增的登记，不碰迁移前已装的新包。用户确认退役后删除本函数及其调用。
+migrate_subagents_package() { # 需要 PI_BIN、pkg_installed、pi_install；成功返回 0，失败返回 1（由调用方记失败）
+  local new_preinstalled=0
+  pkg_installed npm:pi-subagents && new_preinstalled=1
+  if pi_install npm:pi-subagents && pkg_installed npm:pi-subagents &&
+     "$PI_BIN" remove npm:pi-subagents-j0k3r < /dev/null && ! pkg_installed npm:pi-subagents-j0k3r; then
+    echo "migrated: 子代理插件 pi-subagents-j0k3r → pi-subagents"
+    return 0
+  fi
+  if pkg_installed npm:pi-subagents-j0k3r && pkg_installed npm:pi-subagents && [ "$new_preinstalled" != 1 ]; then
+    "$PI_BIN" remove npm:pi-subagents < /dev/null || echo "WARN: 新子代理插件撤回失败，两包同时登记；请手动 pi remove npm:pi-subagents" >&2
+  fi
+  echo "ERROR: 子代理插件迁移未完成(新包未装上或旧包卸载失败)，角色定义未改写；请手动执行 pi install npm:pi-subagents && pi remove npm:pi-subagents-j0k3r 后重跑" >&2
+  return 1
+}
+
+# deprecated: subagents-j0k3r-migration；explore/general 保留本机定制，只改写 frontmatter 的 effort→thinking（reviewer 由 deploy_file 整文件跟进）。用户确认退役后删除本函数及其调用。
+migrate_legacy_agent_frontmatter() { # $1=agents 目录
+  local role role_file rc
+  for role in explore general; do
+    role_file="$1/$role.md"
+    [ -f "$role_file" ] || continue
+    # 只改 YAML frontmatter（首行与闭合 --- 之间）里的字段：没有有效 frontmatter 或字段没变化时不动文件、不备份
+    rc=0
+    awk 'BEGIN { fm = 0; closed = 0; changed = 0 }
+      NR == 1 { if ($0 ~ /^---\r?$/) fm = 1; print; next }
+      fm && !closed && $0 ~ /^---\r?$/ { closed = 1; print; next }
+      fm && !closed && /^effort: / { sub(/^effort: /, "thinking: "); changed = 1; print; next }
+      { print }
+      END { if (!fm || !closed) exit 4; exit changed ? 0 : 3 }' "$role_file" > "$role_file.tmp" || rc=$?
+    if [ "$rc" = 0 ]; then
+      if cp -p "$role_file" "$role_file.bak-$(date +%Y%m%d%H%M%S)" && cat "$role_file.tmp" > "$role_file"; then
+        echo "migrated: $role_file frontmatter effort→thinking(保留本机定制)"
+      else
+        echo "WARN: $role_file frontmatter 迁移失败，请手动把 effort: 改为 thinking:" >&2
+      fi
+    elif [ "$rc" != 3 ] && [ "$rc" != 4 ]; then
+      echo "WARN: $role_file frontmatter 解析失败(rc=$rc)，请手动把 effort: 改为 thinking:" >&2
+    fi
+    rm -f "$role_file.tmp"
+  done
 }
 
 deploy_file() {
@@ -1998,7 +2059,16 @@ if [ "$PI_OK" -eq 1 ]; then
     fi
   }
   pi_install npm:@dietrichgebert/ponytail
-  pi_install npm:pi-subagents-j0k3r
+  # deprecated: subagents-j0k3r-migration；两包不能共存。用户确认退役后删除本段，只留 pi_install。
+  if pkg_installed npm:pi-subagents-j0k3r; then
+    if [ "${PLAN_SUBAGENTS_MIGRATE:-0}" = 1 ] && [ "${PLAN_WRITE_CFG:-1}" = 1 ]; then
+      migrate_subagents_package || subagents_migration_failed=1
+    else
+      echo "跳过: 保留旧子代理插件 pi-subagents-j0k3r(未确认迁移或未选择写入配置)"
+    fi
+  else
+    pi_install npm:pi-subagents
+  fi
   pi_install npm:pi-lens
   pi_install npm:@juicesharp/rpiv-ask-user-question
   # 2.6.10 实测：11 个工具的模型可见 JSON 约 15.1k 字符、约 3.8k token；钉版，避免 latest 漂移。
@@ -2428,22 +2498,33 @@ if [ "$PI_OK" -eq 1 ]; then
   deploy_file "$RAW/pi/agent-skills-ui.json" "$AGENT_DIR/agent-skills-ui.json" "个性化 UI 布局/侧栏" || true
   deploy_file "$RAW/pi/agent-skills-editor.json" "$AGENT_DIR/agent-skills-editor.json" "个性化 UI 编辑器/页脚" || true
   deploy_file "$RAW/pi/keybindings.json" "$AGENT_DIR/keybindings.json" "按键(Enter 发送、Shift+Enter 换行等)" || true
+  # 新包已登记且旧包已退出才按新插件改写角色；重跑可补齐上次因模板读取失败而没做完的角色迁移
+  subagents_new_active=0
+  if pkg_installed npm:pi-subagents && ! pkg_installed npm:pi-subagents-j0k3r; then subagents_new_active=1; fi
   if [ "$PLAN_WRITE_CFG" = 1 ]; then
     (
       umask 077
       role_stage="$(mktemp -d)"
       trap 'rm -rf -- "$role_stage"' EXIT
+      # 旧插件 frontmatter(effort、无 advertise)由 legacy_sed 从新模板反推，命中即整文件迁移
+      legacy_sed=""
+      if [ "${subagents_new_active:-0}" = 1 ]; then legacy_sed='/^advertise: true$/d; s/^thinking: /effort: /'; fi
       if ! curl -fsSL --connect-timeout 8 -m 30 -o "$role_stage/explore.md" "$RAW/pi/agents/explore.md" ||
          ! curl -fsSL --connect-timeout 8 -m 30 -o "$role_stage/general.md" "$RAW/pi/agents/general.md"; then
         echo "ERROR: Pi 角色模板读取失败，未部署 explore/general" >&2; exit 1
       fi
-      # deprecated: 只迁移套件旧模型，保留本机定制的角色定义。
-      deploy_staged_file "$role_stage/explore.md" "$AGENT_DIR/agents/explore.md" "explore 子代理" codex-newapi/gpt-6-astra
-      deploy_staged_file "$role_stage/general.md" "$AGENT_DIR/agents/general.md" "general 子代理" codex-newapi/gpt-6-astra
+      # 只迁移套件旧模型与旧插件 frontmatter，保留本机定制的角色定义。
+      deploy_staged_file "$role_stage/explore.md" "$AGENT_DIR/agents/explore.md" "explore 子代理" codex-newapi/gpt-6-astra "$legacy_sed"
+      deploy_staged_file "$role_stage/general.md" "$AGENT_DIR/agents/general.md" "general 子代理" codex-newapi/gpt-6-astra "$legacy_sed"
     )
+    if [ "${subagents_new_active:-0}" = 1 ]; then migrate_legacy_agent_frontmatter "$AGENT_DIR/agents"; fi
   fi
-  deploy_file "$RAW/pi/agents/consolidation-reviewer.md" "$AGENT_DIR/agents/consolidation-reviewer.md" "整理审查子代理" || true
-  deploy_file "$RAW/pi/agents/verification-reviewer.md" "$AGENT_DIR/agents/verification-reviewer.md" "功能复核子代理" || true
+  if pkg_installed npm:pi-subagents-j0k3r; then
+    echo "跳过: 仍登记旧子代理插件，保留其 reviewer 角色定义(迁移后再更新)"
+  else
+    deploy_file "$RAW/pi/agents/consolidation-reviewer.md" "$AGENT_DIR/agents/consolidation-reviewer.md" "整理审查子代理" || true
+    deploy_file "$RAW/pi/agents/verification-reviewer.md" "$AGENT_DIR/agents/verification-reviewer.md" "功能复核子代理" || true
+  fi
 fi
 
 # ---- 7. skills 本体 ----
@@ -2583,6 +2664,7 @@ for f in "$AGENT_DIR/agent-skills-ui.json" "$AGENT_DIR/agent-skills-editor.json"
 done
 echo "  扩展/配置改动后要重启 pi(或 /reload)才生效"
 
+[ "${subagents_migration_failed:-0}" = 0 ] || { echo "ERROR: 子代理插件迁移未完成，角色定义未按新插件改写；见上方 ERROR 行" >&2; exit 1; }
 # ---- 完成:占位符清单 + 收尾动作 ----
 echo ""
 echo "== done. 需要你手工完成的 =="

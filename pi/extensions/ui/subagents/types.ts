@@ -2,7 +2,7 @@
  * Subagent UI 模块共享契约与工具分类（零运行时依赖）。
  */
 
-export type SubagentProvider = "j0k3r" | "bg-delegate" | "bg-shell" | "bg-fusion";
+export type SubagentProvider = "bg-delegate" | "bg-shell" | "bg-fusion";
 
 export type SubagentRunStatus =
 	| "queued"
@@ -87,8 +87,6 @@ export interface SubagentThemeLike {
 }
 
 export const SUBAGENT_LAUNCH_TOOLS: ReadonlySet<string> = new Set([
-	"subagent_run",
-	"subagent_continue",
 	"bg_delegate",
 	"bg_run",
 	"bg_run_pi_attested",
@@ -100,12 +98,6 @@ export const SUBAGENT_LAUNCH_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const SUBAGENT_AUX_TOOLS: ReadonlySet<string> = new Set([
-	"subagent_status",
-	"subagent_result",
-	"subagent_list_tasks",
-	"subagent_list_agents",
-	"subagent_cancel",
-	"subagent_send_message",
 	"bg_result",
 	"bg_status",
 	"bg_logs",
@@ -136,9 +128,9 @@ export function isBackgroundShellProvider(provider: SubagentProvider): boolean {
 export interface SubagentTranscriptBridge {
 	isSubagentTool(name: string): boolean;
 	isLaunchTool(name: string): boolean;
-	subscribe?(listener: () => void): () => void;
+	subscribe(listener: () => void): () => void;
 	resolveForCall(toolCallId: string, toolName: string, args?: unknown, result?: unknown): SubagentRunSummary | undefined;
-	openViewer(target: SubagentInspectTarget): Promise<void>;
+	openViewer(target: SubagentInspectTarget | string): Promise<void>;
 	renderCompactRow(
 		run: SubagentRunSummary | undefined,
 		fallbackName: string,
@@ -168,7 +160,7 @@ export interface SubagentTranscriptBridge {
 export interface SubagentSidebarBridge {
 	getRuns(): readonly SubagentRunSummary[];
 	subscribe(listener: () => void): () => void;
-	openViewer(taskId?: string): Promise<void>;
+	openViewer(target: SubagentInspectTarget | string): Promise<void>;
 }
 
 export interface SubagentUiController extends SubagentTranscriptBridge, SubagentSidebarBridge {

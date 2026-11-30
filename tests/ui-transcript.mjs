@@ -441,13 +441,13 @@ const hasBoxChars = (s) => /[╭╮╰╯│]/.test(s);
   const { renderSubagentCompactRow, renderSubagentInlineExpanded, renderSubagentAuxExpanded } = subagentCardMod;
   const subExt = extractSubagentFromTool({
     toolCallId: "sub-tc-1",
-    toolName: "subagent_run",
-    args: { agent: "explore", display_name: "中文子代理调研", task: "检查布局对齐" },
+    toolName: "bg_delegate",
+    args: { name: "中文子代理调研", task: "检查布局对齐" },
     isPartial: false,
     result: {
       isError: false,
       details: {
-        task: { id: "subtask_exp_1", agent: "explore", display_name: "中文子代理调研", status: "completed", usage: { turns: 4 }, result: "完成中文分析" },
+        task: { id: "subtask_exp_1", name: "中文子代理调研", status: "completed", endTime: Date.now(), toolUsage: { totalCalls: 4 }, delegate: { route: { qualifiedId: "gpt-6" } } },
       },
     },
   });
@@ -459,9 +459,9 @@ const hasBoxChars = (s) => /[╭╮╰╯│]/.test(s);
     result: { details: { task: { id: "deleg-ui-1", name: "后台委托校验", status: "running", delegate: { route: { qualifiedId: "gpt-6" } } } } },
   });
   const padded = padDisplayWidth("中文A", 8);
-  const compactRow = renderSubagentCompactRow(subExt.primary, "subagent_run", {}, undefined, 50, { indent: "  " });
+  const compactRow = renderSubagentCompactRow(subExt.primary, "bg_delegate", {}, undefined, 50, { indent: "  " });
   const expandedRows = renderSubagentInlineExpanded(bgExt.primary, "bg_delegate", {}, undefined, true, undefined, 50);
-  const auxRows = renderSubagentAuxExpanded("subagent_status", subExt.primary, { content: [{ type: "text", text: "status ok" }] }, undefined, 50);
+  const auxRows = renderSubagentAuxExpanded("bg_status", subExt.primary, { content: [{ type: "text", text: "status ok" }] }, undefined, 50);
   const allSubLines = [compactRow, ...expandedRows, ...auxRows];
   check(
     "Subagent 提取、无边框卡片行宽 <= width 且 padDisplayWidth 按终端列数对齐",
@@ -483,14 +483,14 @@ const hasBoxChars = (s) => /[╭╮╰╯│]/.test(s);
   const cleanMultilineBash = extractBashCommandInline({ command: "echo\u001b[31m1\u001b[0m\t\u001b[2K\nline2" });
   const dirtyLiveRun = {
     id: "dirty-live-1",
-    provider: "j0k3r",
+    provider: "bg-delegate",
     title: "运行中\u001b(B卡片",
     agent: "explore",
     status: "running",
     liveTrail: ["step1\u001b[1G\u001b[Jbad", "cur\u001b]8;;https://x\u0007link\u001b]8;;\u0007\u001b[?25l"],
     toolCallIds: [],
   };
-  const inlineDirtyLines = renderSubagentInlineExpanded(dirtyLiveRun, "subagent_run", {}, undefined, true, undefined, 60);
+  const inlineDirtyLines = renderSubagentInlineExpanded(dirtyLiveRun, "bg_delegate", {}, undefined, true, undefined, 60);
   const compactDirtyRow = renderSubagentCompactRow(undefined, "bg_run", { command: "echo\u001b[2K\u001b[?25lhi" }, undefined, 60);
   const rawCtrlRe = /[\u001b\u009b\r\t\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
   check(

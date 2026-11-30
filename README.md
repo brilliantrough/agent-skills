@@ -235,7 +235,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 
 - `skills/base/verification/` 提供档位、风险触发与功能交接合同，`references/reviewer.md` 是唯一功能审查规范；`skills/base/consolidator/` 继续维护整理审查规范。
 - 条目由 Agent 自己从真实入口生成，不要求用户逐次口述：先认定用户可见表面、启动方式和可编程驱动手段，再把一个关键行为接入项目现有登记位置，未实跑过的不算条目。条目会腐化，系统复查时按「源码一遍 → 实跑一遍 → 文档漂移／harness 缺口／产品缺陷三分」处理；产品缺陷记录给用户，不得改登记掩盖；无法到达的条目标 `verified-unreachable` 并写明缺的前置条件。
-- Pi：由 setup 安装两份 Markdown 角色定义；继续使用原版 `pi-subagents-j0k3r`。
+- Pi：由 setup 安装两份 Markdown 角色定义；子代理由主流 `pi-subagents` 提供，已停更的旧子代理插件由 setup 自动卸载并迁移角色定义。
 - OpenCode：完整 setup 配置原生 `agents.verification-reviewer` 与 `agents.consolidation-reviewer`；仅 `--plugins-only` 不更新代理配置。
 - Codex ≥0.158.0：setup 安装两份原生 TOML 角色。官方明确自定义 agent 文件中的 `sandbox_mode`、`model_provider` 等字段不覆盖父会话，因此两份角色都不写 `sandbox_mode`；仓库禁写、临时目录和禁联网是行为合同，不冒充独立文件系统沙箱。
 - DSH：原生 presets 加 `verification_review`／`consolidation_review` 委派工具；沿用 spawn，不新增执行器。
@@ -259,7 +259,7 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 | DSH | `dsh/cordis.patch.json` 的 `tool-{verification,consolidation}-review.config.agentOptions`：`provider: "codex-newapi"`、`model: "gpt-6.2-sol"`、`reasoningEffort: "max"` |
 | Codex | `codex/agents/{verification,consolidation}-reviewer.toml`：`model = "gpt-6.2-sol"`、`model_reasoning_effort = "max"`；provider 沿用父会话，不能在角色中单独切换 |
 
-上述路径均相对本仓 `templates/`。Pi 同名 `model_profiles` 或项目角色可覆盖全局定义，更新后用 `subagent_list_agents` 核对；DSH 的固定选择属于专用委派入口，不是 preset 的全局模型锁。`max` 不是 `xhigh` 的别名；还需所选模型目录和服务端支持该值，配置解析成功不等于网关已接受。
+上述路径均相对本仓 `templates/`。Pi 同名 `model_profiles` 或项目角色可覆盖全局定义，更新后在 Pi 里用 `/subagents` 核对；DSH 的固定选择属于专用委派入口，不是 preset 的全局模型锁。`max` 不是 `xhigh` 的别名；还需所选模型目录和服务端支持该值，配置解析成功不等于网关已接受。
 
 ### 任务工作流（自制）
 
@@ -698,7 +698,7 @@ skills 重跑套件同步器即可；共享目录的更新也影响 OpenCode。c
 |---|---|
 | Pi 内置 MCP（>= 0.99.0） | 不需安装 MCP 插件；旧 adapter 先确认迁移 |
 | `@dietrichgebert/ponytail` | 官方自带 pi-extension |
-| `pi-subagents-j0k3r` | subagent |
+| `pi-subagents` | subagent（主流实现；T3 Code 只渲染它的子代理卡片） |
 | `pi-lens` | 实时诊断、符号检索 |
 | `pi-background-tasks@2.6.10` | 后台 shell、只读委派、Fusion；完成通知唤醒会话 |
 | `@juicesharp/rpiv-ask-user-question` | `ask_user_question` 结构化提问；Pi 核心没有，plan-brief/grilling 需要 |

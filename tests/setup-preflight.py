@@ -11,6 +11,9 @@ import sys
 import tarfile
 import tempfile
 
+BASH = shutil.which("bash") or "bash"
+PY3 = shutil.which("python3") or "python3"
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SETUPS = ("pi-setup.sh", "opencode-setup.sh", "codex-setup.sh", "dsh-setup.sh")
 
@@ -19,7 +22,7 @@ def function(path, name):
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     start = next((i for i, line in enumerate(lines) if re.match(rf"^\s*{re.escape(name)}\(\)\s*\{{", line)), None)
     assert start is not None, f"{path.name}: 缺函数 {name}"
-    indent = re.match(r"^(\s*)", lines[start]).group(1)
+    indent = re.match(r"^(\s*)", lines[start]).group(1) if lines else ""  # type: ignore[union-attr]
     end = None
     heredoc = None
     for i in range(start + 1, len(lines)):
@@ -195,7 +198,7 @@ def check_existing_credentials():
             script, env = credential_script(name, tmp)
             (tmp / ".local/share/pi-node/current/bin/node").unlink()
             env["PATH"] = str(tmp / "no-node")
-            proc = subprocess.run([shutil.which("bash"), str(script)], env=env, capture_output=True, text=True)
+            proc = subprocess.run([BASH, str(script)], env=env, capture_output=True, text=True)
             assert proc.returncode == 0, proc.stderr + proc.stdout
             assert not (tmp / "calls").read_text(), "无法读取配置时不应伪装成缺项并追问"
             assert "无法" in proc.stderr
@@ -488,7 +491,7 @@ esac
         output = tmp / "output"
         env = {"HOME": str(tmp), "PATH": str(bindir), "XDG_DATA_HOME": str(output),
                "FAKE_NODE_TAR": str(archive), "UNEXPECTED_CURL": str(tmp / "unexpected-curl")}
-        proc = subprocess.run([shutil.which("bash"), str(ROOT / "dsh-setup.sh"), "-y"], env=env,
+        proc = subprocess.run([BASH, str(ROOT / "dsh-setup.sh"), "-y"], env=env,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, start_new_session=True)
         assert proc.returncode != 0 and "有效的 http(s)" in proc.stdout + proc.stderr, proc.stdout + proc.stderr
         assert not output.exists(), "冷机非法 URL 在 Node 校验前已创建正式 ROOT"
@@ -519,7 +522,7 @@ esac
         env = {"PATH": str(bindir), "HOME": str(tmp)}
         for mode, minimum, expected in (("2.7", "6", 1), ("3.9", "6", 0), ("3.9", "10", 1), ("3.10", "10", 0)):
             env["MODE"] = mode
-            proc = subprocess.run([shutil.which("bash"), str(runner), minimum], env=env,
+            proc = subprocess.run([BASH, str(runner), minimum], env=env,
                                   capture_output=True, text=True)
             assert proc.returncode == expected, (mode, minimum, proc.stderr)
     print("DSH Python：拒绝 Python 2；AGENTS 可用 3.9，PPT 前置要求 3.10+")
@@ -544,7 +547,7 @@ HOME={tmp}; BIN_EXT=""; IS_WIN=0; CONFIG={config}; PLAN_PYTHON_UV=0
 resolve_python3 || exit 1
 if mem_disabled; then printf 'MEM=0\n'; else printf 'MEM=1\n'; fi
 ''')
-        proc = subprocess.run([shutil.which("bash"), str(runner)], env={"PATH": str(bin_dir), "HOME": str(tmp)},
+        proc = subprocess.run([BASH, str(runner)], env={"PATH": str(bin_dir), "HOME": str(tmp)},
                               capture_output=True, text=True)
         assert proc.returncode == 0 and proc.stdout.strip() == "MEM=0", proc.stderr + proc.stdout
         codex = (ROOT / "codex-setup.sh").read_text(encoding="utf-8")
@@ -560,7 +563,7 @@ def check_python_fallback():
         tmp = pathlib.Path(d)
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
-        os.symlink(shutil.which("bash"), bin_dir / "bash")
+        os.symlink(BASH, bin_dir / "bash")
         uv = bin_dir / "uv"
         uv.write_text('#!/bin/bash\nif [ "$1 $2" = "python install" ]; then printf install >> "$UV_LOG"; exit 0; fi\nif [ "$1 $2" = "python find" ]; then printf "%s" "$FAKE_PY"; exit 0; fi\nexit 1\n')
         fake = bin_dir / "fake-python"
@@ -658,12 +661,12 @@ def check_pi_magic_guard():
         (cache / "package.json").write_text('{"dependencies":{"@cortexkit/opencode-magic-context":"1.0.0"}}')
         bindir = tmp / "bin"
         bindir.mkdir()
-        os.symlink(shutil.which("python3"), bindir / "python3")
-        os.symlink(shutil.which("bash"), bindir / "bash")
+        os.symlink(PY3, bindir / "python3")
+        os.symlink(BASH, bindir / "bash")
         npm = bindir / "npm"
         npm.write_text('#!/bin/sh\nprintf "%s\\n" "${NPM_VERSION:-}"\n[ "${NPM_FAIL:-0}" != 1 ] || exit 1\n')
         npm.chmod(0o755)
-        def run_guard(oc_cache, npm_cache="", **extra):
+        def run_guard(oc_cache, npm_cache: str | pathlib.Path = "", **extra):
             env = dict(os.environ, **{"PATH": str(bindir), "NPM_FAIL": "0"})
             env.update({k: str(v) for k, v in extra.items()})
             script = (f'OC_MC_CACHE={oc_cache}; OC_NPM_CACHE={npm_cache}; PLAN_MC_BLOCKED=1; PLAN_OC_CACHE_CLEAN=0\n'
@@ -1294,24 +1297,28 @@ def check_pi_role_deployment():
     script = ROOT / "pi-setup.sh"
     pi = script.read_text(encoding="utf-8")
     start = pi.index("\n", pi.index('  deploy_file "$RAW/pi/keybindings.json"'))
-    end = pi.index('  deploy_file "$RAW/pi/agents/consolidation-reviewer.md"', start)
-    body = "\n".join(function(script, name)[0] for name in ("npath", "rpath", "deploy_staged_file")) + pi[start:end]
+    end = pi.index('  if pkg_installed npm:pi-subagents-j0k3r; then\n    echo "跳过: 仍登记旧子代理插件', start)
+    body = "\n".join(function(script, name)[0] for name in ("npath", "rpath", "pkg_installed", "deploy_staged_file", "migrate_legacy_agent_frontmatter")) + pi[start:end]
     with tempfile.TemporaryDirectory(prefix="setup-pi-agents-") as d:
         tmp = pathlib.Path(d)
         templates = tmp / "templates"
         shutil.copytree(ROOT / "templates/pi/agents", templates / "pi/agents")
         files = tmp / "home/agents"
         files.mkdir(parents=True)
+        # 只登记新子代理包：角色部署段据此按新插件改写旧 frontmatter；旧包仍在时门控关闭
+        settings = tmp / "home/settings.json"
+        settings.write_text(json.dumps({"packages": ["npm:pi-subagents"]}), encoding="utf-8")
         explore, general = (files / f"{role}.md" for role in ("explore", "general"))
         new_explore, new_general = ((templates / "pi/agents" / p.name).read_bytes() for p in (explore, general))
         assert b"\nmodel: codex-newapi/gpt-6.1-terra" in new_explore.replace(b"\r\n", b"\n")
         assert b"\nmodel: codex-newapi/gpt-6.2-sol" in new_general.replace(b"\r\n", b"\n")
-        old_explore = new_explore.replace(b"gpt-6.1-terra", b"gpt-6-astra").replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-        old_general = new_general.replace(b"gpt-6.2-sol", b"gpt-6-astra")
+        # 已装的是旧插件模板（无 advertise、旧模型），必须靠 legacy_sed 反推才能识别；explore 保持 CRLF
+        old_explore = new_explore.replace(b"\r\n", b"\n").replace(b"advertise: true\n", b"").replace(b"gpt-6.1-terra", b"gpt-6-astra").replace(b"\n", b"\r\n")
+        old_general = new_general.replace(b"advertise: true\n", b"").replace(b"gpt-6.2-sol", b"gpt-6-astra")
         explore.write_bytes(old_explore)
         general.write_bytes(old_general)
         env = {"PATH": os.environ["PATH"], "HOME": str(files.parent), "TMPDIR": d, "IS_WIN": "0",
-               "AGENT_DIR": str(files.parent), "RAW": templates.as_uri()}
+               "AGENT_DIR": str(files.parent), "RAW": templates.as_uri(), "SETTINGS": str(settings)}
 
         def run(write="1"):
             return subprocess.run(["bash", "-euc", body], cwd=tmp, stdin=subprocess.DEVNULL,
@@ -1320,7 +1327,7 @@ def check_pi_role_deployment():
         general_template = templates / "pi/agents/general.md"
         general_template.unlink()
         failed = run()
-        assert failed.returncode != 0 and "未部署 explore/general" in failed.stderr, failed.stdout + failed.stderr
+        assert failed.returncode != 0 and "未部署 explore/general" in failed.stderr and "command not found" not in failed.stderr, failed.stdout + failed.stderr
         assert explore.read_bytes() == old_explore and general.read_bytes() == old_general, "第二份模板读取失败时两角色须原样保留"
         assert not list(files.glob("*.bak-*")), "模板读取失败不创建角色备份"
         general_template.write_bytes(new_general)
@@ -1331,18 +1338,39 @@ def check_pi_role_deployment():
         assert explore.read_bytes() == new_explore and general.read_bytes() == new_general
         backup, = files.glob("explore.md.bak-*")
         assert backup.read_bytes() == old_explore
+        # general 的旧插件模板同样整文件迁移（靠 legacy_sed 反推识别），备份保留旧内容
+        general.write_bytes(old_general)
+        migrated_general = run()
+        assert migrated_general.returncode == 0 and general.read_bytes() == new_general, migrated_general.stdout + migrated_general.stderr
+        general_backup, = list(files.glob("general.md.bak-*"))
+        assert general_backup.read_bytes() == old_general
         edits = old_general + b"\nMy custom brief.\n"
         general.write_bytes(edits)
         mtime = explore.stat().st_mtime_ns
         repeated = run()
         assert repeated.returncode == 0 and "保留本机自定义" in repeated.stdout, repeated.stdout + repeated.stderr
         assert general.read_bytes() == edits and explore.stat().st_mtime_ns == mtime
-        assert list(files.glob("*.bak-*")) == [backup]
+        assert sorted(files.glob("*.bak-*")) == sorted([backup, general_backup]), "保留本机自定义时不新增备份"
         (templates / "pi/agents/explore.md").unlink()
         failed = run()
         assert failed.returncode != 0 and "未部署 explore/general" in failed.stderr, failed.stdout + failed.stderr
         assert run("0").returncode == 0 and explore.read_bytes() == new_explore and general.read_bytes() == edits
-    print("Pi 角色：首次部署、迁移与自定义保留、幂等；模板任一缺失，两角色均不更新")
+        # 旧插件 frontmatter 的本机定制角色：新包已登记、旧包已退出时只改写 effort→thinking 并留备份；重跑不新增备份
+        (templates / "pi/agents/explore.md").write_bytes(new_explore)
+        # 备份名带秒级时间戳，同一秒内二次备份会覆盖同名文件；这里只留新场景自己的备份
+        general_backup.unlink()
+        legacy = b"---\nname: general\ndescription: custom\neffort: high\n---\nMy custom brief.\neffort: keep this example\n"
+        general.write_bytes(legacy)
+        settings.write_text(json.dumps({"packages": ["npm:pi-subagents", "npm:pi-subagents-j0k3r"]}), encoding="utf-8")
+        old_pkg = run()
+        assert old_pkg.returncode == 0 and "保留本机自定义" in old_pkg.stdout and general.read_bytes() == legacy, old_pkg.stdout + old_pkg.stderr
+        settings.write_text(json.dumps({"packages": ["npm:pi-subagents"]}), encoding="utf-8")
+        rewritten = run()
+        assert rewritten.returncode == 0 and b"thinking: high" in general.read_bytes() and general.read_bytes().endswith(legacy.split(b"---\n", 2)[2]), rewritten.stdout + rewritten.stderr
+        backups = sorted(files.glob("*.bak-*"))
+        assert "effort→thinking" in rewritten.stdout and len(backups) == 2 and backups[-1].read_bytes() == legacy
+        assert run().returncode == 0 and sorted(files.glob("*.bak-*")) == backups, "重跑不新增备份"
+    print("Pi 角色：首次部署、迁移与自定义保留、幂等；模板任一缺失，两角色均不更新；门控按实际包登记状态改写旧 frontmatter")
 
 
 def check_modules_local_only():
@@ -1419,7 +1447,9 @@ def check_setup_preferences():
             tmp = pathlib.Path(d)
             pref = tmp / "config" / "agent-skills" / "preferences.conf"
             parts = [function(path, "have_tty")[0]] if name == "dsh-setup.sh" else []
-            constants_block = re.search(r"(?ms)^PREF_FILE=.*?^PREF_RISKY_KEYS=[^\n]*$", source).group(0)
+            found = re.search(r"(?ms)^PREF_FILE=.*?^PREF_RISKY_KEYS=[^\n]*$", source)
+            assert found, f"{name}: 缺偏好常量块"
+            constants_block = found.group(0)
             parts.append(constants_block)
             parts.extend([function(path, "ask_builtin")[0], *shared.values()])
             original = function(path, "ask_builtin")[0].replace("ask_builtin()", "ask_builtin_original()", 1)

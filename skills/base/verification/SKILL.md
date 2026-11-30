@@ -71,7 +71,7 @@ Reviewer 每次先复核当前功能，再默认快查与改动相关的旧条�
 
 统一规范见 [references/reviewer.md](references/reviewer.md)，宿主只保存原生角色配置：
 
-- Pi：`subagent_run(agent="verification-reviewer")`；OpenCode：同名原生 `subagent`。
+- Pi：`subagent({ agent: "verification-reviewer", task, async: false })`（pi-subagents 前台阻塞等结果；会话里只有 `subagents_enable` 时先调它）；OpenCode：同名原生 `subagent`。
 - DSH：`verification_review`；Codex：`spawn_agent(agent_type="verification-reviewer")`。
 - Claude Code：`subagent_type="verification-reviewer"`。
 - Antigravity：不预装固定 Reviewer；T3 `t3-plan-execute` 下由 OpenCode 执行端调用原生 `verification-reviewer` 做功能复核，再由 Antigravity 原生只读 subagent 审查代码结构、品味与观感；直接在 Antigravity 会话内修改时披露未注册固定角色（可用原生只读 subagent 按 [references/reviewer.md](references/reviewer.md) 辅助检查，不冒充已注册角色）。

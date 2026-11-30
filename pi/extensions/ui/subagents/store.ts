@@ -1,12 +1,9 @@
 import { sanitizeInlineText, truncateDisplayWidth } from "../transcript-state.js";
 import {
 	extractSessionSubagents,
-	extractSubagentFromCustomMessage,
 	extractSubagentFromTool,
 	readBgTaskDetail,
 	readBgTaskSummaries,
-	readJ0k3rSessionSummaries,
-	readJ0k3rTaskDetail,
 } from "./sources.js";
 import type {
 	SubagentRunDetail,
@@ -15,21 +12,12 @@ import type {
 } from "./types.js";
 import { isActiveSubagentStatus, isBackgroundShellProvider } from "./types.js";
 
-const GENERIC_FALLBACK_TITLES = new Set([
-	"bg",
-	"delegate",
-	"fusion",
-	"subagent",
-	"bg_run",
-	"bg_delegate",
-	"bg_run_pi_attested",
-]);
+const GENERIC_FALLBACK_TITLES = new Set(["bg", "delegate", "fusion", "bg_run", "bg_delegate", "bg_run_pi_attested"]);
 
 export interface SubagentStoreOptions {
 	cwd?: string;
 	sessionId?: string;
 	sessionStartedAtMs?: number;
-	j0k3rDbPath?: string;
 	env?: Record<string, string | undefined>;
 	scanRecentBgDirs?: boolean;
 }
@@ -134,9 +122,9 @@ function mergeSummary(existing: SubagentRunSummary, incoming: SubagentRunSummary
 				? secondarySource.provider
 				: primarySource.provider;
 	const mergedAgent =
-		primarySource.agent && primarySource.agent !== "bg_run" && primarySource.agent !== "subagent"
+		primarySource.agent && primarySource.agent !== "bg_run"
 			? primarySource.agent
-			: secondarySource.agent && secondarySource.agent !== "bg_run" && secondarySource.agent !== "subagent"
+			: secondarySource.agent && secondarySource.agent !== "bg_run"
 				? secondarySource.agent
 				: primarySource.agent;
 	const mergedCommand =
@@ -204,22 +192,10 @@ function mergeSummary(existing: SubagentRunSummary, incoming: SubagentRunSummary
 	};
 }
 
-function buildFallbackDetail(run: SubagentRunSummary): SubagentRunDetail {
-	const items: SubagentTimelineItem[] = [];
-	if (run.task) items.push({ kind: "user", label: "task", text: run.task });
-	if (run.liveTrail) {
-		for (const step of run.liveTrail) items.push({ kind: "status", text: step, severity: "info" });
-	}
-	if (run.summary) items.push({ kind: "assistant", text: run.summary });
-	if (run.error) items.push({ kind: "error", text: run.error });
-	return { summary: run, items, sourceLabel: "memory" };
-}
-
 export class SubagentStore {
 	private cwd: string;
 	private sessionId: string | undefined;
 	private sessionStartedAtMs: number;
-	private j0k3rDbPath: string | undefined;
 	private env: Record<string, string | undefined>;
 	private scanRecentBgDirs: boolean;
 	private runsById = new Map<string, SubagentRunSummary>();
@@ -231,7 +207,6 @@ export class SubagentStore {
 		this.cwd = options.cwd ?? process.cwd();
 		this.sessionId = options.sessionId;
 		this.sessionStartedAtMs = options.sessionStartedAtMs ?? Date.now();
-		this.j0k3rDbPath = options.j0k3rDbPath;
 		this.env = options.env ?? process.env;
 		this.scanRecentBgDirs = options.scanRecentBgDirs ?? true;
 	}
@@ -317,14 +292,6 @@ export class SubagentStore {
 		return this.resolveByToolCallId(input.toolCallId) ?? (extracted.primary ? this.runsById.get(extracted.primary.id) : undefined);
 	}
 
-	ingestCustomMessage(customType: unknown, details: unknown, content?: unknown, timestamp?: string): SubagentRunSummary | undefined {
-		const extracted = extractSubagentFromCustomMessage(customType, details, content, timestamp);
-		if (!extracted) return undefined;
-		this.upsertMany([extracted]);
-		this.emitIfChanged();
-		return this.runsById.get(extracted.id);
-	}
-
 	restoreFromEntries(entries: readonly unknown[]): void {
 		const extracted = extractSessionSubagents(entries);
 		if (extracted.length > 0) this.upsertMany(extracted);
@@ -333,14 +300,6 @@ export class SubagentStore {
 	}
 
 	refreshFromDisk(): boolean {
-		const knownTaskIds = [...this.runsById.keys()].filter((id) => !id.startsWith("tool:"));
-		const j0k3rRuns = readJ0k3rSessionSummaries({
-			cwd: this.cwd,
-			...(this.sessionId ? { sessionId: this.sessionId } : {}),
-			knownTaskIds,
-			...(this.j0k3rDbPath ? { dbPath: this.j0k3rDbPath } : {}),
-			env: this.env,
-		});
 		const bgRuns = readBgTaskSummaries({
 			cwd: this.cwd,
 			knownRuns: [...this.runsById.values()],
@@ -348,7 +307,6 @@ export class SubagentStore {
 			...(this.sessionId ? { sessionId: this.sessionId } : {}),
 			scanRecentDirs: this.scanRecentBgDirs,
 		});
-		if (j0k3rRuns.length > 0) this.upsertMany(j0k3rRuns);
 		if (bgRuns.length > 0) this.upsertMany(bgRuns);
 		return this.emitIfChanged();
 	}
@@ -403,39 +361,7 @@ export class SubagentStore {
 
 	loadDetail(taskId: string): SubagentRunDetail | undefined {
 		const existing = this.runsById.get(taskId);
-		if (!existing) {
-			if (!taskId.startsWith("tool:")) {
-				const fromDb = readJ0k3rTaskDetail({
-					taskId,
-					cwd: this.cwd,
-					...(this.j0k3rDbPath ? { dbPath: this.j0k3rDbPath } : {}),
-					env: this.env,
-				});
-				if (fromDb) {
-					this.upsertMany([fromDb.summary]);
-					this.emitIfChanged();
-					return fromDb;
-				}
-			}
-			return undefined;
-		}
-
-		if (existing.provider === "j0k3r") {
-			if (existing.id.startsWith("tool:")) return buildFallbackDetail(existing);
-			const detail = readJ0k3rTaskDetail({
-				taskId: existing.id,
-				cwd: existing.cwd ?? this.cwd,
-				fallbackSummary: existing,
-				...(this.j0k3rDbPath ? { dbPath: this.j0k3rDbPath } : {}),
-				env: this.env,
-			});
-			if (detail) {
-				this.upsertMany([detail.summary]);
-				this.emitIfChanged();
-				return { ...detail, summary: this.runsById.get(existing.id) ?? detail.summary };
-			}
-			return buildFallbackDetail(existing);
-		}
+		if (!existing) return undefined;
 
 		const bgDetail = readBgTaskDetail({ run: existing, cwd: this.cwd });
 		this.upsertMany([bgDetail.summary]);

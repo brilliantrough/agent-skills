@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 /**
- * 零宿主依赖的 Subagent UI（pi/extensions/ui/subagents）离线回归（V-SUB-01 .. V-SUB-06）：
- * - V-SUB-01: pi-subagents-j0k3r 只读 SQLite 适配器（含中文、快照详情、nested JSONL 回退与缺库降级）
+ * 零宿主依赖的 Subagent UI（pi/extensions/ui/subagents）离线回归（V-SUB-02 .. V-SUB-05）：
  * - V-SUB-02: pi-background-tasks 适配器（delegate child-session/outcome 还原、O(1) + 最近 3 目录有界扫描）
- * - V-SUB-03: SubagentStore 状态归并（占位升级、终态防回滚、/resume 会话恢复、零空转指纹去重）
+ * - V-SUB-03: SubagentStore 状态归并（占位升级、终态防回滚、缺时间戳收敛、/resume 会话恢复、零空转指纹去重）
  * - V-SUB-04: Viewer & Card 窄/宽多屏（180/120/96/80/56/40）中文/宽符号零框线且 displayWidth <= width
  * - V-SUB-05: Viewer 交互状态机（切任务、滚轮分栏路由、工具行单击展开、Ctrl+O/T、followTail、Esc/[× Esc]）
- * - V-SUB-06: HostGuard 隔离 pi-subagents-j0k3r SGR 左键劫持、透传键盘与正常监听器，并可逆还原
  */
 import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -18,24 +16,19 @@ const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("..", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "ui-subagents-"));
 
-// 离线加载 TS 模块：将相对 `.js` 指向同临时树 `.ts`，并剥离 `host-guard.ts` 的宿主包导入以保证零宿主依赖。
+// 离线加载 TS 模块：将相对 `.js` 指向同临时树 `.ts`，保证零宿主依赖。
 const uiStage = join(tmp, "ui-stage");
 mkdirSync(join(uiStage, "subagents"), { recursive: true });
-mkdirSync(join(uiStage, "editor"), { recursive: true });
 const rewriteTsRelImports = (code) =>
   code
-    .replace(/(from\s+["']\.[^"']+)\.js(["'])/g, "$1.ts$2")
-    .replace(/^import \{ CustomMessageComponent \} from "@earendil-works\/pi-coding-agent";$/gm, "const CustomMessageComponent = undefined;")
-    .replace(/^import \{ TuiAltScreen \} from "@earendil-works\/pi-tui";$/gm, "const TuiAltScreen = undefined;");
+    .replace(/(from\s+["']\.[^"']+)\.js(["'])/g, "$1.ts$2");
 for (const rel of [
   "pi/extensions/ui/transcript-state.ts",
-  "pi/extensions/ui/editor/prototype-patch-registry.ts",
   "pi/extensions/ui/subagents/types.ts",
   "pi/extensions/ui/subagents/sources.ts",
   "pi/extensions/ui/subagents/store.ts",
   "pi/extensions/ui/subagents/transcript-card.ts",
   "pi/extensions/ui/subagents/viewer.ts",
-  "pi/extensions/ui/subagents/host-guard.ts",
 ]) {
   const shortRel = rel.replace(/^pi\/extensions\/ui\//, "");
   writeFileSync(join(uiStage, shortRel), rewriteTsRelImports(readFileSync(join(root, rel), "utf8")));
@@ -47,20 +40,12 @@ const sourcesMod = await loadUi("subagents/sources.ts");
 const storeMod = await loadUi("subagents/store.ts");
 const cardMod = await loadUi("subagents/transcript-card.ts");
 const viewerMod = await loadUi("subagents/viewer.ts");
-const guardMod = await loadUi("subagents/host-guard.ts");
 
 const { displayWidth } = stateMod;
-const {
-  readBgTaskDetail,
-  readBgTaskSummaries,
-  readJ0k3rSessionSummaries,
-  readJ0k3rTaskDetail,
-  resolveJ0k3rHistoryDbPath,
-} = sourcesMod;
+const { readBgTaskDetail, readBgTaskSummaries } = sourcesMod;
 const { SubagentStore } = storeMod;
-const { renderSubagentCompactRow, renderSubagentInlineExpanded, renderSubagentCompletionNotice } = cardMod;
+const { renderSubagentCompactRow, renderSubagentInlineExpanded } = cardMod;
 const { createSubagentViewerComponent } = viewerMod;
-const { installSubagentHostGuards, isJ0k3rBackgroundWidgetListener } = guardMod;
 
 const hasBoxChars = (s) => /[╭╮╰╯│]/.test(s);
 const stripAnsi = (s) => s.replace(/\u001b\][^\u0007]*\u0007|\u001b\[[0-9;]*[a-zA-Z]/g, "");
@@ -77,193 +62,6 @@ const check = (name, ok, detail = "") => {
 };
 
 try {
-  // V-SUB-01: pi-subagents-j0k3r SQLite 只读适配器
-  {
-    const { DatabaseSync } = require("node:sqlite");
-    const dbPath = join(tmp, "subagents-history.sqlite");
-    const nestedSessionPath = join(tmp, "nested.jsonl");
-    writeFileSync(
-      nestedSessionPath,
-      [
-        JSON.stringify({ type: "message", message: { role: "user", content: "检查中文日志渲染" } }),
-        JSON.stringify({
-          type: "message",
-          message: {
-            role: "assistant",
-            content: [
-              { type: "thinking", thinking: "分析边框错位原因" },
-              { type: "toolCall", id: "nt-c1", name: "read", arguments: { path: "src/panel.ts" } },
-            ],
-          },
-        }),
-        JSON.stringify({
-          type: "message",
-          message: { role: "toolResult", toolCallId: "nt-c1", toolName: "read", content: [{ type: "text", text: "const w = 10;" }], isError: false },
-        }),
-        JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "定位完成。" }] } }),
-      ].join("\n"),
-    );
-
-    const db = new DatabaseSync(dbPath);
-    db.exec(`
-      CREATE TABLE subagent_tasks (
-        id TEXT PRIMARY KEY, display_name TEXT, cwd TEXT NOT NULL, agent TEXT NOT NULL,
-        mode TEXT NOT NULL, status TEXT NOT NULL, task TEXT NOT NULL, created_at TEXT NOT NULL,
-        session_id TEXT, nested_session_path TEXT, started_at TEXT, ended_at TEXT,
-        last_activity_at TEXT, last_activity TEXT, output_preview TEXT, prompt TEXT,
-        continuation_prompt TEXT, transcript TEXT, usage_cost REAL, usage_context_tokens INTEGER,
-        usage_turns INTEGER, model TEXT, effort TEXT, error TEXT, result TEXT, thread_snapshot_json TEXT
-      );
-    `);
-    const snapshot = {
-      version: 1,
-      source: "mixed",
-      items: [
-        { type: "attempt", id: "a1", attempt: 1 },
-        { type: "user", id: "u1", label: "delegated_task", text: "核对中文表格对齐与框线割裂" },
-        {
-          type: "assistant",
-          id: "m1",
-          message: {
-            role: "assistant",
-            content: [
-              { type: "thinking", thinking: "先检查宽度计算函数" },
-              { type: "toolCall", id: "tc-snap-1", name: "read", arguments: { path: "pi/extensions/ui/viewer.ts" } },
-            ],
-          },
-        },
-        {
-          type: "tool",
-          id: "tc-snap-1",
-          name: "read",
-          status: "completed",
-          result: { isError: false, content: [{ type: "text", text: "displayWidth(text) === 8" }] },
-        },
-        { type: "assistant", id: "m2", message: { role: "assistant", content: [{ type: "text", text: "已完成根因核实。" }] } },
-      ],
-    };
-    db.prepare(`
-      INSERT INTO subagent_tasks (id, display_name, cwd, agent, mode, status, task, created_at, session_id, nested_session_path, started_at, ended_at, last_activity_at, last_activity, usage_cost, usage_turns, model, effort, result, thread_snapshot_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      "subtask_explore_1",
-      "中文界面调查任务",
-      "/repo/cwd",
-      "explore",
-      "task",
-      "completed",
-      "调查中文对齐问题",
-      "2026-11-30T00:00:00.000Z",
-      "sess-1",
-      nestedSessionPath,
-      "2026-11-30T00:00:00.000Z",
-      "2026-11-30T00:00:12.000Z",
-      "2026-11-30T00:00:12.000Z",
-      "completed",
-      0.1234,
-      3,
-      "codex/gpt-5",
-      "high",
-      "确认使用显示列宽",
-      JSON.stringify(snapshot),
-    );
-    db.prepare(`
-      INSERT INTO subagent_tasks (id, display_name, cwd, agent, mode, status, task, created_at, session_id, nested_session_path, started_at, last_activity_at, last_activity)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      "subtask_fallback_2",
-      "嵌套日志回退任务",
-      "/repo/cwd",
-      "general",
-      "background",
-      "running",
-      "读取嵌套 JSONL",
-      "2026-11-30T00:01:00.000Z",
-      "sess-1",
-      nestedSessionPath,
-      "2026-11-30T00:01:00.000Z",
-      "2026-11-30T00:01:05.000Z",
-      "read src/panel.ts",
-    );
-    db.close();
-
-    const summaries = readJ0k3rSessionSummaries({ cwd: "/repo/cwd", sessionId: "sess-1", dbPath });
-    const detailSnap = readJ0k3rTaskDetail({ taskId: "subtask_explore_1", cwd: "/repo/cwd", dbPath });
-    const detailJsonl = readJ0k3rTaskDetail({ taskId: "subtask_fallback_2", cwd: "/repo/cwd", dbPath });
-    const missing = readJ0k3rSessionSummaries({ cwd: "/repo/cwd", sessionId: "sess-1", dbPath: join(tmp, "nope.sqlite") });
-    const resolvedEnv = resolveJ0k3rHistoryDbPath({ PI_SUBAGENTS_HISTORY_HOME: "/tmp/custom-sub" });
-
-    check(
-      "V-SUB-01 只读 SQLite 查询、快照与 JSONL 回退及缺库降级",
-      summaries.length === 2 &&
-        summaries[0]?.id === "subtask_fallback_2" &&
-        detailSnap?.sourceLabel === "sqlite:snapshot" &&
-        detailSnap.items.some((i) => i.kind === "tool" && i.output?.includes("displayWidth")) &&
-        detailJsonl?.sourceLabel === "session:jsonl" &&
-        detailJsonl.items.some((i) => i.kind === "thinking" && i.text.includes("分析边框错位原因")) &&
-        missing.length === 0 &&
-        resolvedEnv.replaceAll("\\", "/").endsWith("/custom-sub/subagents-history.sqlite"),
-      JSON.stringify({ len: summaries.length, snapSrc: detailSnap?.sourceLabel, jsonlSrc: detailJsonl?.sourceLabel }),
-    );
-
-    // V-SUB-01b: pi-subagents-j0k3r@1.6.1 平铺 details.results 与 details.members 提取不产生 tool:* 重复条目
-    const flatStore = new SubagentStore({ cwd: "/repo/cwd", sessionId: "sess-1", j0k3rDbPath: dbPath, env: {}, scanRecentBgDirs: false });
-    flatStore.restoreFromEntries([
-      {
-        type: "message",
-        message: {
-          role: "assistant",
-          content: [
-            { type: "toolCall", id: "flat-call-1", name: "subagent_run", arguments: { agent: "explore", display_name: "中文界面调查任务", task: "调查中文对齐问题" } },
-            { type: "toolCall", id: "member-call-2", name: "subagent_run", arguments: { agent: "general", display_name: "成员兜底任务", task: "检查成员提取" } },
-          ],
-        },
-      },
-      {
-        type: "message",
-        message: {
-          role: "toolResult",
-          toolCallId: "flat-call-1",
-          toolName: "subagent_run",
-          isError: false,
-          content: [{ type: "text", text: "Completed 1 subagent task" }],
-          details: {
-            mode: "task",
-            task_ids: ["subtask_explore_1"],
-            results: [
-              { id: "subtask_explore_1", display_name: "中文界面调查任务", agent: "explore", status: "completed", task: "调查中文对齐问题", result: "确认使用显示列宽" },
-            ],
-          },
-        },
-      },
-      {
-        type: "message",
-        message: {
-          role: "toolResult",
-          toolCallId: "member-call-2",
-          toolName: "subagent_run",
-          isError: false,
-          content: [{ type: "text", text: "Started" }],
-          details: {
-            members: [{ task_id: "subtask_fallback_2", agent: "general", state: "running", effective_mode: "background" }],
-          },
-        },
-      },
-    ]);
-    const flatRuns = flatStore.listRuns();
-    const flatDetail = flatStore.loadDetail("subtask_explore_1");
-    check(
-      "V-SUB-01b 平铺 results 与 members 提取直连真实 subtask_*、零 tool:* 重复且保留参数块",
-      flatRuns.length === 2 &&
-        !flatRuns.some((r) => r.id.startsWith("tool:")) &&
-        flatStore.resolveByToolCallId("flat-call-1")?.id === "subtask_explore_1" &&
-        flatStore.resolveByToolCallId("member-call-2")?.id === "subtask_fallback_2" &&
-        flatDetail?.sourceLabel === "sqlite:snapshot" &&
-        Boolean(flatDetail?.items.some((i) => i.kind === "tool" && i.argsSummary?.includes("viewer.ts"))),
-      JSON.stringify({ ids: flatRuns.map((r) => r.id), source: flatDetail?.sourceLabel }),
-    );
-  }
-
   // V-SUB-02: pi-background-tasks 适配器与有界扫描
   {
     const bgCwd = join(tmp, "bg-cwd");
@@ -389,7 +187,7 @@ try {
     });
     const crossDetail = crossSummaries[0] ? readBgTaskDetail({ run: crossSummaries[0], cwd: bgCwd }) : undefined;
     // P2-3: bg_delegate details.turns: 0 不被真值判断丢弃
-    const zeroTurnsStore = new SubagentStore({ cwd: bgCwd, j0k3rDbPath: join(tmp, "absent.sqlite"), env: {}, scanRecentBgDirs: false });
+    const zeroTurnsStore = new SubagentStore({ cwd: bgCwd, env: {}, scanRecentBgDirs: false });
     const zeroBgRun = zeroTurnsStore.ingestToolEvent({
       toolCallId: "bg-zero-1",
       toolName: "bg_delegate",
@@ -525,7 +323,6 @@ try {
       cwd: v2BgCwd,
       sessionId: "sess-target",
       sessionStartedAtMs: nowMs,
-      j0k3rDbPath: join(tmp, "absent.sqlite"),
       env: {},
     });
     v2Store.restoreFromEntries([
@@ -636,13 +433,13 @@ try {
         Boolean(v2ToolItem?.kind === "tool" && v2ToolItem.argsText?.includes("offset: 1")) &&
         v2ShellDetail?.items.filter((i) => i.kind === "log").length === 1 &&
         !v2ShellDetail?.items.some((i) => i.kind === "assistant"),
-      JSON.stringify({ ids: v2Runs.map((r) => `${r.provider}:${r.id}`), title: v2DelegRun?.title, noTitle: v2NoTitleRun?.title, failed: v2FailedRun, prior: v2PriorFailedRun }),
+      JSON.stringify({ ids: v2Runs.map((r) => `${r.provider}:${r.id}`), deleg: v2DelegRun, noTitle: v2NoTitleRun?.title, user: v2UserItem, tool: v2ToolItem, shell: v2ShellDetail?.items.map((i) => i.kind), shellSummary: v2ShellDetail?.summary }),
     );
   }
 
   // V-SUB-03: SubagentStore 状态归并、占位升级、/resume 恢复与指纹去重
   {
-    const store = new SubagentStore({ cwd: join(tmp, "empty-cwd"), j0k3rDbPath: join(tmp, "absent.sqlite"), env: {}, scanRecentBgDirs: false });
+    const store = new SubagentStore({ cwd: join(tmp, "empty-cwd"), env: {}, scanRecentBgDirs: false });
     let notifyCount = 0;
     store.subscribe(() => {
       notifyCount += 1;
@@ -650,8 +447,8 @@ try {
 
     store.ingestToolEvent({
       toolCallId: "call-1",
-      toolName: "subagent_run",
-      args: { agent: "explore", display_name: "研究中文布局" },
+      toolName: "bg_delegate",
+      args: { name: "研究中文布局", task: "调查卡片宽度" },
       isPartial: true,
     });
     const provisional = store.resolveByToolCallId("call-1");
@@ -659,18 +456,17 @@ try {
 
     store.ingestToolEvent({
       toolCallId: "call-1",
-      toolName: "subagent_run",
+      toolName: "bg_delegate",
       isPartial: false,
       result: {
         isError: false,
         details: {
           task: {
-            id: "subtask_real_1",
-            agent: "explore",
-            display_name: "研究中文布局",
+            id: "deleg_real_1",
+            name: "研究中文布局",
             status: "completed",
-            result: "已完成调查",
-            ended_at: "2026-11-30T00:05:00.000Z",
+            endTime: Date.parse("2026-11-30T00:05:00.000Z"),
+            delegate: { route: { qualifiedId: "gpt-6" } },
           },
         },
       },
@@ -679,63 +475,32 @@ try {
     // 陈旧的 running 不能覆盖终态 completed
     store.ingestToolEvent({
       toolCallId: "call-1",
-      toolName: "subagent_status",
+      toolName: "bg_status",
       isPartial: false,
       result: {
-        details: {
-          task: {
-            id: "subtask_real_1",
-            agent: "explore",
-            status: "running",
-            last_activity_at: "2026-11-30T00:01:00.000Z",
-          },
-        },
+        details: { task: { id: "deleg_real_1", name: "研究中文布局", status: "running", startTime: Date.parse("2026-11-30T00:01:00.000Z") } },
       },
     });
-    const afterStale = store.getRun("subtask_real_1");
+    const afterStale = store.getRun("deleg_real_1");
     // P0-1: 已绑定真实任务的 toolCallId 收到无 result 的渲染态回查，绝不覆盖回 tool:<id> 幽灵 running 项，且 silent 不通知
     const countBeforeRenderProbe = notifyCount;
     const renderProbe = store.ingestToolEvent({
       toolCallId: "call-1",
-      toolName: "subagent_run",
-      args: { agent: "explore", display_name: "不应降级为幽灵占位" },
+      toolName: "bg_delegate",
+      args: { name: "不应降级为幽灵占位" },
       silent: true,
     });
     const noGhostInserted =
       !store.getRun("tool:call-1") &&
-      store.resolveByToolCallId("call-1")?.id === "subtask_real_1" &&
+      store.resolveByToolCallId("call-1")?.id === "deleg_real_1" &&
       renderProbe?.status === "completed" &&
       notifyCount === countBeforeRenderProbe;
 
     const countBeforeNoopRefresh = notifyCount;
     const changed = store.refreshFromDisk();
 
-    // P0-2: start 带时间戳，随后 end 或 subagent-completion 任务对象缺 ended_at/endTime 时必须收敛到终态
-    const tsStore = new SubagentStore({ cwd: join(tmp, "empty-cwd"), j0k3rDbPath: join(tmp, "absent.sqlite"), env: {}, scanRecentBgDirs: false });
-    tsStore.ingestToolEvent({
-      toolCallId: "ts-j1",
-      toolName: "subagent_run",
-      args: { agent: "explore", display_name: "无ended_at任务" },
-      isPartial: true,
-      timestamp: "2026-11-30T00:02:00.000Z",
-    });
-    tsStore.ingestToolEvent({
-      toolCallId: "ts-j1",
-      toolName: "subagent_run",
-      isPartial: false,
-      result: { details: { task: { id: "subtask_no_ts_1", agent: "explore", display_name: "无ended_at任务", status: "completed", result: "已收敛" } } },
-    });
-    tsStore.ingestToolEvent({
-      toolCallId: "ts-cm",
-      toolName: "subagent_run",
-      isPartial: true,
-      result: { details: { task: { id: "subtask_cm_no_ts", agent: "explore", status: "running", started_at: "2026-11-30T00:03:00.000Z" } } },
-    });
-    tsStore.ingestCustomMessage(
-      "subagent-completion",
-      { task: { id: "subtask_cm_no_ts", agent: "explore", status: "completed", result: "异步通知完成" } },
-      "ok",
-    );
+    // P0-2: 缺 endTime 的终态必须收敛，lastActivityAt 取晚到的快照
+    const tsStore = new SubagentStore({ cwd: join(tmp, "empty-cwd"), env: {}, scanRecentBgDirs: false });
     tsStore.ingestToolEvent({
       toolCallId: "ts-bg",
       toolName: "bg_delegate",
@@ -749,45 +514,12 @@ try {
       isPartial: false,
       result: { details: { task: { id: "deleg_no_ts", name: "无endTime委托", status: "completed" } } },
     });
-    // 带更早 started_at / startTime 且缺 ended_at / endTime / fallbackTimestamp 的终态到达（含 subagent_continue 与磁盘快照）
-    tsStore.ingestToolEvent({
-      toolCallId: "ts-edge-j1",
-      toolName: "subagent_status",
-      isPartial: true,
-      result: {
-        details: {
-          task: {
-            id: "subtask_edge_j1",
-            agent: "explore",
-            status: "running",
-            started_at: "2026-11-30T00:01:00.000Z",
-            last_activity_at: "2026-11-30T00:05:00.000Z",
-          },
-        },
-      },
-    });
-    tsStore.ingestCustomMessage("subagent-completion", {
-      task: {
-        id: "subtask_edge_j1",
-        agent: "explore",
-        status: "completed",
-        started_at: "2026-11-30T00:01:00.000Z",
-        result: "二轮完成",
-      },
-    });
     tsStore.ingestToolEvent({
       toolCallId: "ts-edge-bg",
       toolName: "bg_status",
       isPartial: true,
       result: {
-        details: {
-          task: {
-            id: "bg_edge_1",
-            name: "早期启动后台任务",
-            status: "running",
-            startTime: Date.parse("2026-11-30T00:04:00.000Z"),
-          },
-        },
+        details: { task: { id: "bg_edge_1", name: "早期启动后台任务", status: "running", startTime: Date.parse("2026-11-30T00:04:00.000Z") } },
       },
       timestamp: "2026-11-30T00:05:00.000Z",
     });
@@ -796,147 +528,16 @@ try {
       toolName: "bg_result",
       isPartial: false,
       result: {
-        details: {
-          task: {
-            id: "bg_edge_1",
-            name: "早期启动后台任务",
-            status: "completed",
-            startTime: Date.parse("2026-11-30T00:04:00.000Z"),
-          },
-        },
+        details: { task: { id: "bg_edge_1", name: "早期启动后台任务", status: "completed", startTime: Date.parse("2026-11-30T00:04:00.000Z") } },
       },
     });
-    // 一轮 failed（T1..T3 + error）-> 同 ID subagent_continue 二轮 running（T4）-> 中途收到一轮旧 ended_at=T3 不回滚且不泄漏 error/endedAt -> 无 ended_at 二轮完成，且 0 计数保留
-    tsStore.ingestToolEvent({
-      toolCallId: "ts-cont-r1",
-      toolName: "subagent_run",
-      isPartial: false,
-      isError: true,
-      result: {
-        isError: true,
-        details: {
-          task: {
-            id: "subtask_cont_guard",
-            agent: "explore",
-            status: "failed",
-            started_at: "2026-11-30T00:01:00.000Z",
-            ended_at: "2026-11-30T00:03:00.000Z",
-            error: "round1 err",
-            usage: { turns: 0, cost: 0, contextTokens: 0 },
-          },
-        },
-      },
-    });
-    const zeroCountsKept =
-      tsStore.getRun("subtask_cont_guard")?.turns === 0 &&
-      tsStore.getRun("subtask_cont_guard")?.cost === 0 &&
-      tsStore.getRun("subtask_cont_guard")?.contextTokens === 0;
-    tsStore.ingestToolEvent({
-      toolCallId: "ts-cont-r2",
-      toolName: "subagent_continue",
-      isPartial: true,
-      result: {
-        details: {
-          task: {
-            id: "subtask_cont_guard",
-            agent: "explore",
-            status: "running",
-            started_at: "2026-11-30T00:04:00.000Z",
-          },
-        },
-      },
-    });
-    // 迟到的一轮终态（ended_at = T3 < T4）不能回滚二轮 running，也不能把 T3 / round1 err 泄漏到二轮
-    tsStore.ingestToolEvent({
-      toolCallId: "ts-cont-stale",
-      toolName: "subagent_status",
-      isPartial: false,
-      result: {
-        details: {
-          task: {
-            id: "subtask_cont_guard",
-            agent: "explore",
-            status: "completed",
-            started_at: "2026-11-30T00:01:00.000Z",
-            ended_at: "2026-11-30T00:03:00.000Z",
-            error: "round1 err",
-            result: "round1 stale summary",
-          },
-        },
-      },
-    });
-    // 二轮 running（started_at=T4）途中收到缺 ended_at 的一轮 failed（started_at=T1 < T4），不得跨轮回滚（P2-2）
-    tsStore.ingestToolEvent({
-      toolCallId: "ts-cont-noend-stale",
-      toolName: "subagent_status",
-      isPartial: false,
-      result: {
-        details: {
-          task: {
-            id: "subtask_cont_guard",
-            agent: "explore",
-            status: "failed",
-            started_at: "2026-11-30T00:01:00.000Z",
-            error: "older err no end",
-          },
-        },
-      },
-    });
-    const r2AfterNoEndStale = tsStore.getRun("subtask_cont_guard");
-
-    const r2Mid = tsStore.getRun("subtask_cont_guard");
-    tsStore.ingestCustomMessage("subagent-completion", {
-      task: {
-        id: "subtask_cont_guard",
-        agent: "explore",
-        status: "completed",
-        result: "r2 clean done",
-      },
-    });
-    // 二轮无 ended_at 完结后再收到一轮滞后快照（ended_at=T3 < T4），endedAt/error 仍不得倒挂泄漏（P2-1）
-    tsStore.ingestToolEvent({
-      toolCallId: "ts-cont-post-stale",
-      toolName: "subagent_status",
-      isPartial: false,
-      result: {
-        details: {
-          task: {
-            id: "subtask_cont_guard",
-            agent: "explore",
-            status: "completed",
-            started_at: "2026-11-30T00:01:00.000Z",
-            ended_at: "2026-11-30T00:03:00.000Z",
-            error: "round1 err",
-          },
-        },
-      },
-    });
-    const r2Done = tsStore.getRun("subtask_cont_guard");
-    const contGuardOk =
-      zeroCountsKept &&
-      r2Mid?.status === "running" &&
-      r2AfterNoEndStale?.status === "running" &&
-      r2AfterNoEndStale?.error === undefined &&
-      r2Mid?.startedAt === "2026-11-30T00:04:00.000Z" &&
-      r2Mid?.endedAt === undefined &&
-      r2Mid?.error === undefined &&
-      r2Done?.status === "completed" &&
-      r2Done?.endedAt === undefined &&
-      r2Done?.error === undefined &&
-      r2Done?.summary === "r2 clean done";
-
     const tsConverged =
-      tsStore.getRun("subtask_no_ts_1")?.status === "completed" &&
-      tsStore.getRun("subtask_cm_no_ts")?.status === "completed" &&
       tsStore.getRun("deleg_no_ts")?.status === "completed" &&
-      tsStore.getRun("subtask_edge_j1")?.status === "completed" &&
-      tsStore.getRun("subtask_edge_j1")?.lastActivityAt === "2026-11-30T00:05:00.000Z" &&
       tsStore.getRun("bg_edge_1")?.status === "completed" &&
       tsStore.getRun("bg_edge_1")?.lastActivityAt === "2026-11-30T00:05:00.000Z" &&
-      contGuardOk &&
       !tsStore.hasActiveRuns();
 
-    const resumeStore = new SubagentStore({ cwd: join(tmp, "empty-cwd"), j0k3rDbPath: join(tmp, "absent.sqlite"), env: {}, scanRecentBgDirs: false });
+    const resumeStore = new SubagentStore({ cwd: join(tmp, "empty-cwd"), env: {}, scanRecentBgDirs: false });
     resumeStore.restoreFromEntries([
       {
         type: "message",
@@ -961,7 +562,7 @@ try {
     check(
       "V-SUB-03b 占位合并去重、防幽灵回退、缺时间戳终态收敛、零变化不通知、/resume 恢复",
       store.listRuns().length === 1 &&
-        upgraded?.id === "subtask_real_1" &&
+        upgraded?.id === "deleg_real_1" &&
         afterStale?.status === "completed" &&
         noGhostInserted &&
         tsConverged &&
@@ -971,13 +572,12 @@ try {
       JSON.stringify({ len: store.listRuns().length, upgraded: upgraded?.id, status: afterStale?.status, noGhostInserted, tsConverged, changed }),
     );
   }
-
   // V-SUB-04 & V-SUB-05: Viewer & Card 宽度不变量（全尺寸零框线+不溢出）与交互状态机
   {
     const sampleRuns = [
       {
         id: "r1",
-        provider: "j0k3r",
+        provider: "bg-delegate",
         title: "中文性能分析与内存泄露定位排查任务_超长标题_αβγ",
         agent: "explore",
         status: "running",
@@ -1036,11 +636,11 @@ try {
     const overflows = [];
     for (const w of widths) {
       for (const line of [
-        renderSubagentCompactRow(sampleRuns[0], "subagent_run", {}, mockTheme, w),
+        renderSubagentCompactRow(sampleRuns[0], "bg_delegate", {}, mockTheme, w),
         renderSubagentCompactRow(sampleRuns[1], "bg_delegate", {}, mockTheme, w, { indent: "  " }),
-        ...renderSubagentInlineExpanded(sampleRuns[0], "subagent_run", {}, undefined, true, mockTheme, w),
-        ...renderSubagentCompletionNotice(sampleRuns[1], false, mockTheme, w),
-        ...renderSubagentCompletionNotice(sampleRuns[1], true, mockTheme, w),
+        ...renderSubagentInlineExpanded(sampleRuns[0], "bg_delegate", {}, undefined, true, mockTheme, w),
+        ...renderSubagentCompactRow(sampleRuns[1], "bg_delegate", {}, mockTheme, w, { includeInspectHint: true }),
+        ...renderSubagentInlineExpanded(sampleRuns[1], "bg_delegate", {}, undefined, false, mockTheme, w),
       ]) {
         const vw = displayWidth(line);
         if (vw > w || hasBoxChars(stripAnsi(line))) overflows.push({ kind: "card", w, vw, line: stripAnsi(line) });
@@ -1070,7 +670,7 @@ try {
     // 放入 11 个任务使左侧任务行（2..12）与右侧时间线工具行（约第 11 行）同行重叠，验证分栏列隔离。
     const extraRuns = Array.from({ length: 9 }, (_, i) => ({
       id: `r${i + 3}`,
-      provider: i % 2 === 0 ? "j0k3r" : "bg-shell",
+      provider: i % 2 === 0 ? "bg-delegate" : "bg-shell",
       title: `辅助任务 ${i + 3}`,
       agent: "explore",
       status: "completed",
@@ -1130,16 +730,16 @@ try {
     );
     interactiveViewer.dispose();
 
-    // P2-3: subagent_continue 复用同 ID 后，完成态摘要字段变化必须自动穿透 detailCache
+    // P2-3: 同 ID 的 bg_result 更新完成态摘要后，字段变化必须自动穿透 detailCache
     let dynamicTurns = 1;
     let dynamicConclusion = "第一轮完成结论";
     let dynamicLoads = 0;
     const contViewer = createSubagentViewerComponent({
-      listRuns: () => [{ id: "cont-1", provider: "j0k3r", title: "续跑任务", agent: "explore", status: "completed", turns: dynamicTurns, summary: dynamicConclusion, toolCallIds: [] }],
+      listRuns: () => [{ id: "cont-1", provider: "bg-delegate", title: "续跑任务", agent: "explore", status: "completed", turns: dynamicTurns, summary: dynamicConclusion, toolCallIds: [] }],
       loadDetail: () => {
         dynamicLoads += 1;
         return {
-          summary: { id: "cont-1", provider: "j0k3r", title: "续跑任务", agent: "explore", status: "completed", turns: dynamicTurns, summary: dynamicConclusion, toolCallIds: [] },
+          summary: { id: "cont-1", provider: "bg-delegate", title: "续跑任务", agent: "explore", status: "completed", turns: dynamicTurns, summary: dynamicConclusion, toolCallIds: [] },
           sourceLabel: "sqlite:snapshot",
           items: [{ kind: "assistant", text: dynamicConclusion }],
         };
@@ -1155,7 +755,7 @@ try {
     const updatedCont = contViewer.render(90).map(stripAnsi);
     contViewer.dispose();
     check(
-      "V-SUB-05b subagent_continue 同 ID 摘要变化自动失效 Viewer 详情缓存",
+      "V-SUB-05b 同 ID 摘要变化自动失效 Viewer 详情缓存",
       dynamicLoads === 2 &&
         firstCont.some((l) => l.includes("第一轮完成结论")) &&
         sameCont.some((l) => l.includes("第一轮完成结论")) &&
@@ -1171,7 +771,7 @@ try {
     const uxRuns = [
       {
         id: "ux-done",
-        provider: "j0k3r",
+        provider: "bg-delegate",
         title: "长轨迹完成任务",
         agent: "explore",
         status: "completed",
@@ -1179,7 +779,7 @@ try {
       },
       {
         id: "ux-live",
-        provider: "j0k3r",
+        provider: "bg-delegate",
         title: "运行中任务",
         agent: "explore",
         status: "running",
@@ -1253,8 +853,8 @@ try {
 
     // P2 防退化回归：(a) 短完成任务向下滚轮不误激活 followTail，随后 Ctrl+O 仍留在顶部；(b) 切任务不把 A 的 think:1 展开串到 B
     const isoRuns = [
-      { id: "iso-a", provider: "j0k3r", title: "任务 A", agent: "explore", status: "completed", toolCallIds: [] },
-      { id: "iso-b", provider: "j0k3r", title: "任务 B", agent: "explore", status: "completed", toolCallIds: [] },
+      { id: "iso-a", provider: "bg-delegate", title: "任务 A", agent: "explore", status: "completed", toolCallIds: [] },
+      { id: "iso-b", provider: "bg-delegate", title: "任务 B", agent: "explore", status: "completed", toolCallIds: [] },
     ];
     const isoDetails = new Map([
       [
@@ -1412,7 +1012,7 @@ try {
               {
                 type: "toolCall",
                 id: "tc-agent-5d",
-                name: "subagent_run",
+                name: "bg_delegate",
                 arguments: { agent: "explore", name: "Subagent 探查任务", task: "Inspect repo" },
               },
             ],
@@ -1425,7 +1025,7 @@ try {
             role: "toolResult",
             timestamp: 3500,
             toolCallId: "tc-agent-5d",
-            toolName: "subagent_run",
+            toolName: "bg_delegate",
             content: [{ type: "text", text: "Result ok" }],
             details: { status: "completed", results: [{ id: "agent-1", agent: "explore", status: "completed" }] },
           },
@@ -1433,7 +1033,7 @@ try {
       ]);
 
       const runs5d = store5d.listRuns();
-      const agentSummary = runs5d.find((r) => r.provider === "j0k3r");
+      const agentSummary = runs5d.find((r) => r.provider === "bg-delegate");
       const shellBothSummary = runs5d.find((r) => r.id.endsWith("bg-both"));
       const shellOnlySummary = runs5d.find((r) => r.id.endsWith("bg-cmd-only"));
 
@@ -1556,7 +1156,7 @@ try {
       // P2-2 + gap click: control chars in title must not shift ┆ divider; 3-col divider gap ignores clicks
       const alignRuns = [
         { id: "raw-1", provider: "bg-shell", title: "x\u009b31my\u001bZz\tw", agent: "bg_run", status: "completed", command: "echo a", toolCallIds: [] },
-        { id: "norm-2", provider: "j0k3r", title: "正常标题", agent: "explore", status: "completed", toolCallIds: [] },
+        { id: "norm-2", provider: "bg-delegate", title: "正常标题", agent: "explore", status: "completed", toolCallIds: [] },
       ];
       const alignDetail = {
         summary: alignRuns[0],
@@ -1596,8 +1196,8 @@ try {
       // P2-1/2/3 (round 2): topRow dirty title, dirty bg_result/workflow, mergedTitle command-fallback preservation
       const makeSingleViewer = (title) =>
         createSubagentViewerComponent({
-          listRuns: () => [{ id: "head-1", provider: "j0k3r", title, agent: "explore", status: "completed", toolCallIds: [] }],
-          loadDetail: (id) => ({ summary: { id, provider: "j0k3r", title, agent: "explore", status: "completed", toolCallIds: [] }, items: [], sourceLabel: "test" }),
+          listRuns: () => [{ id: "head-1", provider: "bg-delegate", title, agent: "explore", status: "completed", toolCallIds: [] }],
+          loadDetail: (id) => ({ summary: { id, provider: "bg-delegate", title, agent: "explore", status: "completed", toolCallIds: [] }, items: [], sourceLabel: "test" }),
           theme: mockTheme,
           getHeight: () => 16,
           onClose: () => {},
@@ -1631,25 +1231,25 @@ try {
       const keptTitleRun = partialStore.getRun("bg-title-keep");
       partialStore.ingestToolEvent({
         toolCallId: "tc-sub-keep",
-        toolName: "subagent_run",
+        toolName: "bg_delegate",
         isPartial: false,
         result: {
           details: {
-            task: { id: "sub-keep-1", agent: "explore", display_name: "研究中文布局", status: "completed" },
+            task: { id: "sub-keep-1", name: "研究中文布局", status: "completed", endTime: Date.parse("2026-11-30T00:00:10.000Z"), delegate: { route: { qualifiedId: "gpt-6" } } },
           },
         },
         timestamp: "2026-11-30T00:00:10.000Z",
       });
       partialStore.ingestToolEvent({
         toolCallId: "tc-sub-status",
-        toolName: "subagent_status",
+        toolName: "bg_status",
         result: {
           details: {
             task: {
               id: "sub-keep-1",
-              agent: "explore",
+              name: "研究中文布局",
               status: "running",
-              last_activity_at: "2026-11-30T00:01:00.000Z",
+              startTime: Date.parse("2026-11-30T00:00:01.000Z"),
             },
           },
         },
@@ -1658,16 +1258,16 @@ try {
       const keptSubRun = partialStore.getRun("sub-keep-1");
       const pureCtrlRun = {
         id: "head-1",
-        provider: "j0k3r",
+        provider: "bg-delegate",
         title: "\u001b]8;;url\u001b[32m",
         agent: "explore",
         status: "completed",
         toolCallIds: [],
       };
       const pureCtrlRows = makeSingleViewer("\u001b]8;;url\u001b[32m").render(100);
-      const pureCtrlCompactCard = renderSubagentCompactRow(pureCtrlRun, "subagent_run", {}, mockTheme, 80);
-      const pureCtrlInlineCard = renderSubagentInlineExpanded(pureCtrlRun, "subagent_run", {}, undefined, false, mockTheme, 80);
-      const pureCtrlAuxCard = cardMod.renderSubagentAuxExpanded("subagent_status", pureCtrlRun, undefined, mockTheme, 80);
+      const pureCtrlCompactCard = renderSubagentCompactRow(pureCtrlRun, "bg_delegate", {}, mockTheme, 80);
+      const pureCtrlInlineCard = renderSubagentInlineExpanded(pureCtrlRun, "bg_delegate", {}, undefined, false, mockTheme, 80);
+      const pureCtrlAuxCard = cardMod.renderSubagentAuxExpanded("bg_status", pureCtrlRun, undefined, mockTheme, 80);
 
       partialStore.ingestToolEvent({
         toolCallId: "tc-cmd-keep-1",
@@ -1686,18 +1286,18 @@ try {
 
       partialStore.ingestToolEvent({
         toolCallId: "tc-agent-keep-1",
-        toolName: "subagent_run",
+        toolName: "bg_delegate",
         isPartial: true,
-        result: { details: { task: { id: "sub-agent-keep-1", agent: "explore", status: "running" } } },
+        result: { details: { task: { id: "sub-agent-keep-1", status: "running", delegate: { directive: { text: "仅含指令的委托" } } } } },
         timestamp: "2026-11-30T00:02:10.000Z",
       });
       partialStore.ingestToolEvent({
         toolCallId: "tc-agent-keep-1",
-        toolName: "subagent_status",
+        toolName: "bg_status",
         result: { details: { task: { id: "sub-agent-keep-1", status: "completed" } } },
         timestamp: "2026-11-30T00:02:15.000Z",
       });
-      const keptAgentOnlyTitle = partialStore.getRun("sub-agent-keep-1");
+      const keptDirectiveOnlyTitle = partialStore.getRun("sub-agent-keep-1");
 
       // Empty-filter screen when no shells exist
       const onlyAgentViewer = createSubagentViewerComponent({
@@ -1794,7 +1394,7 @@ try {
           keptTitleRun?.command === longCmd &&
           keptSubRun?.title === "研究中文布局" &&
           keptCmdOnlyTitle?.title === "bash scripts/check.sh" &&
-          keptAgentOnlyTitle?.title === "explore" &&
+          keptDirectiveOnlyTitle?.title === "仅含指令的委托" &&
           Boolean(pureCtrlRows[0]?.includes("head-1")) &&
           Boolean(pureCtrlRows[2]?.includes("head-1")) &&
           !nonSgrRe.test(pureCtrlRows.join("\n")) &&
@@ -1805,123 +1405,12 @@ try {
           !nonSgrRe.test([pureCtrlCompactCard, ...pureCtrlInlineCard, ...pureCtrlAuxCard].join("\n")),
       };
 
-      check("V-SUB-05d 终端控制转义剥离、分栏 ┆ 分隔、bg-shell 命令块呈现与 f 过滤", Object.values(checks5d).every(Boolean), JSON.stringify({ checks5d, widthOverflow5d: widthOverflow5d.slice(0, 2) }));
+      check("V-SUB-05d 终端控制转义剥离、分栏 ┆ 分隔、bg-shell 命令块呈现与 f 过滤", Object.values(checks5d).every(Boolean), JSON.stringify({ checks5d, widthOverflow5d: widthOverflow5d.slice(0, 2), keptTitle: [keptTitleRun?.title, keptSubRun?.title, keptDirectiveOnlyTitle?.title, keptCmdOnlyTitle?.title] }));
     } finally {
       rmSync(tmpRoot, { recursive: true, force: true });
     }
   }
 
-  // V-SUB-06: HostGuard 隔离 pi-subagents-j0k3r SGR 鼠标劫持并支持完全还原
-  {
-    class FakeTuiBase {
-      constructor() {
-        this.inputListeners = new Set();
-      }
-      handleTerminalInput(data) {
-        for (const fn of this.inputListeners) {
-          const r = fn(data);
-          if (r?.consume) return { consumedBy: "listener" };
-        }
-        return { passedThrough: data };
-      }
-    }
-    class FakeTuiAltScreen extends FakeTuiBase {}
-    class FakeCustomMessage {
-      constructor(message) {
-        this.message = message;
-        this.children = [];
-      }
-      addChild(c) {
-        this.children.push(c);
-      }
-      removeChild(c) {
-        this.children = this.children.filter((x) => x !== c);
-      }
-      rebuild() {
-        this.defaultBuilt = true;
-      }
-    }
-
-    const origTermDesc = Object.getOwnPropertyDescriptor(FakeTuiBase.prototype, "handleTerminalInput");
-    const origRebuildDesc = Object.getOwnPropertyDescriptor(FakeCustomMessage.prototype, "rebuild");
-
-    let j0k3rCalls = 0;
-    // 构造精确包含 j0k3r background-widget 源码特征的模拟器
-    const fakeJ0k3rListener = (data) => {
-      const widgetInputSuspensions = new Set();
-      const handleTerminalInput = (d) => d;
-      const showSubagentsPanel = () => {};
-      void widgetInputSuspensions;
-      void handleTerminalInput;
-      void showSubagentsPanel;
-      j0k3rCalls += 1;
-      if (data.startsWith("\u001b[<0;")) return { consume: true };
-      return undefined;
-    };
-    let splitPaneClicks = 0;
-    const fakeSplitPaneListener = (data) => {
-      if (data.startsWith("\u001b[<0;")) splitPaneClicks += 1;
-      return undefined;
-    };
-
-    const host = new FakeTuiBase();
-    host.inputListeners.add(fakeJ0k3rListener);
-    host.inputListeners.add(fakeSplitPaneListener);
-
-    const guardStore = new SubagentStore({ cwd: tmp, j0k3rDbPath: join(tmp, "absent.sqlite"), env: {}, scanRecentBgDirs: false });
-    const openedTargets = [];
-    const disposeGuard = installSubagentHostGuards({
-      store: guardStore,
-      openViewer: (id) => {
-        openedTargets.push(id);
-      },
-      getTheme: () => mockTheme,
-      altScreenCtor: FakeTuiAltScreen,
-      customMessageCtor: FakeCustomMessage,
-    });
-
-    const clickRes = host.handleTerminalInput("\u001b[<0;35;12M");
-    const keyRes = host.handleTerminalInput("\u001b[B");
-    const listenerIdentityKept = host.inputListeners.has(fakeJ0k3rListener);
-    const deleteSucceeded = host.inputListeners.delete(fakeJ0k3rListener);
-    host.inputListeners.add(fakeJ0k3rListener);
-
-    const cmSub = new FakeCustomMessage({
-      customType: "subagent-completion",
-      details: { task: { id: "cm-1", agent: "explore", display_name: "完成通知测试", status: "completed", result: "完成" } },
-    });
-    cmSub.rebuild();
-    const cmLines = cmSub.customComponent.render(70);
-    cmSub.customComponent.handleMouse({ type: "click", button: "left" });
-
-    const cmOther = new FakeCustomMessage({ customType: "other-ext", content: "keep" });
-    cmOther.rebuild();
-
-    disposeGuard();
-    const termRestored = Object.getOwnPropertyDescriptor(FakeTuiBase.prototype, "handleTerminalInput")?.value === origTermDesc.value;
-    const rebuildRestored = Object.getOwnPropertyDescriptor(FakeCustomMessage.prototype, "rebuild")?.value === origRebuildDesc.value;
-    const listenerRestored = host.inputListeners.has(fakeJ0k3rListener) && host.inputListeners.has(fakeSplitPaneListener);
-
-    check(
-      "V-SUB-06 HostGuard 仅吞掉 j0k3r 的 SGR 左键劫持、无边框化 completion 并完整还原",
-      isJ0k3rBackgroundWidgetListener(fakeJ0k3rListener) &&
-        !isJ0k3rBackgroundWidgetListener(fakeSplitPaneListener) &&
-        clickRes?.passedThrough === "\u001b[<0;35;12M" &&
-        splitPaneClicks === 1 &&
-        j0k3rCalls === 1 && // 只在键盘 \u001b[B 时调用了一次
-        keyRes?.passedThrough === "\u001b[B" &&
-        cmLines.length === 1 &&
-        !hasBoxChars(stripAnsi(cmLines[0])) &&
-        openedTargets[0] === "cm-1" &&
-        cmOther.defaultBuilt === true &&
-        listenerIdentityKept &&
-        deleteSucceeded &&
-        termRestored &&
-        rebuildRestored &&
-        listenerRestored,
-      JSON.stringify({ clickRes, splitPaneClicks, j0k3rCalls, openedTargets, listenerIdentityKept, deleteSucceeded, termRestored, rebuildRestored, listenerRestored }),
-    );
-  }
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

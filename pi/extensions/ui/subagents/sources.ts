@@ -1,6 +1,4 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
-import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { displayWidth, sanitizeInlineText, sanitizeTerminalText, truncateDisplayWidth } from "../transcript-state.js";
 import type {
@@ -12,7 +10,6 @@ import type {
 } from "./types.js";
 import { isActiveSubagentStatus, isSubagentTool } from "./types.js";
 
-const require = createRequire(import.meta.url);
 const MAX_JSONL_BYTES = 1024 * 1024;
 const MAX_ITEM_TEXT_CHARS = 8000;
 const MAX_ARGS_TEXT_CHARS = 1200;
@@ -20,30 +17,6 @@ const MAX_SEED_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_LOG_TAIL_BYTES = 128 * 1024;
 const MAX_RECENT_BG_DIRS = 3;
 const MAX_SESSION_BG_DIRS = 16;
-
-interface SqliteStatementLike {
-	all(...params: unknown[]): unknown[];
-}
-
-interface SqliteDatabaseLike {
-	prepare(sql: string): SqliteStatementLike;
-	close(): void;
-}
-
-type SqliteConstructor = new (file: string, options?: { readOnly?: boolean }) => SqliteDatabaseLike;
-
-let cachedSqliteCtor: SqliteConstructor | null | undefined;
-
-function loadSqliteCtor(): SqliteConstructor | undefined {
-	if (cachedSqliteCtor !== undefined) return cachedSqliteCtor ?? undefined;
-	try {
-		const mod = require("node:sqlite") as { DatabaseSync?: SqliteConstructor };
-		cachedSqliteCtor = typeof mod.DatabaseSync === "function" ? mod.DatabaseSync : null;
-	} catch {
-		cachedSqliteCtor = null;
-	}
-	return cachedSqliteCtor ?? undefined;
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -155,82 +128,6 @@ function summarizeArgsBlock(args: unknown, inlineSummary?: string): string | und
 		}
 	}
 	return boundText(lines.join("\n"), MAX_ARGS_TEXT_CHARS);
-}
-
-function parseTrailList(raw: unknown): string[] | undefined {
-	if (!isRecord(raw)) return undefined;
-	const items: string[] = [];
-	if (Array.isArray(raw.trail)) {
-		for (const entry of raw.trail) {
-			const text =
-				typeof entry === "string"
-					? asInline(entry, 160)
-					: isRecord(entry)
-						? asInline(entry.label, 160)
-						: undefined;
-			if (text) items.push(text);
-		}
-	}
-	if (isRecord(raw.current)) {
-		const cur = asInline(raw.current.label, 160);
-		if (cur && items[items.length - 1] !== cur) items.push(cur);
-	}
-	return items.length > 0 ? items.slice(-12) : undefined;
-}
-
-function normalizeJ0k3rTask(
-	task: Record<string, unknown>,
-	toolCallId?: string,
-	fallbackTimestamp?: string,
-): SubagentRunSummary | undefined {
-	const id = asNonEmptyString(task.id);
-	if (!id) return undefined;
-	const agent = asInline(task.agent, 52) ?? "subagent";
-	const displayName = asInline(task.display_name, 80);
-	const taskPrompt = asNonEmptyString(task.task);
-	const title = displayName ?? asInline(taskPrompt, 52) ?? agent;
-	const usage = isRecord(task.usage) ? task.usage : undefined;
-	const liveTrail = parseTrailList(task.live_activity);
-	const currentLabel =
-		isRecord(task.live_activity) && isRecord(task.live_activity.current)
-			? asInline(task.live_activity.current.label, 96)
-			: undefined;
-	const status = normalizeSubagentStatus(task.status, task.ended_at ? "completed" : "running");
-	const summary = asNonEmptyString(task.result) ?? asNonEmptyString(task.output_preview);
-	const error = asNonEmptyString(task.error);
-	const createdAt = isoFromEpochOrString(task.created_at) ?? fallbackTimestamp;
-	const startedAt = isoFromEpochOrString(task.started_at) ?? fallbackTimestamp;
-	const endedAt = isoFromEpochOrString(task.ended_at) ?? (!isActiveSubagentStatus(status) ? fallbackTimestamp : undefined);
-	const lastActivityAt =
-		isoFromEpochOrString(task.last_activity_at) ?? endedAt ?? fallbackTimestamp ?? startedAt;
-	return {
-		id,
-		provider: "j0k3r",
-		title,
-		agent,
-		status,
-		...(asNonEmptyString(task.effective_mode ?? task.mode) ? { mode: asNonEmptyString(task.effective_mode ?? task.mode) } : {}),
-		...(asNonEmptyString(task.model) ? { model: asNonEmptyString(task.model) } : {}),
-		...(asNonEmptyString(task.effort) ? { effort: asNonEmptyString(task.effort) } : {}),
-		...(taskPrompt ? { task: taskPrompt } : {}),
-		...(createdAt ? { createdAt } : {}),
-		...(startedAt ? { startedAt } : {}),
-		...(endedAt ? { endedAt } : {}),
-		...(lastActivityAt ? { lastActivityAt } : {}),
-		...(currentLabel ?? asInline(task.last_activity, 96)
-			? { lastActivity: currentLabel ?? asInline(task.last_activity, 96) }
-			: {}),
-		...(asFiniteNumber(usage?.turns) !== undefined ? { turns: asFiniteNumber(usage?.turns) } : {}),
-		...(asFiniteNumber(usage?.cost) !== undefined ? { cost: asFiniteNumber(usage?.cost) } : {}),
-		...(asFiniteNumber(usage?.contextTokens) !== undefined ? { contextTokens: asFiniteNumber(usage?.contextTokens) } : {}),
-		...(error ? { error } : {}),
-		...(summary ? { summary } : {}),
-		...(asNonEmptyString(task.nested_session_path) ? { sessionPath: asNonEmptyString(task.nested_session_path) } : {}),
-		...(asNonEmptyString(task.cwd) ? { cwd: asNonEmptyString(task.cwd) } : {}),
-		...(asNonEmptyString(task.session_id) ? { sessionId: asNonEmptyString(task.session_id) } : {}),
-		toolCallIds: toolCallId ? [toolCallId] : [],
-		...(liveTrail ? { liveTrail } : {}),
-	};
 }
 
 function inferBgProvider(toolName: string, task: Record<string, unknown>, details?: Record<string, unknown>): SubagentProvider {
@@ -410,83 +307,6 @@ export function extractSubagentFromTool(input: {
 	const failed = Boolean(isError || resultObj?.isError);
 	const all: SubagentRunSummary[] = [];
 
-	if (lower.startsWith("subagent_")) {
-		const candidateTasks: Record<string, unknown>[] = [];
-		const seenIds = new Set<string>();
-		const pushCandidate = (rawTask: Record<string, unknown>) => {
-			const id = asNonEmptyString(rawTask.id);
-			if (!id || seenIds.has(id)) return;
-			seenIds.add(id);
-			candidateTasks.push(rawTask);
-		};
-		if (details && isRecord(details.task)) pushCandidate(details.task);
-		if (details && Array.isArray(details.tasks)) {
-			for (const entry of details.tasks) if (isRecord(entry)) pushCandidate(entry);
-		}
-		if (details && Array.isArray(details.results)) {
-			for (const entry of details.results) {
-				if (!isRecord(entry)) continue;
-				if (isRecord(entry.task)) pushCandidate(entry.task);
-				else if (asNonEmptyString(entry.id)) pushCandidate(entry);
-			}
-		}
-		if (details && Array.isArray(details.members)) {
-			for (const entry of details.members) {
-				if (!isRecord(entry)) continue;
-				const memberId = asNonEmptyString(entry.task_id ?? entry.id);
-				if (!memberId || seenIds.has(memberId)) continue;
-				pushCandidate({
-					...entry,
-					id: memberId,
-					status: entry.state ?? entry.status,
-					mode: entry.effective_mode ?? entry.mode,
-					...(entry.display_name === undefined && argsObj?.display_name !== undefined
-						? { display_name: argsObj.display_name }
-						: {}),
-					...(entry.task === undefined && argsObj?.task !== undefined ? { task: argsObj.task } : {}),
-				});
-			}
-		}
-		for (const rawTask of candidateTasks) {
-			const norm = normalizeJ0k3rTask(rawTask, toolCallId, timestamp);
-			if (norm) all.push(norm);
-		}
-		if (all.length > 0) return { primary: all[0], all };
-
-		if (lower === "subagent_run" || lower === "subagent_continue") {
-			const singleDetailsId =
-				Array.isArray(details?.task_ids) && details.task_ids.length === 1
-					? asNonEmptyString(details.task_ids[0])
-					: undefined;
-			const taskId = asNonEmptyString(argsObj?.task_id ?? argsObj?.taskId) ?? singleDetailsId;
-			const id = taskId ?? `tool:${toolCallId}`;
-			const agent = asInline(argsObj?.agent, 52) ?? "subagent";
-			const taskText = asNonEmptyString(argsObj?.task ?? argsObj?.message);
-			const title =
-				asInline(argsObj?.display_name ?? argsObj?.name, 80) ??
-				asInline(taskText, 52) ??
-				agent;
-			const status: SubagentRunStatus = failed ? "failed" : isPartial === false && result !== undefined ? "completed" : "running";
-			const text = extractToolContentText(result);
-			const fallback: SubagentRunSummary = {
-				id,
-				provider: "j0k3r",
-				title,
-				agent,
-				status,
-				...(asNonEmptyString(argsObj?.mode) ? { mode: asNonEmptyString(argsObj?.mode) } : {}),
-				...(asNonEmptyString(argsObj?.model) ? { model: asNonEmptyString(argsObj?.model) } : {}),
-				...(asNonEmptyString(argsObj?.effort) ? { effort: asNonEmptyString(argsObj?.effort) } : {}),
-				...(taskText ? { task: taskText } : {}),
-				...(timestamp ? { createdAt: timestamp, startedAt: timestamp, lastActivityAt: timestamp } : {}),
-				...(text && status !== "running" ? { summary: text } : {}),
-				toolCallIds: [toolCallId],
-			};
-			return { primary: fallback, all: [fallback] };
-		}
-		return { all: [] };
-	}
-
 	const taskObj = details && isRecord(details.task) ? details.task : undefined;
 	if (taskObj) {
 		const provider = inferBgProvider(lower, taskObj, details);
@@ -549,7 +369,7 @@ export function extractSubagentFromTool(input: {
 		const model =
 			asNonEmptyString(route?.qualified_id ?? route?.qualifiedId) ??
 			(asNonEmptyString(route?.provider) && asNonEmptyString(route?.model)
-				? `${route.provider}/${route.model}`
+				? `${route?.provider}/${route?.model}`
 				: asNonEmptyString(route?.model));
 		const text = extractToolContentText(result);
 		const shellCommand = provider === "bg-shell" ? asNonEmptyString(argsObj?.command) : undefined;
@@ -618,33 +438,6 @@ export function extractSubagentFromTool(input: {
 	return { all: [] };
 }
 
-export function extractSubagentFromCustomMessage(
-	customType: unknown,
-	details: unknown,
-	content?: unknown,
-	timestamp?: string,
-): SubagentRunSummary | undefined {
-	if (customType !== "subagent-completion") return undefined;
-	const detailObj = isRecord(details) ? details : undefined;
-	const taskObj = detailObj && isRecord(detailObj.task) ? detailObj.task : detailObj;
-	if (!taskObj) return undefined;
-	const norm = normalizeJ0k3rTask(taskObj, undefined, timestamp);
-	if (norm) return norm;
-	const fallbackText = typeof content === "string" ? content.trim() : "";
-	const id = asNonEmptyString(taskObj.id);
-	if (!id) return undefined;
-	return {
-		id,
-		provider: "j0k3r",
-		title: asInline(taskObj.display_name ?? taskObj.agent, 72) ?? asInline(id, 72) ?? "subagent",
-		agent: asInline(taskObj.agent, 52) ?? "subagent",
-		status: normalizeSubagentStatus(taskObj.status, "completed"),
-		...(fallbackText ? { summary: fallbackText } : {}),
-		...(timestamp ? { endedAt: timestamp, lastActivityAt: timestamp } : {}),
-		toolCallIds: [],
-	};
-}
-
 export function extractSessionSubagents(entries: readonly unknown[]): SubagentRunSummary[] {
 	const callById = new Map<string, { toolName: string; args?: unknown; timestamp?: string }>();
 	const out: SubagentRunSummary[] = [];
@@ -652,18 +445,8 @@ export function extractSessionSubagents(entries: readonly unknown[]): SubagentRu
 	for (const rawEntry of entries) {
 		if (!isRecord(rawEntry)) continue;
 		const entryTs = asNonEmptyString(rawEntry.timestamp);
-		if (rawEntry.type === "custom_message") {
-			const summary = extractSubagentFromCustomMessage(rawEntry.customType, rawEntry.details, rawEntry.content, entryTs);
-			if (summary) out.push(summary);
-			continue;
-		}
 		if (rawEntry.type !== "message" || !isRecord(rawEntry.message)) continue;
 		const msg = rawEntry.message;
-		if (msg.role === "custom") {
-			const summary = extractSubagentFromCustomMessage(msg.customType, msg.details, msg.content, entryTs);
-			if (summary) out.push(summary);
-			continue;
-		}
 		if (msg.role === "assistant" && Array.isArray(msg.content)) {
 			for (const part of msg.content) {
 				if (!isRecord(part) || part.type !== "toolCall") continue;
@@ -704,121 +487,6 @@ export function extractSessionSubagents(entries: readonly unknown[]): SubagentRu
 		out.push(...extracted.all);
 	}
 	return out;
-}
-
-export function resolveJ0k3rHistoryDbPath(env: Record<string, string | undefined> = process.env): string {
-	if (env.PI_SUBAGENTS_HISTORY_DB_PATH) return resolve(env.PI_SUBAGENTS_HISTORY_DB_PATH);
-	const homeDir = env.PI_SUBAGENTS_HISTORY_HOME
-		? resolve(env.PI_SUBAGENTS_HISTORY_HOME)
-		: join(env.XDG_DATA_HOME ? resolve(env.XDG_DATA_HOME) : join(env.HOME ?? homedir(), ".local", "share"), "pi", "subagents");
-	return join(homeDir, "subagents-history.sqlite");
-}
-
-const J0K3R_METADATA_COLUMNS = `
-	id, display_name, cwd, agent, mode, status, task, created_at,
-	session_id, nested_session_path, started_at, ended_at,
-	last_activity_at, last_activity, output_preview,
-	usage_cost, usage_context_tokens, usage_turns,
-	model, effort, error, result
-`;
-
-function rowToJ0k3rSummary(row: Record<string, unknown>): SubagentRunSummary | undefined {
-	const id = asNonEmptyString(row.id);
-	if (!id) return undefined;
-	const agent = asInline(row.agent, 52) ?? "subagent";
-	const displayName = asInline(row.display_name, 80);
-	const taskPrompt = asNonEmptyString(row.task);
-	const title = displayName ?? asInline(taskPrompt, 52) ?? agent;
-	const summary = asNonEmptyString(row.result) ?? asNonEmptyString(row.output_preview);
-	return {
-		id,
-		provider: "j0k3r",
-		title,
-		agent,
-		status: normalizeSubagentStatus(row.status, row.ended_at ? "completed" : "running"),
-		...(asNonEmptyString(row.mode) ? { mode: asNonEmptyString(row.mode) } : {}),
-		...(asNonEmptyString(row.model) ? { model: asNonEmptyString(row.model) } : {}),
-		...(asNonEmptyString(row.effort) ? { effort: asNonEmptyString(row.effort) } : {}),
-		...(taskPrompt ? { task: taskPrompt } : {}),
-		...(asNonEmptyString(row.created_at) ? { createdAt: asNonEmptyString(row.created_at) } : {}),
-		...(asNonEmptyString(row.started_at) ? { startedAt: asNonEmptyString(row.started_at) } : {}),
-		...(asNonEmptyString(row.ended_at) ? { endedAt: asNonEmptyString(row.ended_at) } : {}),
-		...(asNonEmptyString(row.last_activity_at) ? { lastActivityAt: asNonEmptyString(row.last_activity_at) } : {}),
-		...(asInline(row.last_activity, 96) ? { lastActivity: asInline(row.last_activity, 96) } : {}),
-		...(asFiniteNumber(row.usage_turns) !== undefined ? { turns: asFiniteNumber(row.usage_turns) } : {}),
-		...(asFiniteNumber(row.usage_cost) !== undefined ? { cost: asFiniteNumber(row.usage_cost) } : {}),
-		...(asFiniteNumber(row.usage_context_tokens) !== undefined
-			? { contextTokens: asFiniteNumber(row.usage_context_tokens) }
-			: {}),
-		...(asNonEmptyString(row.error) ? { error: asNonEmptyString(row.error) } : {}),
-		...(summary ? { summary } : {}),
-		...(asNonEmptyString(row.nested_session_path) ? { sessionPath: asNonEmptyString(row.nested_session_path) } : {}),
-		...(asNonEmptyString(row.cwd) ? { cwd: asNonEmptyString(row.cwd) } : {}),
-		...(asNonEmptyString(row.session_id) ? { sessionId: asNonEmptyString(row.session_id) } : {}),
-		toolCallIds: [],
-	};
-}
-
-function openReadOnlySqlite(dbPath: string): SqliteDatabaseLike | undefined {
-	if (!existsSync(dbPath)) return undefined;
-	const Sqlite = loadSqliteCtor();
-	if (!Sqlite) return undefined;
-	try {
-		return new Sqlite(dbPath, { readOnly: true });
-	} catch {
-		return undefined;
-	}
-}
-
-export function readJ0k3rSessionSummaries(options: {
-	cwd?: string;
-	sessionId?: string;
-	knownTaskIds?: readonly string[];
-	limit?: number;
-	dbPath?: string;
-	env?: Record<string, string | undefined>;
-}): SubagentRunSummary[] {
-	const dbPath = options.dbPath ?? resolveJ0k3rHistoryDbPath(options.env);
-	const db = openReadOnlySqlite(dbPath);
-	if (!db) return [];
-	const limit = Math.max(1, options.limit ?? 80);
-	const knownIds = [...new Set((options.knownTaskIds ?? []).filter((id) => Boolean(id) && !id.startsWith("tool:")))];
-	try {
-		const conditions: string[] = [];
-		const params: unknown[] = [];
-		if (options.cwd && options.sessionId) {
-			conditions.push("(cwd = ? AND session_id = ?)");
-			params.push(options.cwd, options.sessionId);
-		}
-		if (knownIds.length > 0) {
-			conditions.push(`id IN (${knownIds.map(() => "?").join(", ")})`);
-			params.push(...knownIds);
-		}
-		if (conditions.length === 0) return [];
-		const sql = `
-			SELECT ${J0K3R_METADATA_COLUMNS}
-			FROM subagent_tasks
-			WHERE ${conditions.join(" OR ")}
-			ORDER BY COALESCE(last_activity_at, started_at, created_at) DESC, created_at DESC, id DESC
-			LIMIT ?
-		`;
-		const rows = db.prepare(sql).all(...params, limit);
-		const out: SubagentRunSummary[] = [];
-		for (const row of rows) {
-			if (!isRecord(row)) continue;
-			const parsed = rowToJ0k3rSummary(row);
-			if (parsed) out.push(parsed);
-		}
-		return out;
-	} catch {
-		return [];
-	} finally {
-		try {
-			db.close();
-		} catch {
-			// Ignore sqlite close failure.
-		}
-	}
 }
 
 function extractJsonDirective(raw: string): string | undefined {
@@ -969,242 +637,6 @@ function readBoundedUtf8(filePath: string, maxBytes: number, fromTail: boolean):
 	}
 }
 
-function snapshotToTimelineItems(snapshot: Record<string, unknown>): SubagentTimelineItem[] {
-	if (!Array.isArray(snapshot.items)) return [];
-	const items: SubagentTimelineItem[] = [];
-	const toolByKey = new Map<string, number>();
-
-	for (const entry of snapshot.items) {
-		if (!isRecord(entry) || typeof entry.type !== "string") continue;
-		switch (entry.type) {
-			case "attempt":
-				if (typeof entry.attempt === "number") items.push({ kind: "attempt", attempt: entry.attempt });
-				break;
-			case "user": {
-				const text = asNonEmptyString(entry.text);
-				if (text) {
-					items.push({
-						kind: "user",
-						...(asNonEmptyString(entry.label) ? { label: asNonEmptyString(entry.label) } : {}),
-						text: boundText(text),
-					});
-				}
-				break;
-			}
-			case "assistant": {
-				const msg = isRecord(entry.message) ? entry.message : undefined;
-				const content = Array.isArray(msg?.content) ? msg.content : [];
-				for (const part of content) {
-					if (!isRecord(part) || typeof part.type !== "string") continue;
-					if (part.type === "thinking") {
-						const t = asNonEmptyString(part.thinking ?? part.text);
-						if (t) items.push({ kind: "thinking", text: boundText(t) });
-					} else if (part.type === "text") {
-						const t = asNonEmptyString(part.text);
-						if (t) items.push({ kind: "assistant", text: boundText(t) });
-					} else if (part.type === "toolCall") {
-						const id = asNonEmptyString(part.id);
-						const name = asNonEmptyString(part.name) ?? "tool";
-						const argsSummary = summarizeArgsInline(part.arguments);
-						const argsText = summarizeArgsBlock(part.arguments, argsSummary);
-						const idx = items.length;
-						items.push({
-							kind: "tool",
-							...(id ? { id } : {}),
-							name,
-							...(argsSummary ? { argsSummary } : {}),
-							...(argsText ? { argsText } : {}),
-							status: "completed",
-						});
-						if (id) toolByKey.set(id, idx);
-					}
-				}
-				const errMsg = asNonEmptyString(msg?.errorMessage);
-				if (errMsg) items.push({ kind: "error", text: boundText(errMsg) });
-				break;
-			}
-			case "tool": {
-				const id = asNonEmptyString(entry.id);
-				const name = asNonEmptyString(entry.name) ?? "tool";
-				const argsSummary = summarizeArgsInline(entry.arguments);
-				const argsText = summarizeArgsBlock(entry.arguments, argsSummary);
-				const output = boundText(extractToolContentText(entry.result));
-				const statusStr = String(entry.status ?? "completed");
-				const status: "running" | "completed" | "failed" =
-					statusStr === "running" || statusStr === "pending"
-						? "running"
-						: statusStr === "failed" || Boolean(isRecord(entry.result) && entry.result.isError)
-							? "failed"
-							: "completed";
-				const existingIdx = id ? toolByKey.get(id) : undefined;
-				if (existingIdx !== undefined) {
-					const prev = items[existingIdx];
-					if (prev && prev.kind === "tool") {
-						items[existingIdx] = {
-							...prev,
-							status,
-							...(argsSummary && !prev.argsSummary ? { argsSummary } : {}),
-							...(argsText && !prev.argsText ? { argsText } : {}),
-							...(output ? { output } : {}),
-						};
-						break;
-					}
-				}
-				const idx = items.length;
-				items.push({
-					kind: "tool",
-					...(id ? { id } : {}),
-					name,
-					...(argsSummary ? { argsSummary } : {}),
-					...(argsText ? { argsText } : {}),
-					status,
-					...(output ? { output } : {}),
-				});
-				if (id) toolByKey.set(id, idx);
-				break;
-			}
-			case "tool_result": {
-				const out = boundText(extractToolContentText(entry.result));
-				const isErr = Boolean(isRecord(entry.result) && entry.result.isError);
-				if (out) {
-					items.push({
-						kind: "tool",
-						name: asNonEmptyString(entry.name) ?? "result",
-						status: isErr ? "failed" : "completed",
-						output: out,
-					});
-				}
-				break;
-			}
-			case "bash": {
-				const command = asNonEmptyString(entry.command) ?? "";
-				items.push({
-					kind: "bash",
-					command: boundText(command, 400),
-					...(asFiniteNumber(entry.exitCode) !== undefined ? { exitCode: asFiniteNumber(entry.exitCode) } : {}),
-					...(asNonEmptyString(entry.status) ? { status: asNonEmptyString(entry.status) } : {}),
-					...(asNonEmptyString(entry.output) ? { output: boundText(asNonEmptyString(entry.output)) } : {}),
-				});
-				break;
-			}
-			case "custom": {
-				const text = asNonEmptyString(entry.fallbackText);
-				if (text) {
-					items.push({
-						kind: "status",
-						text: boundText(`[${asNonEmptyString(entry.customType) ?? "custom"}] ${text}`),
-						severity: "info",
-					});
-				}
-				break;
-			}
-			case "status": {
-				const text = asNonEmptyString(entry.text);
-				if (text) {
-					const sev = entry.severity;
-					items.push({
-						kind: "status",
-						text: boundText(text),
-						...(sev === "info" || sev === "success" || sev === "warning" ? { severity: sev } : {}),
-					});
-				}
-				break;
-			}
-			case "error": {
-				const text = asNonEmptyString(entry.text);
-				if (text) items.push({ kind: "error", text: boundText(text) });
-				break;
-			}
-		}
-	}
-	return items;
-}
-
-function buildFallbackItems(summary: SubagentRunSummary, extraPrompt?: string, extraTranscript?: string): SubagentTimelineItem[] {
-	const items: SubagentTimelineItem[] = [];
-	const prompt = extraPrompt ?? summary.task;
-	if (prompt) items.push({ kind: "user", label: "task", text: boundText(prompt) });
-	if (summary.liveTrail && summary.liveTrail.length > 0) {
-		for (const step of summary.liveTrail) items.push({ kind: "status", text: step, severity: "info" });
-	}
-	if (extraTranscript) items.push({ kind: "log", text: boundText(extraTranscript) });
-	if (summary.summary) items.push({ kind: "assistant", text: boundText(summary.summary) });
-	if (summary.error) items.push({ kind: "error", text: boundText(summary.error) });
-	return items;
-}
-
-export function readJ0k3rTaskDetail(options: {
-	taskId: string;
-	cwd?: string;
-	fallbackSummary?: SubagentRunSummary;
-	dbPath?: string;
-	env?: Record<string, string | undefined>;
-}): SubagentRunDetail | undefined {
-	const dbPath = options.dbPath ?? resolveJ0k3rHistoryDbPath(options.env);
-	const db = openReadOnlySqlite(dbPath);
-	let row: Record<string, unknown> | undefined;
-	if (db) {
-		try {
-			const rows = options.cwd
-				? db.prepare("SELECT * FROM subagent_tasks WHERE cwd = ? AND id = ? LIMIT 1").all(options.cwd, options.taskId)
-				: [];
-			const found = rows.length > 0 ? rows[0] : db.prepare("SELECT * FROM subagent_tasks WHERE id = ? LIMIT 1").all(options.taskId)[0];
-			if (isRecord(found)) row = found;
-		} catch {
-			row = undefined;
-		} finally {
-			try {
-				db.close();
-			} catch {
-				// Ignore sqlite close failure.
-			}
-		}
-	}
-
-	const dbSummary = row ? rowToJ0k3rSummary(row) : undefined;
-	const summary = dbSummary
-		? { ...options.fallbackSummary, ...dbSummary, toolCallIds: options.fallbackSummary?.toolCallIds ?? dbSummary.toolCallIds }
-		: options.fallbackSummary;
-	if (!summary) return undefined;
-
-	if (row && typeof row.thread_snapshot_json === "string" && row.thread_snapshot_json.trim()) {
-		try {
-			const parsed = JSON.parse(row.thread_snapshot_json);
-			if (isRecord(parsed)) {
-				const snapshotItems = snapshotToTimelineItems(parsed);
-				if (snapshotItems.length > 0) {
-					return { summary, items: snapshotItems, sourceLabel: "sqlite:snapshot" };
-				}
-			}
-		} catch {
-			// Fall back to nested session or fallback text.
-		}
-	}
-
-	const sessionPath = summary.sessionPath ?? (row ? asNonEmptyString(row.nested_session_path) : undefined);
-	if (sessionPath && existsSync(sessionPath)) {
-		try {
-			const raw = readBoundedUtf8(sessionPath, MAX_JSONL_BYTES, false).text;
-			const parsedItems = parsePiSessionJsonl(raw);
-			if (parsedItems.length > 0) {
-				if (summary.error && !parsedItems.some((item) => item.kind === "error")) {
-					parsedItems.push({ kind: "error", text: boundText(summary.error) });
-				}
-				return { summary, items: parsedItems, sourceLabel: "session:jsonl" };
-			}
-		} catch {
-			// Fall back to summary fields.
-		}
-	}
-
-	const items = buildFallbackItems(
-		summary,
-		row ? asNonEmptyString(row.prompt) ?? asNonEmptyString(row.continuation_prompt) ?? asNonEmptyString(row.task) : undefined,
-		row ? asNonEmptyString(row.transcript) : undefined,
-	);
-	return { summary, items, sourceLabel: row ? "sqlite:fields" : "memory" };
-}
-
 function readJsonFileSafe(filePath: string): Record<string, unknown> | undefined {
 	try {
 		const parsed = JSON.parse(readFileSync(filePath, "utf8"));
@@ -1232,7 +664,6 @@ export function readBgTaskSummaries(options: {
 			: undefined;
 
 	for (const run of options.knownRuns ?? []) {
-		if (run.provider === "j0k3r") continue;
 		const runBaseCwd = run.cwd ?? options.cwd;
 		const rawMetaPath =
 			run.metadataPath ??
@@ -1389,7 +820,7 @@ export function readBgTaskDetail(options: {
 				asNonEmptyString(outcomeInfo.status),
 				turns !== undefined ? `${turns} turns` : undefined,
 				toolCalls !== undefined ? `${toolCalls} tool calls` : undefined,
-				asNonEmptyString(outcome.error_code) ? `error: ${outcome.error_code}` : undefined,
+				asNonEmptyString(outcome?.error_code) ? `error: ${outcome?.error_code}` : undefined,
 			]
 				.filter(Boolean)
 				.join(" · ");
@@ -1397,7 +828,7 @@ export function readBgTaskDetail(options: {
 				sessionItems.push({
 					kind: "status",
 					text: `outcome: ${statusText}`,
-					severity: outcome.error_code ? "warning" : "success",
+					severity: outcome?.error_code ? "warning" : "success",
 				});
 			}
 		}

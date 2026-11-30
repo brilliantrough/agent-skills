@@ -199,7 +199,7 @@ def main():
             write_fixture("pi/extensions/ui/panels.ts", 'export function panels(ctx) { if (ctx.mode !== "tui") return; }\n')
             write_fixture("pi/extensions/ui/transcript.ts", 'export function install(pi, ctx) { if (ctx.mode !== "tui") return; pi.registerToolRenderer(() => undefined); }\n')
             write_fixture("pi/extensions/ui/transcript-state.ts", 'export const marker = "$";\n')
-            for name in ("types.ts", "sources.ts", "store.ts", "transcript-card.ts", "viewer.ts", "host-guard.ts"):
+            for name in ("types.ts", "sources.ts", "store.ts", "transcript-card.ts", "viewer.ts"):
                 write_fixture(f"pi/extensions/ui/subagents/{name}", "export const ok = true;\n")
             write_fixture("pi/extensions/ui/subagents/index.ts", 'export function create(ctx) { if (ctx.mode !== "tui") return; }\n')
             write_fixture("templates/pi/agent-skills-editor.json", '{"components":{"editor":{"style":"opencode-copy-friendly"},"userMessages":{"style":"framed-copy-friendly"}}}\n')

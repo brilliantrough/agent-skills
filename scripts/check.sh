@@ -498,6 +498,7 @@ if [ "$WITH_TESTS" = 1 ]; then
   t_case tests/ui-transcript.mjs "$why" node --experimental-strip-types tests/ui-transcript.mjs
   t_case tests/ui-subagents.mjs "$why" node --experimental-strip-types tests/ui-subagents.mjs
   t_case tests/ui-sidebar.mjs "$why" node --experimental-strip-types tests/ui-sidebar.mjs
+  t_case tests/pi-subagents-agents.mjs "$why" node tests/pi-subagents-agents.mjs
   t_case tests/verification-agent.mjs "$why" node tests/verification-agent.mjs
 
   if no_node; then why="缺 node"
@@ -510,6 +511,12 @@ if [ "$WITH_TESTS" = 1 ]; then
   elif [ -z "${PI_HOST_DIR:-}" ]; then why="需 PI_HOST_DIR 显式指定隔离的 Pi 宿主(不跑 live 宿主)"
   else why=""; fi
   t_case tests/pi-ui-host.mjs "$why" node tests/pi-ui-host.mjs
+
+  # pi-subagents 隔离宿主：另需 PI_SUBAGENTS_PKG_DIR 指向已装好依赖的包目录（不联网安装）。
+  if no_node; then why="缺 node"
+  elif [ -z "${PI_HOST_DIR:-}" ] || [ -z "${PI_SUBAGENTS_PKG_DIR:-}" ]; then why="需 PI_HOST_DIR 与 PI_SUBAGENTS_PKG_DIR 显式指定隔离宿主与 pi-subagents 包(不跑 live 宿主、不联网)"
+  else why=""; fi
+  t_case tests/pi-subagents-host.mjs "$why" node tests/pi-subagents-host.mjs
 
   if no_py; then pwhy="缺 python3"; else pwhy=""; fi
   t_case tests/merge-private-preservation.py "$pwhy" python3 tests/merge-private-preservation.py
@@ -525,6 +532,7 @@ if [ "$WITH_TESTS" = 1 ]; then
 
   # Git Bash 上 ln -s 会复制文件,脚本自己打印 SKIP 并退出 0。
   t_case tests/merge-symlink-writethrough.sh "$pwhy" bash tests/merge-symlink-writethrough.sh
+  t_case tests/pi-setup-subagents-migration.sh "$pwhy" bash tests/pi-setup-subagents-migration.sh
 
   if [ -f "$oc_src" ]; then :; else t_fail "$(basename "$oc_src")" "本仓正式资产缺失: $oc_src;两个 OpenCode 回归依赖它"; fi
   if no_bun; then why="缺 bun(迁移脚本是 bun 入口)"

@@ -136,6 +136,20 @@ check_pi() {
   for role in verification-reviewer consolidation-reviewer; do
     [ -f "$dir/agents/$role.md" ] || note_missing "pi：缺 agents/$role.md"
   done
+  python3 - "$dir/settings.json" <<'PY' || note_missing 'pi：子代理插件应为 npm:pi-subagents，且不再登记 pi-subagents-j0k3r(重跑 pi-setup.sh 迁移)'
+import json, sys
+try:
+    packages = [p.get("source") if isinstance(p, dict) else p for p in json.load(open(sys.argv[1], encoding="utf-8")).get("packages") or []]
+    assert "npm:pi-subagents" in packages
+    assert not any("pi-subagents-j0k3r" in str(p) for p in packages)
+except Exception:
+    raise SystemExit(1)
+PY
+  for role in verification-reviewer consolidation-reviewer explore general; do
+    if [ -f "$dir/agents/$role.md" ] && grep -q '^effort: ' "$dir/agents/$role.md"; then
+      note_missing "pi：agents/$role.md 仍是旧插件 frontmatter(effort)，重跑 pi-setup.sh"
+    fi
+  done
   python3 - "$dir/models.json" <<'PY' || note_missing 'pi：codex-newapi/gpt-6.2-sol 未进入模型目录，角色会启动失败'
 import json, sys
 try:

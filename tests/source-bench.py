@@ -366,7 +366,6 @@ def pi_ui_static_contract():
         "pi/extensions/ui/subagents/store.ts",
         "pi/extensions/ui/subagents/transcript-card.ts",
         "pi/extensions/ui/subagents/viewer.ts",
-        "pi/extensions/ui/subagents/host-guard.ts",
         "pi/extensions/ui/subagents/index.ts",
     )
     codes = {}

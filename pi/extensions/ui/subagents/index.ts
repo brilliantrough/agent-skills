@@ -1,6 +1,5 @@
 import { getMarkdownTheme, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Markdown } from "@earendil-works/pi-tui";
-import { getDefaultCustomMessageCtor, installSubagentHostGuards } from "./host-guard.js";
 import { SubagentStore } from "./store.js";
 import {
 	renderSubagentAuxExpanded,
@@ -74,9 +73,7 @@ function createHostMarkdownRenderer(theme: SubagentThemeLike | undefined): (text
 export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 	const store = new SubagentStore();
 	let activeCtx: ExtensionContext | undefined;
-	let tuiActive = false;
-	let removeHostGuards: (() => void) | undefined;
-	let backgroundRefreshTimer: ReturnType<typeof setInterval> | undefined;
+	let tuiActive = false;	let backgroundRefreshTimer: ReturnType<typeof setInterval> | undefined;
 	let activeViewer:
 		| {
 				component: SubagentViewerComponent;
@@ -248,23 +245,11 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 		}
 	};
 
-	const ensureHostGuards = () => {
-		removeHostGuards ??= installSubagentHostGuards({
-			store,
-			openViewer: (taskId) => openViewer(taskId ? { taskId } : {}),
-			getTheme: () => asThemeLike(activeCtx?.ui?.theme),
-			customMessageCtor: getDefaultCustomMessageCtor(),
-		});
-	};
-
 	const teardownTui = () => {
 		tuiActive = false;
 		activeCtx = undefined;
 		stopBackgroundTimer();
-		closeActiveViewer();
-		removeHostGuards?.();
-		removeHostGuards = undefined;
-	};
+		closeActiveViewer();	};
 
 	const branchSessionStartMs = (entries: readonly unknown[]): number => {
 		let earliest = Infinity;
@@ -322,22 +307,9 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 		teardownTui();
 		tuiActive = true;
 		activeCtx = ctx;
-		ensureHostGuards();
 		restoreCurrentSession(ctx, true);
 	});
 
-	pi.on("session_switch", (_event, ctx) => {
-		if (ctx.mode !== "tui") {
-			teardownTui();
-			store.clear();
-			return;
-		}
-		if (!tuiActive) {
-			tuiActive = true;
-			ensureHostGuards();
-		}
-		restoreCurrentSession(ctx, true);
-	});
 
 	pi.on("session_tree", (_event, ctx) => {
 		if (!tuiActive || ctx.mode !== "tui") return;
@@ -393,18 +365,6 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 		});
 		store.refreshFromDisk();
 		syncBackgroundTimer();
-	});
-
-	pi.on("message_end", (event) => {
-		if (!tuiActive) return;
-		const msg = (event as { message?: { role?: unknown; customType?: unknown; details?: unknown; content?: unknown; timestamp?: unknown } }).message;
-		if (!msg) return;
-		if (msg.role === "custom" && msg.customType === "subagent-completion") {
-			const ts = typeof msg.timestamp === "number" ? new Date(msg.timestamp).toISOString() : undefined;
-			store.ingestCustomMessage(msg.customType, msg.details, msg.content, ts);
-			store.refreshFromDisk();
-			syncBackgroundTimer();
-		}
 	});
 
 	pi.on("agent_settled", () => {

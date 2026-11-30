@@ -160,7 +160,7 @@ Agent 为回答当下问题、随手验证或调试而生成的文件，授权�
 - 交接范围、禁区、验收、规范与相关 skill 的实际路径、整理前基线、完整差异及验证证据。代码整理附受影响的画像／设计说明、保护目的与相关决定；科研整理附相关路线说明与原始证据入口，覆盖各条路线，含落后方案和中间指标。
 - 基线要区分本轮改动与原有未提交工作；“看看最近修改”不构成交接。
 - 给只读代理可直接读取的差异或历史快照，必要时用临时文件，不在仓库新增审查报告。子代理不继承主会话历史，也未必能访问记忆工具，交接材料要自包含。
-- Pi：使用 `subagent_run`，`agent="consolidation-reviewer"`；OpenCode：用原生 `subagent` 选择同名角色。
+- Pi：`subagent({ agent: "consolidation-reviewer", task, async: false })`；OpenCode：用原生 `subagent` 选择同名角色。
 - DSH：调用 `consolidation_review`（原生 spawn 工具的命名实例，绑定 `consolidation-reviewer` preset）；Codex：用原生 `spawn_agent`，`agent_type="consolidation-reviewer"`。
 - Claude Code：用 Agent（Task）工具，`subagent_type="consolidation-reviewer"`；定义在 `~/.claude/agents/`，由 `skills-sync.sh` 随 base 组部署。实际参数以宿主工具 schema 为准。
 - 审查期间冻结相关范围，不并行修改。后台调用按宿主完成通知处理，不轮询等待。

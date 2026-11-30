@@ -34,7 +34,7 @@ export function formatSubagentMetaSummary(
 		: undefined;
 	return [
 		agentPart,
-		run.provider && run.provider !== "j0k3r" ? `via: ${run.provider}` : undefined,
+		run.provider ? `via: ${run.provider}` : undefined,
 		run.model ? `model: ${run.model}` : undefined,
 		run.effort ? `effort: ${run.effort}` : undefined,
 		run.turns !== undefined ? `turns: ${run.turns}` : undefined,
@@ -273,20 +273,4 @@ export function renderSubagentAuxExpanded(
 		}
 	}
 	return finalizeCardLines(out, safeWidth);
-}
-
-export function renderSubagentCompletionNotice(
-	run: SubagentRunSummary,
-	expanded: boolean,
-	theme: SubagentThemeLike | undefined,
-	width: number,
-): string[] {
-	if (!expanded) {
-		return [
-			renderSubagentCompactRow(run, run.agent, {}, theme, width, {
-				includeInspectHint: true,
-			}),
-		];
-	}
-	return renderSubagentInlineExpanded(run, run.agent, {}, undefined, false, theme, width);
 }

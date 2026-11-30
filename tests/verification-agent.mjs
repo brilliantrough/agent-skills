@@ -187,6 +187,7 @@ try {
     }
   }
   await writeFile(join(verifyPi, "models.json"), JSON.stringify({ providers: { "codex-newapi": { models: [{ id: "gpt-6.2-sol" }] } } }));
+  await writeFile(join(verifyPi, "settings.json"), JSON.stringify({ packages: ["npm:pi-subagents"] }));
   const verifySkill = join(verifyHome, ".agents/skills/verification/references");
   await mkdir(verifySkill, { recursive: true });
   await writeFile(join(verifySkill, "reviewer.md"), "test\n");
