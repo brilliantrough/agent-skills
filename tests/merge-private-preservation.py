@@ -353,9 +353,13 @@ def check_opencode_update_detection():
             path.write_text(json.dumps(live), encoding="utf-8")
             proc = subprocess.run([
                 "bash", "-c",
-                'if [ "$PLAN_WRITE_CFG" = 1 ] && grep -qE "$1" "$2" "$3" 2>/dev/null; then printf auto; else printf keep; fi',
-                "_", pattern, str(path), str(path) + "c",
-            ], env=os.environ | {"PLAN_WRITE_CFG": "1"}, capture_output=True, text=True, check=True)
+                'if [ "$PLAN_WRITE_CFG" = 1 ] && grep -qE "$PATTERN" "$FILE1" "$FILE2" 2>/dev/null; then printf auto; else printf keep; fi',
+            ], env=os.environ | {
+                "PLAN_WRITE_CFG": "1",
+                "PATTERN": pattern,
+                "FILE1": path.as_posix(),
+                "FILE2": path.as_posix() + "c",
+            }, capture_output=True, text=True, check=True)
         assert proc.stdout == want, f"{live}: 探测 = {proc.stdout!r},期望 {want!r}"
     print(f"opencode.json: 前置档位探测检查 {len(cases)} 项")
 

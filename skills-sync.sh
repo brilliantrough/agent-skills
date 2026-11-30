@@ -354,6 +354,15 @@ if [ "$with_ppt" = 1 ]; then
   node "$html_script" --home "$home_native" --install || status=1
 fi
 
+# 单跑 skills-sync.sh 时（不经 setup/update-hosts 的 resolve_python3），兼容 Windows 无可用 python3 别名
+if python3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 6) else 1)" >/dev/null 2>&1; then
+  :
+elif command -v python >/dev/null 2>&1 && python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 6) else 1)" >/dev/null 2>&1; then
+  python3() { command python "$@"; }
+elif command -v py >/dev/null 2>&1 && py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 6) else 1)" >/dev/null 2>&1; then
+  python3() { command py -3 "$@"; }
+fi
+
 inject_agents_md() {
   [ "$AGENTS_TAIL" = 1 ] || return 0
   if [ -n "${AGENTS_TAIL_HOST:-}" ]; then

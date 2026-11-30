@@ -669,6 +669,30 @@ def main():
         assert not list(gemini.iterdir()), "不能把 Gemini CLI 当成 Antigravity"
         print("PASS 候选源码树:公共块只进隔离 HOME 的用户级文件")
 
+        # 模拟 WindowsApps 失效 python3（退出 49）：单跑 skills-sync.sh 时自动回退到可用 python。
+        py_stub_dir = tmp / "py-stub-bin"
+        py_stub_dir.mkdir()
+        (py_stub_dir / "python3").write_text("#!/usr/bin/env bash\nexit 49\n", encoding="utf-8", newline="\n")
+        (py_stub_dir / "python3").chmod(0o755)
+        (py_stub_dir / "python").write_text(
+            "#!/usr/bin/env bash\n"
+            f"real_py=\"$(cygpath -u {shlex.quote(sys.executable)} 2>/dev/null || printf '%s' {shlex.quote(sys.executable)})\"\n"
+            'exec "$real_py" "$@"\n',
+            encoding="utf-8", newline="\n",
+        )
+        (py_stub_dir / "python").chmod(0o755)
+        stub_home = tmp / "stub-py-home"
+        (stub_home / ".pi/agent").mkdir(parents=True)
+        stub_env = dict(candidate_env, HOME=str(stub_home),
+                        PATH=f"{py_stub_dir}{os.pathsep}{candidate_env['PATH']}")
+        stub_env.pop("BASH_FUNC_python3%%", None)
+        proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "base"], capture_output=True,
+                              text=True, env=stub_env, cwd=repo, stdin=subprocess.DEVNULL,
+                              timeout=60, check=False)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert (stub_home / ".pi/agent/AGENTS.md").read_text(encoding="utf-8").count("TEST-BLOCK") == 1
+        print("PASS skills-sync.sh:python3 失效时自动回退可用 python 完成规则同步")
+
         (sync_home / ".agents/skills/extra-installed").mkdir(parents=True)
         (sync_home / ".agents/skills/extra-installed/SKILL.md").write_text("extra\n", encoding="utf-8")
         manifest = gemini / "config/skills.json"
@@ -796,7 +820,7 @@ def main():
         copy_home = tmp / "copy-home"
         fake_bin = tmp / "fake-win-bin"
         fake_bin.mkdir()
-        (fake_bin / "uname").write_text("#!/usr/bin/env bash\nprintf 'MINGW64_NT-10.0\\n'\n", encoding="utf-8")
+        (fake_bin / "uname").write_text("#!/usr/bin/env bash\nprintf 'MINGW64_NT-10.0\\n'\n", encoding="utf-8", newline="\n")
         (fake_bin / "uname").chmod(0o755)
         (copy_home / ".claude/skills/verification").mkdir(parents=True)
         (copy_home / ".claude/skills/verification/SKILL.md").write_text("mine\n", encoding="utf-8")
@@ -1025,14 +1049,14 @@ def main():
             f"AGENT_DIR={shlex.quote(str(agent))}\nSETTINGS={shlex.quote(str(agent / 'settings.json'))}\n"
             + function(ROOT / "pi-setup.sh", "pkg_installed")
             + "\npkg_installed \"$1\"\n",
-            encoding="utf-8")
+            encoding="utf-8", newline="\n")
         found = subprocess.run(["bash", str(probe), str(source)], capture_output=True, text=True, check=False)
         assert found.returncode == 0, found.stdout + found.stderr
         missing = subprocess.run(["bash", str(probe), str(tmp / "other")], capture_output=True, text=True, check=False)
         assert missing.returncode == 1, missing.stdout + missing.stderr
         relative_probe = tmp / "pkg-installed-relative-agent.sh"
         relative_probe.write_text(probe.read_text(encoding="utf-8").replace(
-            f"AGENT_DIR={shlex.quote(str(agent))}", "AGENT_DIR=relative-agent"), encoding="utf-8")
+            f"AGENT_DIR={shlex.quote(str(agent))}", "AGENT_DIR=relative-agent"), encoding="utf-8", newline="\n")
         found = subprocess.run(["bash", str(relative_probe), str(source)], capture_output=True,
                                text=True, cwd=tmp, check=False)
         assert found.returncode == 0, found.stdout + found.stderr
@@ -1393,6 +1417,7 @@ def main():
             + '  clean) cleanup_legacy_pi_files ;;\n'
             + 'esac\n',
             encoding="utf-8",
+            newline="\n",
         )
         assert subprocess.run(["bash", str(leg_probe), "has"], env=dict(env, PLAN_WRITE_CFG="1"), check=False).returncode == 0
         up_res = subprocess.run(
