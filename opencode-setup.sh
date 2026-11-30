@@ -1505,7 +1505,7 @@ if [ -f "$CFG/opencode.json" ] && [ -n "$GW_BASE$K_CLAUDE$K_CODEX$K_ANTHROPIC$K_
   fill_template_placeholders "$CFG/opencode.json"
   echo "filled placeholders: $CFG/opencode.json"
 fi
-oc_out="$(python3 - "$CFG/opencode.json" "$CFG/opencode.jsonc" "$oc_tpl" "$oc_cand" "$OC_MAJOR" "$oc_force_manual" "$PLAN_COMPACTION" <<'PYEOF'
+oc_out="$(IS_WIN="$IS_WIN" python3 - "$CFG/opencode.json" "$CFG/opencode.jsonc" "$oc_tpl" "$oc_cand" "$OC_MAJOR" "$oc_force_manual" "$PLAN_COMPACTION" <<'PYEOF'
 import json, re, os, sys
 
 target_p, jsonc_p, tpl_p = sys.argv[1:4]
@@ -1612,6 +1612,8 @@ if major != '2':
     raise SystemExit('ERROR: 配置模板仅支持 OpenCode V2')
 if force_manual or 'update' not in merged:
     merged['update'] = 'disable'
+if os.environ.get('IS_WIN') == '1' and not merged.get('shell'):
+    merged['shell'] = 'bash'
 tpl_prov = tpl.get('providers') or {}
 live_prov = live.get('providers') or {}
 mp = merged.setdefault('providers', {}) if tpl_prov else {}

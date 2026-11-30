@@ -632,7 +632,7 @@ export function renderSpecializedExpandedResult(
 		const shown = lines.slice(0, cap);
 		const omitted = lines.length - shown.length;
 		const styled = shown.map((line) => {
-			const match = /^([^:\n]+):(\d+):(.*)$/.exec(line);
+			const match = /^((?:[A-Za-z]:)?[^:\n]+):(\d+):(.*)$/.exec(line);
 			if (match) {
 				return (
 					fg(theme, "accent", match[1]!) +
@@ -654,7 +654,7 @@ export function renderSpecializedExpandedResult(
 		const shown = lines.slice(0, cap);
 		const omitted = lines.length - shown.length;
 		const styled = shown.map((line) =>
-			fg(theme, line.trimEnd().endsWith("/") ? "accent" : "toolOutput", line),
+			fg(theme, /[\\/]$/.test(line.trimEnd()) ? "accent" : "toolOutput", line),
 		);
 		const out = [head, ...wrapIndentedBody(styled, safeWidth, "    ")];
 		if (omitted > 0) out.push(truncateToWidth(`    ${fg(theme, "muted", `… ${omitted} more lines`)}`, safeWidth, ""));

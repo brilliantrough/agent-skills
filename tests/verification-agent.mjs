@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, mkdtemp, mkdir, writeFile, rm, chmod } from "node:fs/promises";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
@@ -213,7 +213,7 @@ try {
     "#!/usr/bin/env bash\nprintf '[{\"id\":\"verification-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.2-sol\",\"variant\":\"max\"}},{\"id\":\"consolidation-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.2-sol\",\"variant\":\"max\"}}]'\n");
   await chmod(join(fakeOcBin, "opencode"), 0o755);
   const allInstalled = spawnSync("bash", [verifier], {
-    env: { ...verifyEnv, PATH: `${fakeOcBin}:${process.env.PATH}`, AGENT_SKILLS_PREFERENCES: savedHosts },
+    env: { ...verifyEnv, PATH: `${fakeOcBin}${delimiter}${process.env.PATH}`, AGENT_SKILLS_PREFERENCES: savedHosts },
     encoding: "utf8",
   });
   assert.equal(allInstalled.status, 0, allInstalled.stdout + allInstalled.stderr);
@@ -237,21 +237,35 @@ try {
 if [ -n "\${XDG_STATE_HOME:-}" ]; then state="$XDG_STATE_HOME/opencode"; else state="$HOME/.local/state/opencode"; fi
 mkdir -p "$state" "$OPENCODE_CONFIG_DIR"
 touch "$OPENCODE_CONFIG_DIR/.host-write"
-printf '%s' "$PWD" > "${ocRecord}/pwd"
-python3 - "$OPENCODE_CONFIG_DIR" "$PWD" <<'PY'
-import glob, json, os, sys
-cfg, pwd = sys.argv[1], sys.argv[2]
-roles = set()
-path = os.path.join(cfg, "opencode.json")
-if os.path.exists(path):
-    data = json.load(open(path, encoding="utf-8"))
-    if set(data) - {"agents"}:
-        sys.exit("临时配置混入非 agents 键：" + ",".join(sorted(set(data) - {"agents"})))
-    roles |= set(data.get("agents") or {})
-roles |= {os.path.basename(f)[:-3] for f in glob.glob(os.path.join(pwd, ".opencode/agent/*.md"))}
-model = {"providerID": "codex-newapi", "id": "gpt-6.2-sol", "variant": "max"}
-print(json.dumps([{"id": r, "mode": "subagent", "model": model} for r in sorted(roles)]))
-PY
+oc_rec="$(cygpath -u "$OC_RECORD" 2>/dev/null || printf '%s' "$OC_RECORD")"
+printf '%s' "$PWD" > "$oc_rec/pwd"
+test_node="$(cygpath -u "$TEST_NODE" 2>/dev/null || printf '%s' "$TEST_NODE")"
+cfg_native="$(cygpath -m "$OPENCODE_CONFIG_DIR" 2>/dev/null || printf '%s' "$OPENCODE_CONFIG_DIR")"
+pwd_native="$(cygpath -m "$PWD" 2>/dev/null || printf '%s' "$PWD")"
+"$test_node" -e '
+const fs = require("node:fs");
+const path = require("node:path");
+const [cfg, pwd] = process.argv.slice(1);
+const roles = new Set();
+const cfgPath = path.join(cfg, "opencode.json");
+if (fs.existsSync(cfgPath)) {
+  const data = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+  const extra = Object.keys(data).filter((k) => k !== "agents");
+  if (extra.length) {
+    console.error("临时配置混入非 agents 键：" + extra.sort().join(","));
+    process.exit(1);
+  }
+  for (const r of Object.keys(data.agents || {})) roles.add(r);
+}
+const agentDir = path.join(pwd, ".opencode/agent");
+if (fs.existsSync(agentDir)) {
+  for (const name of fs.readdirSync(agentDir)) {
+    if (name.endsWith(".md")) roles.add(name.slice(0, -3));
+  }
+}
+const model = { providerID: "codex-newapi", id: "gpt-6.2-sol", variant: "max" };
+console.log(JSON.stringify([...roles].sort().map((id) => ({ id, mode: "subagent", model }))));
+' "$cfg_native" "$pwd_native"
 `);
   await chmod(join(ocBin, "opencode"), 0o755);
   await writeFile(join(ocCfg, "opencode.json"), JSON.stringify({ agents: {} }));
@@ -261,7 +275,14 @@ PY
   const isoEnv = { ...verifyEnv, XDG_STATE_HOME: liveState };
   const isoRun = () => spawnSync("bash", [verifier, "opencode"], {
     cwd: ocProj, encoding: "utf8",
-    env: { ...isoEnv, HOME: ocHome, OPENCODE_CONFIG_DIR: ocCfg, PATH: `${ocBin}:${process.env.PATH}` },
+    env: {
+      ...isoEnv,
+      HOME: ocHome,
+      OPENCODE_CONFIG_DIR: ocCfg,
+      OC_RECORD: ocRecord,
+      TEST_NODE: process.execPath,
+      PATH: `${ocBin}${delimiter}${process.env.PATH}`,
+    },
   });
   const projectOnly = isoRun();
   assert.equal(projectOnly.status, 1, projectOnly.stdout + projectOnly.stderr);

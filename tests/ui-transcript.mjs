@@ -13,20 +13,42 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const tmpSubStage = mkdtempSync(join(tmpdir(), "ui-tr-sub-"));
 mkdirSync(join(tmpSubStage, "subagents"), { recursive: true });
+mkdirSync(join(tmpSubStage, "transcript"), { recursive: true });
+writeFileSync(
+  join(tmpSubStage, "host-stub.ts"),
+  [
+    "export type Theme = { fg?: (role: string, text: string) => string; bold?: (text: string) => string };",
+    "export const getLanguageFromPath = () => undefined;",
+    "export const highlightCode = (code: string) => String(code).split('\\n');",
+    "export const mixColors = (_a: string, _b: string) => '#888888';",
+    "export const sliceByColumn = (s: string, start: number, len: number) => s.slice(start, start + len);",
+    "export const stripTerminalSequences = (s: string) => s.replace(/\\u001b\\][^\\u0007]*\\u0007|\\u001b\\[[0-9;]*[a-zA-Z]/g, '');",
+    "export const visibleWidth = (s: string) => stripTerminalSequences(s).length;",
+    "export const truncateToWidth = (s: string, _w: number) => s;",
+    "export const wrapTextWithAnsi = (s: string, _w: number) => [s];",
+  ].join("\n") + "\n",
+);
 for (const rel of [
   "transcript-state.ts",
   "subagents/types.ts",
   "subagents/sources.ts",
   "subagents/transcript-card.ts",
+  "transcript/shell-highlight.ts",
+  "transcript/edit-diff.ts",
+  "transcript/tool-format.ts",
 ]) {
+  const toRoot = rel.includes("/") ? "../" : "./";
   writeFileSync(
     join(tmpSubStage, rel),
-    readFileSync(join(root, "pi/extensions/ui", rel), "utf8").replace(/(from\s+["']\.[^"']+)\.js(["'])/g, "$1.ts$2"),
+    readFileSync(join(root, "pi/extensions/ui", rel), "utf8")
+      .replace(/(from\s+["']\.[^"']+)\.js(["'])/g, "$1.ts$2")
+      .replace(/from\s+["']@earendil-works\/pi-(?:coding-agent|tui)["']/g, `from "${toRoot}host-stub.ts"`),
   );
 }
 const stateMod = await import(pathToFileURL(join(tmpSubStage, "transcript-state.ts")).href);
 const subagentSourcesMod = await import(pathToFileURL(join(tmpSubStage, "subagents/sources.ts")).href);
 const subagentCardMod = await import(pathToFileURL(join(tmpSubStage, "subagents/transcript-card.ts")).href);
+const toolFormatMod = await import(pathToFileURL(join(tmpSubStage, "transcript/tool-format.ts")).href);
 const {
   TranscriptTimeline,
   assistantMessageKey,
@@ -480,6 +502,34 @@ const hasBoxChars = (s) => /[╭╮╰╯│]/.test(s);
       !hasBoxChars(compactDirtyRow) &&
       !rawCtrlRe.test(compactDirtyRow),
     JSON.stringify({ ctrlCases, cleanMultilineBash, inlineDirtyLines, compactDirtyRow }),
+  );
+
+  // 5) Windows grep 盘符冒号路径与 find/ls 反斜杠目录高亮。
+  const { renderSpecializedExpandedResult } = toolFormatMod;
+  const tagTheme = { fg: (role, text) => `<${role}>${text}</${role}>`, bold: (text) => text };
+  const grepLines = renderSpecializedExpandedResult(
+    { toolCallId: "win-grep", toolName: "grep", args: { pattern: "foo" }, status: "done", isError: false },
+    { isError: false, content: [{ type: "text", text: "C:\\repo\\src\\foo.ts:42:match" }] },
+    false,
+    tagTheme,
+    120,
+    "compact",
+  );
+  const findLines = renderSpecializedExpandedResult(
+    { toolCallId: "win-find", toolName: "find", args: { pattern: "*" }, status: "done", isError: false },
+    { isError: false, content: [{ type: "text", text: "subdir\\\nfile.txt" }] },
+    false,
+    tagTheme,
+    120,
+    "compact",
+  );
+  check(
+    "tool-format 支持 Windows grep 盘符冒号切片与 find 反斜杠目录高亮",
+    Boolean(grepLines && findLines) &&
+      grepLines.includes("    <accent>C:\\repo\\src\\foo.ts</accent><dim>:42:</dim><toolOutput>match</toolOutput>") &&
+      findLines.includes("    <accent>subdir\\</accent>") &&
+      findLines.includes("    <toolOutput>file.txt</toolOutput>"),
+    JSON.stringify({ grepLines, findLines }),
   );
 }
 

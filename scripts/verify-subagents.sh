@@ -2,6 +2,18 @@
 # 本仓 Sub Agent 安装验收：默认只读；--apply 才调用各宿主现有 setup。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HAS_PY=1
+_py_probe() { "$1" "${@:2}" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 7) else 1)" >/dev/null 2>&1; }
+if _py_probe python3; then
+  :
+elif _py_probe python; then
+  python3() { command python "$@"; }
+elif _py_probe py -3; then
+  python3() { command py -3 "$@"; }
+else
+  HAS_PY=0
+fi
+unset -f _py_probe
 APPLY=0
 YES=0
 HOSTS=()
@@ -39,7 +51,7 @@ note_missing() { MISSING+=("$1"); printf 'MISS %s\n' "$1"; }
 
 check_opencode() {
   command -v opencode >/dev/null 2>&1 || { note_missing 'opencode：未找到宿主命令'; return; }
-  command -v python3 >/dev/null 2>&1 || { note_missing 'opencode：需 python3 读取 agents'; return; }
+  [ "${HAS_PY:-0}" = 1 ] || { note_missing 'opencode：需 python3 读取 agents'; return; }
   local tmp src cfg out
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/verify-oc-agents-XXXXXX")
   src="${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}"

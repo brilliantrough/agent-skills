@@ -81,6 +81,7 @@ export function installedPackages(): { name: string; version: string }[] {
         const sha = execFileSync("git", ["-C", dir, "rev-parse", "--short", "HEAD"], {
           encoding: "utf8",
           stdio: ["ignore", "pipe", "ignore"],
+          windowsHide: true,
         }).trim();
         if (sha) version = `${version}·${sha}`;
       } catch {

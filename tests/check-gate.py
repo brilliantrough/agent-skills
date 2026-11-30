@@ -34,8 +34,10 @@ def main():
             "    exit 0\n"
             "  fi\n"
             "done\n"
-            "exec \"$REAL_PYTHON\" \"$@\"\n",
+            "real_py=\"$(cygpath -u \"$REAL_PYTHON\" 2>/dev/null || printf '%s' \"$REAL_PYTHON\")\"\n"
+            "exec \"$real_py\" \"$@\"\n",
             encoding="utf-8",
+            newline="\n",
         )
         fake_python.chmod(0o755)
         env = os.environ.copy()
@@ -70,10 +72,84 @@ def main():
             "t_run quiet-noop python3 -c 'pass'\n"
             "exit \"$fail\"\n",
             encoding="utf-8",
+            newline="\n",
         )
         result = run(["bash", str(harness)], env=env)
         assert result.returncode == 1, result.stdout
         assert "FAIL quiet-noop: 退出 0 但未输出 PASS" in result.stdout, result.stdout
+
+        # Windows 回归：python3 返回 49 时的 python 回退、HAS_PY=0 判定、CRLF 与多行 preflight SKIP。
+        py_block = re.search(r"^HAS_PY=1\n.*?^unset -f _py_probe$", source, re.M | re.S)
+        preflight_block = re.search(
+            r'^preflight_out="\$\(python3 tests/setup-preflight\.py 2>&1\)".*?^fi$',
+            source,
+            re.M | re.S,
+        )
+        assert py_block and preflight_block, "生产 check.sh 缺 HAS_PY 或 preflight 块"
+        stub_dir = tmp / "py-stub"
+        stub_dir.mkdir()
+        (stub_dir / "python3").write_text("#!/usr/bin/env bash\nexit 49\n", encoding="utf-8", newline="\n")
+        (stub_dir / "python").write_text(
+            "#!/usr/bin/env bash\n"
+            f"real_py=\"$(cygpath -u \"$REAL_PYTHON\" 2>/dev/null || printf '%s' \"$REAL_PYTHON\")\"\n"
+            "exec \"$real_py\" \"$@\"\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        (stub_dir / "python3").chmod(0o755)
+        (stub_dir / "python").chmod(0o755)
+        win_probe = tmp / "win-gate.sh"
+        win_probe.write_text(
+            "set -uo pipefail\n"
+            f"{py_block.group(0)}\n"
+            "[ \"$HAS_PY\" = 1 ] || exit 11\n"
+            "[ \"$(python3 -c 'import sys; print(\"py-ok\")')\" = py-ok ] || exit 17\n"
+            "fail=0; skipped=0; public_skipped=0\n"
+            "err() { printf 'ERR: %s\\n' \"$*\"; fail=1; }\n"
+            "info() { printf 'INF: %s\\n' \"$*\"; }\n"
+            "t_fail() { fail=1; }\n"
+            "t_skip() { skipped=$((skipped + 1)); }\n"
+            f"{match.group(0)}\n"
+            "python3() {\n"
+            "  if [ \"${1:-}\" = tests/setup-preflight.py ]; then\n"
+            "    printf 'detail\\r\\nSKIP: win multi\\r\\n'\n"
+            "    return 0\n"
+            "  fi\n"
+            "  command python \"$@\"\n"
+            "}\n"
+            f"{preflight_block.group(0)}\n"
+            "[ \"$public_skipped\" = 1 ] && [ \"$fail\" = 0 ] || exit 12\n"
+            "python3() {\n"
+            "  if [ \"${1:-}\" = tests/setup-preflight.py ]; then\n"
+            "    printf 'PASS\\r\\n'\n"
+            "    return 0\n"
+            "  fi\n"
+            "  command python \"$@\"\n"
+            "}\n"
+            "public_skipped=0; fail=0\n"
+            f"{preflight_block.group(0)}\n"
+            "[ \"$public_skipped\" = 0 ] && [ \"$fail\" = 0 ] || exit 18\n"
+            "t_run crlf-bare-pass printf 'PASS\\r\\n'\n"
+            "[ \"$fail\" = 0 ] && [ \"$skipped\" = 0 ] || exit 13\n"
+            "t_run crlf-bare-skip printf 'PASS ok\\r\\nSKIP\\r\\n'\n"
+            "[ \"$fail\" = 0 ] && [ \"$skipped\" = 1 ] || exit 16\n"
+            "t_run crlf-empty printf '\\r\\n'\n"
+            "[ \"$fail\" = 1 ] || exit 14\n"
+            "unset -f python3 2>/dev/null || true\n"
+            "PATH=\"$EMPTY_DIR\"\n"
+            f"{py_block.group(0)}\n"
+            "[ \"$HAS_PY\" = 0 ] || exit 15\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        empty_dir = tmp / "empty-bin"
+        empty_dir.mkdir()
+        win_env = dict(env, PATH=f"{stub_dir}{os.pathsep}{env['PATH']}", EMPTY_DIR=str(empty_dir))
+        win_res = subprocess.run(["bash", str(win_probe)], cwd=ROOT, env=win_env, text=False,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180, check=False)
+        win_out = win_res.stdout.decode("utf-8", "replace")
+        assert win_res.returncode == 0, win_out
+        assert b"\r" not in win_res.stdout and "SKIP setup-preflight.py: win multi\n" in win_out, repr(win_res.stdout)
 
         # 静态契约在隔离副本中必须能抓回退；夹具不得继承或污染调用者的 Git 仓库选择。
         static_root = tmp / "static-repo"

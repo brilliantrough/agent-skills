@@ -285,16 +285,20 @@ def check_web_migration():
     print("web MCP: Pi / OpenCode v1/v2，预览、备份、凭据/禁用/工具保留、幂等、冲突保留通过")
 
 
-def run_oc_merge(body, tmp, live, major, force, template=None, raw=None, compact=False):
+def run_oc_merge(body, tmp, live, major, force, template=None, raw=None, compact=False, env_extra=None):
     engine = tmp / "oc_engine.py"
     engine.write_text(body, encoding="utf-8")
     target, jsonc, tpl, cand = tmp / "opencode.json", tmp / "opencode.jsonc", tmp / "tpl.json", tmp / "cand.json"
     target.write_text(raw if raw is not None else json.dumps(live, indent=2), encoding="utf-8")
     tpl.write_text(json.dumps(template or {"$schema": "x", "update": "disable", "retry": {"enabled": True}}, indent=2), encoding="utf-8")
     cand.unlink(missing_ok=True)
+    env = dict(os.environ)
+    env.pop("IS_WIN", None)
+    if env_extra:
+        env.update(env_extra)
     proc = subprocess.run(
         [sys.executable, str(engine), str(target), str(jsonc), str(tpl), str(cand), major, "1" if force else "0", "1" if compact else "0"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace")
+        env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode:
         raise SystemExit(f"STOP: opencode.json 合并引擎退出码 {proc.returncode}: {proc.stderr.strip()}")
     return json.loads((cand if cand.exists() else target).read_text(encoding="utf-8"))
@@ -313,14 +317,19 @@ def check_opencode_update_policy():
     ]
     for live, major, force, key, want, why in cases:
         with tempfile.TemporaryDirectory() as d:
-            merged = run_oc_merge(body, pathlib.Path(d), live, major, force)
+            merged = run_oc_merge(body, pathlib.Path(d), live, major, force, env_extra={"IS_WIN": "0"})
         got = merged.get(key)
         assert got == want, f"v{major} {why}: {key} = {got!r},期望 {want!r}"
+        assert "shell" not in merged, f"POSIX 不应写入默认 shell: {merged.get('shell')!r}"
         if major == "2":
             assert "autoupdate" not in merged, f"v2 仍留着 v1 的 autoupdate: {merged.get('autoupdate')!r}"
         else:
             assert "update" not in merged, "v1 不该写入 v2 原生字段 update"
-    print(f"opencode.json: 自动更新档位检查 {len(cases)} 项")
+    for live_win, want_shell in (({}, "bash"), ({"shell": "pwsh"}, "pwsh")):
+        with tempfile.TemporaryDirectory() as d:
+            merged = run_oc_merge(body, pathlib.Path(d), live_win, "2", False, env_extra={"IS_WIN": "1"})
+        assert merged.get("shell") == want_shell, f"IS_WIN=1 {live_win}: shell = {merged.get('shell')!r},期望 {want_shell!r}"
+    print(f"opencode.json: 自动更新与 Windows 默认 shell 检查 {len(cases) + 2} 项")
 
 
 def check_opencode_update_detection():
@@ -465,7 +474,7 @@ def check_codegraph_mcp_takeover():
         cfgdir.mkdir(parents=True)
         cfg = cfgdir / "opencode.json"
         env = os.environ.copy() | {"HOME": str(home), "XDG_CONFIG_HOME": str(tmp / "xdg"),
-                                  "PATH": f"{bindir}:{os.environ['PATH']}"}
+                                  "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
         env.pop("OPENCODE_CONFIG_DIR", None)
         env.pop("AGENT_SKILLS_NO_CONFIG_WRITE", None)
         argv = ["bash", str(ROOT / "modules/codegraph/setup.sh"), "--host", "opencode", "--yes"]
@@ -654,7 +663,8 @@ def check_image_gen(tmp):
     got = run("https://gw.example/v1", "sk-ENV")
     if got != {"base_url": "https://gw.example/v1", "api_key": "sk-ENV", "model": "gpt-image-2.5-flare"}:
         failures.append(f"image-gen: 新建设置不对 {got!r}")
-    if (cfg.stat().st_mode & 0o777) != 0o600:
+    assert "0o600" in body
+    if os.name != "nt" and (cfg.stat().st_mode & 0o777) != 0o600:
         failures.append(f"image-gen: 权限应为 600,实际 {oct(cfg.stat().st_mode & 0o777)}")
     before = cfg.read_bytes()
     run("https://other.example/v1", "sk-OVERWRITE")
@@ -665,6 +675,30 @@ def check_image_gen(tmp):
     got = run()
     if got != {"base_url": "https://keep.example/v1", "api_key": "sk-DET", "model": "gpt-image-2"}:
         failures.append(f"image-gen: 缺 api_key 时应保留 base_url/model 并从 models.json 补 key,得到 {got!r}")
+    node = shutil.which("node") or str(pathlib.Path.home() / ".local/share/pi-node/current/bin/node")
+    if pathlib.Path(node).is_file():
+        iso_home = tmp / "iso-home"
+        iso_home.mkdir()
+        pi_dir = tmp / "custom-pi-agent"
+        pi_dir.mkdir()
+        (pi_dir / "models.json").write_text(json.dumps({
+            "providers": {"p": {"api": "openai-responses", "baseUrl": "https://custom.example/v1", "apiKey": "sk-PI-DIR"}}
+        }), encoding="utf-8")
+        core_cfg = tmp / "nested/core-image-gen.json"
+        img_env = dict(os.environ, HOME=str(iso_home), USERPROFILE=str(iso_home),
+                       IMAGE_GEN_CONFIG=str(core_cfg), PI_CODING_AGENT_DIR=str(pi_dir))
+        img_res = subprocess.run(
+            [node, "--input-type=module", "-e",
+             "const { loadConfig } = await import(process.argv[1]); "
+             "const c = await loadConfig(); "
+             "if (c.base_url !== 'https://custom.example/v1' || c.api_key !== 'sk-PI-DIR') process.exit(1);",
+             (ROOT / "image-gen/core.mjs").as_uri()],
+            env=img_env, capture_output=True, text=True, check=False,
+        )
+        if img_res.returncode != 0:
+            failures.append(f"image-gen/core.mjs 未遵循 PI_CODING_AGENT_DIR: {img_res.stderr.strip()}")
+        elif not core_cfg.is_file() or (iso_home / ".local/share/agent-skills").exists():
+            failures.append("image-gen/core.mjs writeConfig 未按 IMAGE_GEN_CONFIG 建父目录或写入了 HOME")
     return failures
 
 

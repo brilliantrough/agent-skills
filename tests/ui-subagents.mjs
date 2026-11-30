@@ -202,7 +202,7 @@ try {
         detailJsonl?.sourceLabel === "session:jsonl" &&
         detailJsonl.items.some((i) => i.kind === "thinking" && i.text.includes("分析边框错位原因")) &&
         missing.length === 0 &&
-        resolvedEnv.endsWith("/custom-sub/subagents-history.sqlite"),
+        resolvedEnv.replaceAll("\\", "/").endsWith("/custom-sub/subagents-history.sqlite"),
       JSON.stringify({ len: summaries.length, snapSrc: detailSnap?.sourceLabel, jsonlSrc: detailJsonl?.sourceLabel }),
     );
 

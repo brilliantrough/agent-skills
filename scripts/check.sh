@@ -7,6 +7,21 @@ set -uo pipefail
 export PYTHONOPTIMIZE=0
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 
+HAS_PY=1
+_py_probe() { "$1" "${@:2}" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 7) else 1)" >/dev/null 2>&1; }
+if _py_probe python3; then
+  :
+elif _py_probe python; then
+  python3() { command python "$@"; }
+  export -f python3 2>/dev/null || true
+elif _py_probe py -3; then
+  python3() { command py -3 "$@"; }
+  export -f python3 2>/dev/null || true
+else
+  HAS_PY=0
+fi
+unset -f _py_probe
+
 WITH_TESTS=0
 for a in "$@"; do
   case "$a" in
@@ -31,16 +46,19 @@ while IFS= read -r f; do
 done < <(find skills scripts -name '*.py' -type f 2>/dev/null)
 info "shell 与 python 语法检查完成"
 preflight_out="$(python3 tests/setup-preflight.py 2>&1)"; preflight_rc=$?
+preflight_out="${preflight_out//$'\r'/}"
 printf '%s\n' "$preflight_out"
+skip_line="$(printf '%s\n' "$preflight_out" | grep -m1 -E '^[[:space:]]*SKIP:' || true)"
 if [ "$preflight_rc" != 0 ]; then
   err "安装前置流程回归失败: tests/setup-preflight.py"
-elif [[ "$preflight_out" == "SKIP:"* ]]; then
-  printf '  SKIP setup-preflight.py: %s\n' "${preflight_out#SKIP: }"
-  public_skipped=1
-elif ! printf '%s\n' "$preflight_out" | grep -Eq '^[[:space:]]*PASS([: ]|$)'; then
-  err "安装前置流程回归退出 0 但未输出 PASS"
-else
+elif printf '%s\n' "$preflight_out" | grep -Eq '^[[:space:]]*PASS([: ]|$)'; then
   info "安装前置流程回归通过"
+elif [ -n "$skip_line" ]; then
+  skip_line="${skip_line#"${skip_line%%[![:space:]]*}"}"
+  printf '  SKIP setup-preflight.py: %s\n' "${skip_line#SKIP: }"
+  public_skipped=1
+else
+  err "安装前置流程回归退出 0 但未输出 PASS"
 fi
 
 # ---- 2. skills 组结构 + 计数 ----
@@ -70,6 +88,8 @@ bad += [f"{s} 跨组重名" for s, c in seen.items() if c > 1]
 print("; ".join(bad) if bad else "ok", " ".join(f"{g}={counts.get(g, 0)}" for g in G), sep="\t")
 PY
 )
+struct_out="${struct_out//$'\r'/}"
+counts="${counts//$'\r'/}"
 [ "$struct_out" = "ok" ] || err "结构: $struct_out"
 info "分组: $counts"
 total=0
@@ -124,6 +144,7 @@ info "取源走本地源码树;编译产物仍走 Release"
 
 # 快速静态检查也拦截资产漏入库、取源旁路和自研外置回退；与完整 source-bench 共用同一份断言。
 retire_out="$(python3 tests/source-bench.py --static-contract 2>&1)"; retire_rc=$?
+retire_out="${retire_out//$'\r'/}"
 printf '%s\n' "$retire_out"
 if [ "$retire_rc" != 0 ]; then
   err "交付静态契约失败: tests/source-bench.py --static-contract"
@@ -225,6 +246,7 @@ for f in files:
 print("\n".join(bad))
 PY
 )
+text_out="${text_out//$'\r'/}"
 if [ -n "$text_out" ]; then
   err "skills 文本问题:
 $text_out"
@@ -303,6 +325,7 @@ for name, (group, d) in skills.items():
 print("\n".join(bad))
 PY
 )
+lint_out="${lint_out//$'\r'/}"
 if [ -n "$lint_out" ]; then
   err "skill lint:
 $lint_out"
@@ -400,6 +423,7 @@ for f in ALL3:
 print("\n".join(bad))
 PY
 )
+share_out="${share_out//$'\r'/}"
 [ -z "$share_out" ] || err "共用实现分叉:
 $share_out"
 if command -v shellcheck >/dev/null 2>&1; then
@@ -424,6 +448,7 @@ if [ "$WITH_TESTS" = 1 ]; then
   t_run() { # $1=名称,其余=命令;输出里任何 SKIP 行都计入未验证;退出码非零一律 FAIL
     local name="$1" out rc skips; shift
     out="$("$@" 2>&1)"; rc=$?
+    out="${out//$'\r'/}"
     if [ "$rc" != 0 ]; then
       printf '   FAIL %s: 退出码 %s\n' "$name" "$rc"; printf '%s\n' "$out" | tail -12 | sed 's/^/        /'; fail=1
       return
@@ -446,7 +471,7 @@ if [ "$WITH_TESTS" = 1 ]; then
   }
   no_node() { ! command -v node >/dev/null 2>&1; }
   no_bun() { ! command -v bun >/dev/null 2>&1; }
-  no_py() { ! command -v python3 >/dev/null 2>&1; }
+  no_py() { [ "${HAS_PY:-0}" != 1 ]; }
   oc_src=opencode/migrate-config.mjs
   # 依赖被软链到 live runtime 时测试会跑到 live 代码上;默认不执行,显式路径由用户负责隔离。
   dep_reason() { # 输出跳过原因;可运行时无输出

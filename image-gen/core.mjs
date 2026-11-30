@@ -2,7 +2,7 @@
 // 接口形状来自实调 api.pezayo.com /v1/images/generations 与 /v1/images/edits。
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 export const TOOL = "image_gen";
 export const DESCRIPTION =
@@ -17,7 +17,7 @@ export const DESCRIPTION =
   "itself plus the saved path. Prefer one clear picture over many; ask before drawing something large.";
 
 const CONFIG = process.env.IMAGE_GEN_CONFIG || join(homedir(), ".local/share/agent-skills/image-gen.json");
-const MODELS = join(homedir(), ".pi/agent/models.json");
+const modelsPath = () => join(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi/agent"), "models.json");
 const DEFAULT_MODEL = "gpt-image-2.5-flare";
 // 官方分工:Flare 快、默认;Sunburst 多一层精度、跨编辑控制更紧(官方原话 tighter control across edits),更慢。
 // 所以文生图用 Flare,图生图/精修默认用 Sunburst。
@@ -33,7 +33,7 @@ async function detect() {
   const empty = { base_url: "", api_key: "", model: DEFAULT_MODEL };
   const filled = (v) => typeof v === "string" && v.trim() !== "" && !/^\s*<[^>]+>\s*$/.test(v);
   try {
-    const { providers = {} } = JSON.parse(await readFile(MODELS, "utf8"));
+    const { providers = {} } = JSON.parse(await readFile(modelsPath(), "utf8"));
     const entry = Object.values(providers).find((p) => filled(p?.apiKey) && filled(p?.baseUrl) && /^openai/.test(p.api ?? ""));
     return entry ? { base_url: entry.baseUrl, api_key: entry.apiKey, model: DEFAULT_MODEL } : empty;
   } catch {
@@ -42,7 +42,7 @@ async function detect() {
 }
 
 async function writeConfig(config) {
-  await mkdir(join(homedir(), ".local/share/agent-skills"), { recursive: true });
+  await mkdir(dirname(CONFIG), { recursive: true });
   await writeFile(CONFIG, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
   return CONFIG;
 }

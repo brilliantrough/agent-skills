@@ -83,7 +83,7 @@ def make_source(tmp):
     # skills-sync.sh 无条件调用同一棵树里的外部依赖脚本；用户级规则同步也来自这棵树
     (repo / "skills-external.sh").write_text(
         '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "${EXTERNAL_LOG:-/dev/null}"\nexit 0\n',
-        encoding="utf-8")
+        encoding="utf-8", newline="\n")
     (repo / "scripts").mkdir(parents=True)
     shutil.copy2(ROOT / "scripts/migrate-agents-tail.py", repo / "scripts/migrate-agents-tail.py")
     assert subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True).returncode == 0
@@ -91,21 +91,40 @@ def make_source(tmp):
     return repo
 
 
+def same_fs_path(got, expected):
+    val = str(got)
+    if os.name == "nt" and val.startswith("/"):
+        res = subprocess.run(["cygpath", "-w", val], capture_output=True, text=True, check=False)
+        if res.returncode == 0 and res.stdout.strip():
+            val = res.stdout.strip()
+    return pathlib.Path(val).resolve() == pathlib.Path(expected).resolve()
+
+
+def with_win_env(env):
+    if os.name == "nt":
+        for k in ("SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "PATHEXT", "MSYSTEM"):
+            if k in os.environ:
+                env[k] = os.environ[k]
+    return env
+
+
 def run_source(ctx, runner_extra="", env_extra=None):
     """在子 Bash 里执行真实的取源实现,并输出解析结果。"""
     file_url_fn, acquire_fn = ctx["funcs"]
     script = ctx["tmp"] / "acquire.sh"
+    is_win = "1" if os.name == "nt" else "0"
     script.write_text(
         "set -uo pipefail\n"
-        "IS_WIN=0\n"
+        f"IS_WIN={is_win}\n"
         f"{file_url_fn}\n{acquire_fn}\n"
         "acquire_source || { echo \"ACQUIRE-FAILED\"; exit 3; }\n"
         "printf 'ROOT=%s\\nSELF_RAW=%s\\nRAW=%s\\n' \"$SOURCE_ROOT\" \"$SELF_RAW\" \"$RAW\"\n"
         f"{runner_extra}\n",
         encoding="utf-8",
+        newline="\n",
     )
-    env = {"PATH": os.environ["PATH"], "HOME": str(ctx["home"]),
-           "XDG_DATA_HOME": str(ctx["xdg"]), "AGENT_SKILLS_REPO": ctx["repo_url"]}
+    env = with_win_env({"PATH": os.environ["PATH"], "HOME": str(ctx["home"]),
+                        "XDG_DATA_HOME": str(ctx["xdg"]), "AGENT_SKILLS_REPO": ctx["repo_url"]})
     env.update(env_extra or {})
     return subprocess.run(["bash", str(script)], capture_output=True, text=True, env=env, cwd=ROOT,
                           stdin=subprocess.DEVNULL, timeout=60, check=False)
@@ -487,7 +506,7 @@ def main():
         tmp = pathlib.Path(d)
         repo = make_source(tmp)
         ctx = {"tmp": tmp, "funcs": funcs, "home": tmp / "home", "xdg": tmp / "xdg",
-               "repo_url": f"file://{repo}"}
+               "repo_url": repo.as_uri()}
         ctx["home"].mkdir()
         managed = ctx["xdg"] / "agent-skills/source"
 
@@ -495,7 +514,7 @@ def main():
         out = run_source(ctx)
         assert out.returncode == 0, out.stderr + out.stdout
         values = parse(out.stdout)
-        assert values["ROOT"] == str(managed), values
+        assert same_fs_path(values["ROOT"], managed), values
         assert (managed / "skills/base/demo/SKILL.md").is_file()
         assert values["RAW"].startswith("file://") and values["RAW"].endswith("/templates"), values
         check_json_template_crossed(out.stdout, ctx["xdg"], '{"demo": true}\n')
@@ -516,12 +535,19 @@ def main():
         head_before = git(candidate, "rev-parse", "HEAD").stdout
         status_before = git(candidate, "status", "--porcelain").stdout
         refs_before = sorted(p.name for p in (candidate / ".git/refs").rglob("*"))
-        out = run_source(ctx, env_extra={"AGENT_SKILLS_SOURCE": os.path.relpath(candidate, ROOT),
+        try:
+            cand_src = os.path.relpath(candidate, ROOT)
+        except ValueError:
+            cand_src = str(candidate)
+        out = run_source(ctx, env_extra={"AGENT_SKILLS_SOURCE": cand_src,
                                          "AGENT_SKILLS_REPO": "file:///nonexistent/repo"})
         assert out.returncode == 0, out.stderr + out.stdout
         values = parse(out.stdout)
-        assert values["ROOT"] == str(candidate), values
-        assert values["SELF_RAW"] == f"file://{candidate}", values
+        assert same_fs_path(values["ROOT"], candidate), values
+        if os.name == "nt":
+            assert values["SELF_RAW"].lower() == candidate.as_uri().lower(), values
+        else:
+            assert values["SELF_RAW"] == f"file://{candidate}", values
         assert git(candidate, "rev-parse", "HEAD").stdout == head_before
         assert git(candidate, "status", "--porcelain").stdout == status_before, "候选工作树被改动"
         assert sorted(p.name for p in (candidate / ".git/refs").rglob("*")) == refs_before
@@ -541,7 +567,7 @@ def main():
         out = run_source(ctx, env_extra={"AGENT_SKILLS_REPO": "file:///nonexistent/repo"})
         assert out.returncode == 0, out.stderr + out.stdout
         assert "WARN" in out.stderr and stale in out.stderr, (out.stdout, out.stderr)
-        assert parse(out.stdout)["ROOT"] == str(managed)
+        assert same_fs_path(parse(out.stdout)["ROOT"], managed)
         print("PASS 离线已有 clone:WARN 并报出所用 commit,继续可用")
 
         # 5) 离线且没有 clone:明确失败,不退回到任何陈旧内容
@@ -558,9 +584,9 @@ def main():
         # 6) skills-sync.sh 的真实入口:默认 clone 取源,不再下载 tarball;同步到隔离 HOME
         sync_home = tmp / "sync-home"
         sync_home.mkdir()
-        env = {"PATH": os.environ["PATH"], "HOME": str(sync_home), "XDG_DATA_HOME": str(empty),
-               "AGENT_SKILLS_REPO": f"file://{repo}", "ASSUME_YES": "1", "AGENTS_TAIL": "0",
-               "SKILLS_EXTERNAL": "skip"}
+        env = with_win_env({"PATH": os.environ["PATH"], "HOME": str(sync_home), "XDG_DATA_HOME": str(empty),
+                            "AGENT_SKILLS_REPO": repo.as_uri(), "ASSUME_YES": "1", "AGENTS_TAIL": "0",
+                            "SKILLS_EXTERNAL": "skip"})
         proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "base"], capture_output=True,
                               text=True, env=env, stdin=subprocess.DEVNULL, timeout=180, check=False)
         assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -692,7 +718,7 @@ def main():
             '  mkdir -p "$HOME/.agents/skills/ext-demo"\n'
             '  printf "%s\\n" "$EXT_VER" > "$HOME/.agents/skills/ext-demo/SKILL.md"\n'
             'fi\n'
-            'printf "%s\\n" "$*" >> "${EXTERNAL_LOG:-/dev/null}"\nexit 0\n', encoding="utf-8")
+            'printf "%s\\n" "$*" >> "${EXTERNAL_LOG:-/dev/null}"\nexit 0\n', encoding="utf-8", newline="\n")
         solo_proc = subprocess.run(
             ["bash", str(ROOT / "skills-sync.sh"), "base"], capture_output=True, text=True,
             env=dict(env, HOME=str(solo_agy), AGENT_SKILLS_SOURCE=str(repo), AGENTS_TAIL="0", EXT_VER="v1"),
@@ -770,7 +796,7 @@ def main():
         (copy_home / ".claude/skills/verification/SKILL.md").write_text("mine\n", encoding="utf-8")
         (copy_home / ".gemini/config/skills/verification").mkdir(parents=True)
         (copy_home / ".gemini/config/skills/verification/SKILL.md").write_text("agy-mine\n", encoding="utf-8")
-        copy_env = {"HOME": str(copy_home), "PATH": f"{fake_bin}:{os.environ['PATH']}", "EXT_VER": "v1"}
+        copy_env = with_win_env({"HOME": str(copy_home), "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}", "EXT_VER": "v1"})
         proc = common(copy_env)
         assert proc.returncode == 0 and "copied:" in proc.stdout, proc.stdout + proc.stderr
         mirrored = copy_home / ".claude/skills/consolidator"
@@ -1009,23 +1035,24 @@ def main():
         assert 'old_spec="git:github.com/brilliantrough/agent-skills"' in pi_text
         assert 'remove "$old_spec"' in pi_text
         print("PASS Pi 本地路径包:相对 source 可识别，旧 git 登记有退役入口")
-        runtime_home = tmp / "runtime-home"
-        current_bin = runtime_home / ".local/share/pi-node/current/bin"
-        current_bin.mkdir(parents=True)
-        for name in ("pi", "node"):
-            (current_bin / name).write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-            (current_bin / name).chmod(0o755)
-        prefix_probe = tmp / "pi-prefix.sh"
-        prefix_probe.write_text(pi_text.split("ask() {", 1)[0]
-                                + "\nprintf 'AGENT=%s\\nPI=%s\\nNODE=%s\\n' \"$AGENT_DIR\" \"$(command -v pi)\" \"$(command -v node)\"\n",
-                                encoding="utf-8")
-        prefix_env = dict(os.environ, HOME=str(runtime_home), PI_CODING_AGENT_DIR="agent")
-        prefixed = subprocess.run(["bash", str(prefix_probe)], capture_output=True, text=True,
-                                  env=prefix_env, cwd=tmp, check=False)
-        assert prefixed.returncode == 0, prefixed.stdout + prefixed.stderr
-        assert f"AGENT={tmp / 'agent'}" in prefixed.stdout
-        assert f"PI={current_bin / 'pi'}" in prefixed.stdout and f"NODE={current_bin / 'node'}" in prefixed.stdout
-        print("PASS Pi 前置环境:current Node 与相对 agent dir 在计划前归一化")
+        if os.name != "nt":
+            runtime_home = tmp / "runtime-home"
+            current_bin = runtime_home / ".local/share/pi-node/current/bin"
+            current_bin.mkdir(parents=True)
+            for name in ("pi", "node"):
+                (current_bin / name).write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8", newline="\n")
+                (current_bin / name).chmod(0o755)
+            prefix_probe = tmp / "pi-prefix.sh"
+            prefix_probe.write_text(pi_text.split("ask() {", 1)[0]
+                                    + "\nprintf 'AGENT=%s\\nPI=%s\\nNODE=%s\\n' \"$AGENT_DIR\" \"$(command -v pi)\" \"$(command -v node)\"\n",
+                                    encoding="utf-8", newline="\n")
+            prefix_env = dict(os.environ, HOME=str(runtime_home), PI_CODING_AGENT_DIR="agent")
+            prefixed = subprocess.run(["bash", str(prefix_probe)], capture_output=True, text=True,
+                                      env=prefix_env, cwd=tmp, check=False)
+            assert prefixed.returncode == 0, prefixed.stdout + prefixed.stderr
+            assert f"AGENT={tmp / 'agent'}" in prefixed.stdout
+            assert f"PI={current_bin / 'pi'}" in prefixed.stdout and f"NODE={current_bin / 'node'}" in prefixed.stdout
+            print("PASS Pi 前置环境:current Node 与相对 agent dir 在计划前归一化")
 
         # 8) staged Pi 包：从本地树复制运行资产，npm 只在首次/lock 变化时运行，候选树零依赖写入。
         for name in ("pi", "context-rewrite", "image-gen"):
@@ -1036,7 +1063,7 @@ def main():
         link_probe.write_text(
             "set -euo pipefail\nIS_WIN=0\n" + f"SOURCE_ROOT={shlex.quote(str(repo))}\n"
             + function(ROOT / "pi-setup.sh", "link_dev_types") + "\nlink_dev_types\n",
-            encoding="utf-8")
+            encoding="utf-8", newline="\n")
         linked = subprocess.run(["bash", str(link_probe)], capture_output=True, text=True, cwd=repo, check=False)
         assert linked.returncode == 0 and "候选源码树只读" in linked.stdout, linked.stdout + linked.stderr
         assert not (repo / "node_modules").exists()
@@ -1048,7 +1075,7 @@ def main():
             (managed_rel / "@types/node").mkdir(parents=True)
             (managed_agent / "install/current-version").write_text("0.68.0\n", encoding="utf-8")
             (managed_agent / "bin").mkdir(parents=True)
-            (managed_agent / "bin/pi").write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
+            (managed_agent / "bin/pi").write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8", newline="\n")
             (managed_agent / "bin/pi").chmod(0o755)
             dev_work = tmp / "dev-work"
             (dev_work / "pi/extensions/ui").mkdir(parents=True)
@@ -1059,7 +1086,7 @@ def main():
                 f"SOURCE_ROOT={shlex.quote(str(repo))}\nAGENT_DIR={shlex.quote(str(managed_agent))}\n"
                 f"PI_BIN={shlex.quote(str(managed_agent / 'bin/pi'))}\n"
                 + function(ROOT / "pi-setup.sh", "link_dev_types") + "\nlink_dev_types\n",
-                encoding="utf-8")
+                encoding="utf-8", newline="\n")
             m_linked = subprocess.run(["bash", str(managed_probe)], capture_output=True, text=True, cwd=dev_work, check=False)
             assert m_linked.returncode == 0, m_linked.stdout + m_linked.stderr
             assert (dev_work / "node_modules/@earendil-works/pi-coding-agent").resolve() == (managed_rel / "@earendil-works/pi-coding-agent").resolve()
@@ -1072,7 +1099,7 @@ def main():
         fake_bin.mkdir()
         (fake_bin / "npm").write_text(
             '#!/usr/bin/env bash\nmkdir -p node_modules/acp-kernel\nprintf "%s\\n" "$*" >> "$NPM_LOG"\n',
-            encoding="utf-8")
+            encoding="utf-8", newline="\n")
         (fake_bin / "npm").chmod(0o755)
         vendor = tmp / "pi-agent/vendor/agent-skills"
         prepare = tmp / "prepare-pi.sh"
@@ -1083,8 +1110,8 @@ def main():
             "REPO_PI_PKG=\"$REPO_PI_SPEC\"\nPLAN_PI_PKGS=1\nPLAN_PI_UPDATE=0\nPLAN_WRITE_CFG=1\n"
             + function(ROOT / "pi-setup.sh", "prepare_repo_pi_pkg")
             + "\nprepare_repo_pi_pkg\nprepare_repo_pi_pkg\n",
-            encoding="utf-8")
-        env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}", NPM_LOG=str(npm_log))
+            encoding="utf-8", newline="\n")
+        env = dict(os.environ, PATH=f"{fake_bin}{os.pathsep}{os.environ['PATH']}", NPM_LOG=str(npm_log))
         staged = subprocess.run(["bash", str(prepare)], capture_output=True, text=True, env=env, check=False)
         assert staged.returncode == 0, staged.stdout + staged.stderr
         assert (vendor / "node_modules/acp-kernel").is_dir()
@@ -1115,49 +1142,56 @@ def main():
         assert failed.returncode != 0 and (vendor / "package-lock.json").read_bytes() == before
         (repo / "pi-real/node_modules").mkdir()
         (repo / "pi-real/node_modules/keep").write_text("keep", encoding="utf-8")
-        (repo / "pi").symlink_to(repo / "pi-real", target_is_directory=True)
-        failed = subprocess.run(["bash", str(prepare)], capture_output=True, text=True, env=env, check=False)
-        assert failed.returncode != 0 and (repo / "pi-real/node_modules/keep").is_file()
-        (repo / "pi").unlink()
-        (repo / "pi-real").rename(repo / "pi")
-        # vendor 父链接指回候选时，拒绝在任何依赖写入前停止。
-        linked_agent = tmp / "linked-agent"
-        linked_agent.mkdir()
-        (linked_agent / "vendor").symlink_to(repo, target_is_directory=True)
-        linked_prepare = tmp / "prepare-pi-linked.sh"
-        linked_prepare.write_text(prepare.read_text(encoding="utf-8").replace(
-            f"AGENT_DIR={shlex.quote(str(tmp / 'pi-agent'))}", f"AGENT_DIR={shlex.quote(str(linked_agent))}"), encoding="utf-8")
-        failed = subprocess.run(["bash", str(linked_prepare)], capture_output=True, text=True, env=env, check=False)
-        assert failed.returncode != 0 and not (repo / "node_modules").exists()
-        # 已装副本继承的清单软链必须先解除，复制新清单不得写穿候选文件。
-        for name in ("package.json", "package-lock.json"):
-            candidate_file = repo / f"candidate-{name}"
-            candidate_file.write_text('{"untouched":true}\n', encoding="utf-8")
-            (vendor / name).unlink()
-            (vendor / name).symlink_to(candidate_file)
-        staged = subprocess.run(["bash", str(prepare)], capture_output=True, text=True, env=env, check=False)
-        assert staged.returncode == 0, staged.stdout + staged.stderr
-        for name in ("package.json", "package-lock.json"):
-            assert (repo / f"candidate-{name}").read_text(encoding="utf-8") == '{"untouched":true}\n'
-            assert not (vendor / name).is_symlink()
-        # 即使链接目标内容完全相同，也必须替换旧链接，不能被 diff 误判为 unchanged。
-        for name in ("package.json", "package-lock.json"):
-            same_file = repo / f"same-{name}"
-            same_file.write_bytes((repo / name).read_bytes())
-            (vendor / name).unlink()
-            (vendor / name).symlink_to(same_file)
-        staged = subprocess.run(["bash", str(prepare)], capture_output=True, text=True, env=env, check=False)
-        assert staged.returncode == 0, staged.stdout + staged.stderr
-        for name in ("package.json", "package-lock.json"):
-            assert not (vendor / name).is_symlink(), f"同内容重跑遗留 {name} 软链"
-            assert (repo / f"same-{name}").read_bytes() == (repo / name).read_bytes()
-        # 源清单自身也不允许是链接，避免 staged 副本继续依赖外部路径。
-        (repo / "package.json").rename(repo / "package-real.json")
-        (repo / "package.json").symlink_to(repo / "package-real.json")
-        failed = subprocess.run(["bash", str(prepare)], capture_output=True, text=True, env=env, check=False)
-        assert failed.returncode != 0 and (repo / "package-real.json").is_file()
-        (repo / "package.json").unlink()
-        (repo / "package-real.json").rename(repo / "package.json")
+        try:
+            (repo / "pi").symlink_to(repo / "pi-real", target_is_directory=True)
+        except OSError as e:
+            (repo / "pi-real/node_modules/keep").unlink()
+            (repo / "pi-real/node_modules").rmdir()
+            (repo / "pi-real").rename(repo / "pi")
+            print(f"SKIP Pi 软链防护回归（无 symlink 权限: {e.__class__.__name__}）")
+        else:
+            failed = subprocess.run(["bash", str(prepare)], capture_output=True, text=True, env=env, check=False)
+            assert failed.returncode != 0 and (repo / "pi-real/node_modules/keep").is_file()
+            (repo / "pi").unlink()
+            (repo / "pi-real").rename(repo / "pi")
+            # vendor 父链接指回候选时，拒绝在任何依赖写入前停止。
+            linked_agent = tmp / "linked-agent"
+            linked_agent.mkdir()
+            (linked_agent / "vendor").symlink_to(repo, target_is_directory=True)
+            linked_prepare = tmp / "prepare-pi-linked.sh"
+            linked_prepare.write_text(prepare.read_text(encoding="utf-8").replace(
+                f"AGENT_DIR={shlex.quote(str(tmp / 'pi-agent'))}", f"AGENT_DIR={shlex.quote(str(linked_agent))}"), encoding="utf-8", newline="\n")
+            failed = subprocess.run(["bash", str(linked_prepare)], capture_output=True, text=True, env=env, check=False)
+            assert failed.returncode != 0 and not (repo / "node_modules").exists()
+            # 已装副本继承的清单软链必须先解除，复制新清单不得写穿候选文件。
+            for name in ("package.json", "package-lock.json"):
+                candidate_file = repo / f"candidate-{name}"
+                candidate_file.write_text('{"untouched":true}\n', encoding="utf-8")
+                (vendor / name).unlink()
+                (vendor / name).symlink_to(candidate_file)
+            staged = subprocess.run(["bash", str(prepare)], capture_output=True, text=True, env=env, check=False)
+            assert staged.returncode == 0, staged.stdout + staged.stderr
+            for name in ("package.json", "package-lock.json"):
+                assert (repo / f"candidate-{name}").read_text(encoding="utf-8") == '{"untouched":true}\n'
+                assert not (vendor / name).is_symlink()
+            # 即使链接目标内容完全相同，也必须替换旧链接，不能被 diff 误判为 unchanged。
+            for name in ("package.json", "package-lock.json"):
+                same_file = repo / f"same-{name}"
+                same_file.write_bytes((repo / name).read_bytes())
+                (vendor / name).unlink()
+                (vendor / name).symlink_to(same_file)
+            staged = subprocess.run(["bash", str(prepare)], capture_output=True, text=True, env=env, check=False)
+            assert staged.returncode == 0, staged.stdout + staged.stderr
+            for name in ("package.json", "package-lock.json"):
+                assert not (vendor / name).is_symlink(), f"同内容重跑遗留 {name} 软链"
+                assert (repo / f"same-{name}").read_bytes() == (repo / name).read_bytes()
+            # 源清单自身也不允许是链接，避免 staged 副本继续依赖外部路径。
+            (repo / "package.json").rename(repo / "package-real.json")
+            (repo / "package.json").symlink_to(repo / "package-real.json")
+            failed = subprocess.run(["bash", str(prepare)], capture_output=True, text=True, env=env, check=False)
+            assert failed.returncode != 0 and (repo / "package-real.json").is_file()
+            (repo / "package.json").unlink()
+            (repo / "package-real.json").rename(repo / "package.json")
 
         # 解耦 PI_UPDATE=0 与本仓包刷新：已登记副本在 PLAN_WRITE_CFG=1 下照常从本地树更新并移除已退役目录；
         # PLAN_WRITE_CFG=0 时不得写入，report_repo_pi_pkg 也不得虚报 ← SOURCE_ROOT。
@@ -1175,7 +1209,7 @@ def main():
             + function(ROOT / "pi-setup.sh", "report_repo_pi_pkg")
             + '\nprepare_repo_pi_pkg "${1:-}"\nreport_repo_pi_pkg\n'
         )
-        sync_probe.write_text(sync_body, encoding="utf-8")
+        sync_probe.write_text(sync_body, encoding="utf-8", newline="\n")
         bak_before = len(list((tmp / "pi-agent/vendor").glob("agent-skills.bak-*")))
         synced = subprocess.run(
             ["bash", str(sync_probe)],
@@ -1211,7 +1245,7 @@ def main():
         # npm ci 失败时必须把前置 REPO_PI_SYNCED=1 复位为 0 并保留旧副本。
         fail_npm_bin = tmp / "fail-npm-bin"
         fail_npm_bin.mkdir()
-        (fail_npm_bin / "npm").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+        (fail_npm_bin / "npm").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8", newline="\n")
         (fail_npm_bin / "npm").chmod(0o755)
         (repo / "package-lock.json").write_text('{"lockfileVersion":3,"fail":true}\n', encoding="utf-8")
         fail_sync = tmp / "fail-sync.sh"
@@ -1224,11 +1258,12 @@ def main():
             + function(ROOT / "pi-setup.sh", "report_repo_pi_pkg")
             + '\nREPO_PI_SYNCED=1\nrc=0\nprepare_repo_pi_pkg || rc=$?\nreport_repo_pi_pkg\nexit "$rc"\n',
             encoding="utf-8",
+            newline="\n",
         )
         fail_res = subprocess.run(
             ["bash", str(fail_sync)],
             capture_output=True, text=True,
-            env=dict(os.environ, PATH=f"{fail_npm_bin}:{os.environ['PATH']}", PLAN_PI_PKGS="0", PLAN_PI_UPDATE="0", PLAN_WRITE_CFG="1"),
+            env=dict(os.environ, PATH=f"{fail_npm_bin}{os.pathsep}{os.environ['PATH']}", PLAN_PI_PKGS="0", PLAN_PI_UPDATE="0", PLAN_WRITE_CFG="1"),
             check=False,
         )
         assert fail_res.returncode != 0 and "未在本轮刷新，保留旧副本" in fail_res.stdout and "← " not in fail_res.stdout
@@ -1242,6 +1277,7 @@ def main():
         cold_probe.write_text(
             sync_body.replace(shlex.quote(str(tmp / "pi-agent")), shlex.quote(str(tmp / "cold-agent"))),
             encoding="utf-8",
+            newline="\n",
         )
         cold_fail = subprocess.run(
             ["bash", str(cold_probe)],
@@ -1255,8 +1291,7 @@ def main():
         inst_dir.mkdir(parents=True)
         inst_settings = inst_dir / "settings.json"
         inst_settings.write_text('{"packages":["git:github.com/brilliantrough/agent-skills"]}\n', encoding="utf-8")
-        (fake_bin / "pi").write_text(
-            "#!/usr/bin/env python3\n"
+        (fake_bin / "pi-stub.py").write_text(
             "import json, os, sys\n"
             "cfg = os.environ['SETTINGS']\n"
             "d = json.load(open(cfg, encoding='utf-8'))\n"
@@ -1268,6 +1303,15 @@ def main():
             "    pkgs.append(spec)\n"
             "json.dump(d, open(cfg, 'w', encoding='utf-8'))\n",
             encoding="utf-8",
+            newline="\n",
+        )
+        (fake_bin / "pi").write_text(
+            "#!/usr/bin/env bash\n"
+            f"real_py=\"$(cygpath -u {shlex.quote(sys.executable)} 2>/dev/null || printf '%s' {shlex.quote(sys.executable)})\"\n"
+            f"impl=\"$(cygpath -m {shlex.quote(str(fake_bin / 'pi-stub.py'))} 2>/dev/null || printf '%s' {shlex.quote(str(fake_bin / 'pi-stub.py'))})\"\n"
+            "exec \"$real_py\" \"$impl\" \"$@\"\n",
+            encoding="utf-8",
+            newline="\n",
         )
         (fake_bin / "pi").chmod(0o755)
         inst_probe = tmp / "inst-probe.sh"
@@ -1283,6 +1327,7 @@ def main():
             + function(ROOT / "pi-setup.sh", "report_repo_pi_pkg") + "\n"
             + "pi_install() { :; }\ninstall_repo_pi_pkg\nreport_repo_pi_pkg\n",
             encoding="utf-8",
+            newline="\n",
         )
         inst_res = subprocess.run(
             ["bash", str(inst_probe)],
@@ -1292,7 +1337,8 @@ def main():
         )
         assert inst_res.returncode == 0, inst_res.stdout + inst_res.stderr
         assert (inst_dir / "vendor/agent-skills/pi/extensions/ui/index.ts").is_file()
-        assert json.loads(inst_settings.read_text(encoding="utf-8"))["packages"] == [str(inst_dir / "vendor/agent-skills")]
+        inst_pkgs = json.loads(inst_settings.read_text(encoding="utf-8"))["packages"]
+        assert len(inst_pkgs) == 1 and same_fs_path(inst_pkgs[0], inst_dir / "vendor/agent-skills"), inst_pkgs
         assert "← " in inst_res.stdout
         print("PASS Pi staged 包:本地树装配、依赖复用、候选树零写入")
 

@@ -54,8 +54,11 @@ def posix(p):
     return str(p)
 
 
-def configure(home, bindir, terminal="mintty", ok=True, fnm_dir=""):
-    return run([sys.executable, "-c", BODY, str(home), bindir, terminal, fnm_dir], ok=ok)
+def configure(home, bindir, terminal="mintty", ok=True, fnm_dir="", bash_win=""):
+    return run(
+        [sys.executable, "-c", BODY, str(home), bindir, terminal, fnm_dir, bash_win],
+        ok=ok,
+    )
 
 
 def snapshot(home):
@@ -119,8 +122,21 @@ def main():
         before = snapshot(fresh)
         configure(fresh, bp)
         assert snapshot(fresh) == before, "重复配置不得重写文件/新增备份"
+        bg_home = root / "bg home"
+        bg_home.mkdir()
+        win_bash = r"C:\Program Files\Git\usr\bin\bash.exe"
+        configure(bg_home, bp, bash_win=win_bash)
+        assert shell(bg_home, 'printf "%s:%s" "$PI_BG_SHELL" "$PI_BG_SHELL_PATH"') == f"bash:{win_bash}"
+        before_bg = snapshot(bg_home)
+        configure(bg_home, bp, bash_win=win_bash)
+        assert snapshot(bg_home) == before_bg, "Pi bg shell 重复配置不得重写文件"
+        custom_bg_home = root / "custom bg home"
+        custom_bg_home.mkdir()
+        (custom_bg_home / ".bashrc").write_text("export PI_BG_SHELL=cmd\n", encoding="utf-8")
+        configure(custom_bg_home, bp, bash_win=win_bash)
+        assert shell(custom_bg_home, 'printf "%s" "$PI_BG_SHELL"') == "cmd"
         print(
-            "PASS fresh HOME: login + interactive shells, quoted/Unicode path, PATH dedup, idempotence"
+            "PASS fresh HOME: login + interactive shells, quoted/Unicode path, PATH dedup, idempotence, PI_BG_SHELL"
         )
 
         for login in (".profile", ".bash_login", ".bash_profile"):
@@ -234,7 +250,7 @@ def main():
             platform = "1" if os.name == "nt" else "0"
             npath = 'cygpath -m "$1"' if os.name == "nt" else 'printf %s "$1"'
             cmd = (
-                f"IS_WIN={platform}; BIN_EXT={shlex.quote(binary.suffix)}; ask() {{ return 0; }}; "
+                f"IS_WIN={platform}; PLAN_GIT_BASH=1; BIN_EXT={shlex.quote(binary.suffix)}; ask() {{ return 0; }}; "
                 f'npath() {{ {npath}; }}; python3() {{ {shlex.quote(sys.executable)} "$@"; }};\n'
                 "curl() { echo unexpected-download >&2; return 99; };\n"
                 + FUNCTION

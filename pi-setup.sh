@@ -488,7 +488,7 @@ preferences_commit() {
 ensure_git_bash_startup() {
   [ "$IS_WIN" = 1 ] || return 0
   [ "${PLAN_GIT_BASH:-0}" = 1 ] || return 0
-  local bindir fnm_dir="${1:-}" fnm_cand
+  local bindir fnm_dir="${1:-}" fnm_cand bash_win=""
   bindir="$(cygpath -u "$(dirname "$BUN_BIN")")" || return 1
   if [ -z "$fnm_dir" ]; then
     if command -v fnm >/dev/null 2>&1; then
@@ -508,11 +508,19 @@ ensure_git_bash_startup() {
   if [ -n "$fnm_dir" ] && command -v cygpath >/dev/null 2>&1; then
     fnm_dir="$(cygpath -u "$fnm_dir")"
   fi
+  if command -v cygpath >/dev/null 2>&1; then
+    if [ -x /bin/bash.exe ]; then
+      bash_win="$(cygpath -w /bin/bash.exe 2>/dev/null || true)"
+    elif command -v bash >/dev/null 2>&1; then
+      bash_win="$(cygpath -w "$(command -v bash)" 2>/dev/null || true)"
+    fi
+  fi
   # 路径供 Bash 使用,不可被 MSYS 自动转换回 C:/...;仅对这一次 Python 调用禁用参数转换。
-  MSYS2_ARG_CONV_EXCL='*' python3 - "$(npath "$HOME")" "$bindir" "${TERM_PROGRAM:-}" "$fnm_dir" <<'PY_GIT_BASH'
+  MSYS2_ARG_CONV_EXCL='*' python3 - "$(npath "$HOME")" "$bindir" "${TERM_PROGRAM:-}" "$fnm_dir" "$bash_win" <<'PY_GIT_BASH'
 import os, pathlib, shlex, shutil, sys, tempfile
 home, bindir, terminal = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 fnm_dir = sys.argv[4] if len(sys.argv) > 4 else ''
+bash_win = sys.argv[5] if len(sys.argv) > 5 else ''
 disk = {}
 pending = {}
 
@@ -555,6 +563,11 @@ if fnm_dir:
               f'  *) export PATH={shlex.quote(fnm_dir)}:"$PATH" ;;\n'
               'esac\nif command -v fnm >/dev/null 2>&1; then\n'
               '  eval "$(fnm env --shell bash 2>/dev/null || true)"\nfi')
+if bash_win:
+    old_bashrc = read(home / '.bashrc')
+    if '# >>> agent-skills Pi bg shell >>>' in old_bashrc or 'PI_BG_SHELL' not in old_bashrc:
+        block(home / '.bashrc', 'Pi bg shell',
+              f'export PI_BG_SHELL=bash\nexport PI_BG_SHELL_PATH={shlex.quote(bash_win)}')
 # Bash 只读第一个登录文件;不新建 .bash_profile 去遮蔽已有 .bash_login/.profile。
 profiles = [home / n for n in ('.bash_profile', '.bash_login', '.profile')]
 profile = next((p for p in profiles if p.exists() or p.is_symlink()), profiles[0])
