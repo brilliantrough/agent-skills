@@ -48,8 +48,9 @@ export type VisualLine = {
 
 type Surface = { key: string; chrome: string; rows: CopyRow[] };
 
-const surfaces: Surface[] = [];
-const INSTALLED = Symbol("agent-skills.clean-copied-text");
+const SURFACES_SYM = Symbol.for("agent-skills.copy-clean.surfaces");
+const surfaces: Surface[] = ((globalThis as Record<PropertyKey, unknown>)[SURFACES_SYM] ??= []) as Surface[];
+const INSTALLED = Symbol.for("agent-skills.clean-copied-text");
 
 interface CopyRenderer {
 	copySelection?: (text: string) => Promise<boolean | string>;

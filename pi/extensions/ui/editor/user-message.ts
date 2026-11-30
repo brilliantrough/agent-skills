@@ -1,6 +1,6 @@
 import { type Theme, UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import { type Markdown, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { paneWidthOf, plainRow, registerCopySurface } from "./copy-clean.ts";
+import { paneWidthOf, plainRow, registerCopySurface } from "./copy-clean.js";
 import type { ZentuiConfig } from "./config.ts";
 import { installPrototypePatch, removePrototypePatch } from "./prototype-patch-registry.ts";
 import {

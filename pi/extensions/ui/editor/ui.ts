@@ -21,7 +21,7 @@ import {
 	composerSurfaceRows,
 	registerCopySurface,
 	type VisualLine,
-} from "./copy-clean";
+} from "./copy-clean.js";
 import {
 	type EditorMetadataZones,
 	renderEditorMetadataFormatSplit,
