@@ -707,7 +707,7 @@ skills 重跑套件同步器即可；共享目录的更新也影响 OpenCode。c
 
 **本仓库也是 Pi 包：** `pi install git:github.com/brilliantrough/agent-skills`。
 
-- 提供个性化 UI（`/ui`：无边框思考/工具折叠、Atelier 底栏/右侧栏与悬停操作）、`/later`、任务耗时、`image_gen` 画图工具、one-dark 主题；claude-mem 由官方 Pi 扩展提供
+- 提供个性化 UI（`/ui`：无边框思考/工具折叠、Atelier 底栏/右侧栏与悬停操作）、`/later`、`/goal` 无人值守续跑、任务耗时、`image_gen` 画图工具、one-dark 主题；claude-mem 由官方 Pi 扩展提供
 - 自动清理旧散装文件
 - 步骤 2 逐包更新后明确显示：`本仓库 Pi 插件已更新: <旧> -> <新>(N 个提交)`
 
@@ -837,6 +837,24 @@ OpenCode setup 单独询问是否刷新 Magic Context，默认 Y；v2 兼容基�
 
 - `sendUserMessage` + `deliverAs:followUp`：空闲即发，忙时排队等本轮结束
 - 排程仅存于当前 Pi 进程；退出、重启、切换会话即丢。挂机用 tmux 保持 Pi 常驻
+
+### goal：无人值守续跑
+
+源码：`pi/extensions/goal.ts`。开启后每轮结束若目标未声明完成，自动发续跑消息，直到助手在最后单独一行写 `GOAL DONE`。
+
+| 命令 | 用途 |
+|---|---|
+| `/goal <目标>` | 开启并立即发首条消息，默认挂 `goal-run` 正文 |
+| `/goal <skill> <目标>` | 首词是已加载的 skill 名就挂它（如 `/goal goal-explore <目标>`） |
+| `/goal status` | 查看状态、续跑轮数与连续无动作计数 |
+| `/goal resume` | 暂停后继续，续跑轮数重新计数 |
+| `/goal stop` | 停止续跑 |
+| `/goal done` | 不经 `GOAL DONE` 协议手动结束 |
+
+- 止损：连续 3 轮没有工具调用、被中止（Esc／T3 Stop）、本轮出错都暂停；一次开启最多续跑 30 轮
+- 完成协议：目标期间改过代码（`edit`／`write` 非 `.md`）的 `GOAL DONE` 必须带 `subagent(agent="verification-reviewer")` 或 `delegate_task(role="review")` 记录，否则只换来一次“先复核”的续跑
+- 本轮排了 `later`／`bg_run`／`bg_delegate`／异步 `delegate_task` 时不续跑，等唤醒开下一轮；唤醒随 Pi 进程消亡（T3 Code 空闲 30 分钟回收 Pi），重启后 `waiting` 复位为 `active`
+- 状态存在会话分支的 custom entry（`agent-skills-goal`）里，`/resume` 后恢复；T3 Code 下每次续跑是一个新的 run
 
 ### 手工配置与开发
 
