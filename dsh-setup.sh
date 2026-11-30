@@ -114,6 +114,7 @@ preferences_init() {
   local line key value lineno=0
   if [ "${CHOOSE:-0}" = 1 ]; then ASSUME_YES=""; YES=0; fi
   PREF_FILE="${AGENT_SKILLS_PREFERENCES:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-skills/preferences.conf}"
+  case "$PREF_FILE" in [A-Za-z]:*\\*) PREF_FILE="${PREF_FILE//\\//}" ;; esac
   case "$PREF_FILE" in /*|[A-Za-z]:/*) ;; *) PREF_FILE="$PWD/${PREF_FILE#./}" ;; esac
   PREF_SESSION="# agent-skills 本机安装偏好；只含非敏感选择，勿写入凭据"
   PREF_ORIGINAL=""; PREF_REUSE=0; PREF_WRITE=1

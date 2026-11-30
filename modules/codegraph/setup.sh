@@ -27,6 +27,16 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   MINGW*|MSYS*|CYGWIN*) IS_WIN=1; BIN_EXT=".exe" ;;
 esac
 
+_py_probe() { "$1" "${@:2}" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 7) else 1)" >/dev/null 2>&1; }
+if _py_probe python3; then
+  :
+elif _py_probe python; then
+  python3() { command python "$@"; }
+elif _py_probe py -3; then
+  python3() { command py -3 "$@"; }
+fi
+unset -f _py_probe
+
 # ---- CLI ----
 cg="$(command -v codegraph 2>/dev/null || true)"
 [ -n "$cg" ] || [ ! -x "$HOME/.local/bin/codegraph$BIN_EXT" ] || cg="$HOME/.local/bin/codegraph$BIN_EXT"
@@ -74,11 +84,11 @@ case "$HOST" in
     fi
     node_bin=""; shim=""
     if [ "$IS_WIN" = 1 ] && command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
-      _js="$(npm root -g 2>/dev/null)/@colbymchenry/codegraph/npm-shim.js"
+      _js="$(npm root -g 2>/dev/null | tr -d '\r')/@colbymchenry/codegraph/npm-shim.js"
       [ -f "$_js" ] && { node_bin="$(native "$(command -v node)")"; shim="$(native "$_js")"; }
     fi
     echo "== 写入 codegraph MCP 条目 =="
-    python3 - "$cfg" "$(native "$cg")" "$node_bin" "$shim" <<'PY'
+    python3 - "$(native "$cfg")" "$(native "$cg")" "$node_bin" "$shim" <<'PY'
 import datetime, json, pathlib, re, shutil, sys
 path, bin_, node, shim = sys.argv[1:5]
 p = pathlib.Path(path)
@@ -177,7 +187,7 @@ PY
       exit 0
     fi
     here="$(cd "$(dirname "$0")/../.." && pwd)"
-    python3 "$here/scripts/migrate-agents-tail.py" --antigravity-mcp
+    python3 "$(native "$here/scripts/migrate-agents-tail.py")" --antigravity-mcp
     ;;
   *)
     echo "MCP 条目由该宿主的配置模板提供，这里只装 CLI"

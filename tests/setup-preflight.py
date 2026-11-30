@@ -1432,6 +1432,8 @@ export SOURCE_ROOT={shlex.quote(str(ROOT))}
 HOME={shlex.quote(str(tmp))}
 ASSUME_YES=""; YES=0; CHOOSE=0; CHECK_ONLY=0; PLUGINS_ONLY=0
 chmod 755 .
+(AGENT_SKILLS_PREFERENCES='D:\\pref-dir\\preferences.conf'; CHECK_ONLY=1; preferences_init; [ "$PREF_FILE" = 'D:/pref-dir/preferences.conf' ])
+(AGENT_SKILLS_PREFERENCES='/tmp/a\\b/preferences.conf'; CHECK_ONLY=1; preferences_init; [ "$PREF_FILE" = '/tmp/a\\b/preferences.conf' ])
 preferences_init
 ask 'research' Y SHARED_RESEARCH
 ! ask 'ppt' N SHARED_PPT

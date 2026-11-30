@@ -553,13 +553,18 @@ def main():
         assert sorted(p.name for p in (candidate / ".git/refs").rglob("*")) == refs_before
         assert "只读" in out.stdout and "首次克隆" not in out.stdout, out.stdout
         print("PASS 显式 AGENT_SKILLS_SOURCE:零 git 修改、零网络,直接使用候选工作树")
-        special = tmp / "candidate [x] #?%"
+        special = tmp / ("candidate [x] #%" if os.name == "nt" else "candidate [x] #?%")
         shutil.copytree(repo, special)
         out = run_source(ctx, env_extra={"AGENT_SKILLS_SOURCE": str(special)})
         assert out.returncode == 0, out.stderr + out.stdout
         values = parse(out.stdout)
         assert "%5B" in values["SELF_RAW"] and "%5D" in values["SELF_RAW"], values
         check_json_template_crossed(out.stdout, ctx["xdg"], '{"demo": true}\n')
+        q_out = subprocess.run(
+            ["bash", "-c", function(ROOT / "setup.sh", "file_url") + '\nIS_WIN=0 file_url "/tmp/candidate [x] #?%"'],
+            capture_output=True, text=True, check=False,
+        )
+        assert q_out.returncode == 0 and q_out.stdout == "file:///tmp/candidate%20%5Bx%5D%20%23%3F%25", (q_out.returncode, q_out.stdout, q_out.stderr)
         print("PASS file:// 特殊路径:方括号、空格、#、?、% 均可读取")
 
         # 4) 离线但已有受管 clone:WARN 并继续用已有提交,不静默当成最新

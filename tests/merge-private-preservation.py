@@ -486,14 +486,41 @@ def check_codegraph_mcp_takeover():
         cfg.write_text(json.dumps(live), encoding="utf-8")
         subprocess.run(argv, env=env, capture_output=True, text=True, check=True)
         merged = json.loads(cfg.read_text(encoding="utf-8"))
+        def assert_codegraph_cmd(cmd):
+            assert cmd[-2:] == ["serve", "--mcp"], cmd
+            if os.name == "nt" and len(cmd) == 4 and pathlib.Path(cmd[1]).name == "npm-shim.js":
+                assert pathlib.Path(cmd[0]).name.lower().startswith("node"), cmd
+            else:
+                assert len(cmd) == 3 and pathlib.Path(cmd[0]).resolve() == codegraph.resolve(), cmd
+
         entry = merged["mcp"]["servers"]["codegraph"]
-        assert entry["type"] == "local" and entry["command"] == [str(codegraph), "serve", "--mcp"]
+        assert entry["type"] == "local"
+        assert_codegraph_cmd(entry["command"])
         assert entry["disabled"] is False and "stale" not in entry and entry["apiKey"] == "secret"
         assert entry["headers"] == {"Authorization": "secret"}
         assert merged["mcp"]["servers"]["custom"] == {"enabled": False}
         before = cfg.read_bytes()
         subprocess.run(argv, env=env, capture_output=True, text=True, check=True)
         assert cfg.read_bytes() == before
+
+        py_stub = tmp / "py-stub"
+        py_stub.mkdir()
+        (py_stub / "python3").write_text("#!/usr/bin/env bash\nexit 49\n", encoding="utf-8", newline="\n")
+        (py_stub / "python3").chmod(0o755)
+        (py_stub / "python").write_text(
+            "#!/usr/bin/env bash\n"
+            "real_py=\"$(cygpath -u \"$REAL_PYTHON\" 2>/dev/null || printf '%s' \"$REAL_PYTHON\")\"\n"
+            "exec \"$real_py\" \"$@\"\n",
+            encoding="utf-8", newline="\n",
+        )
+        (py_stub / "python").chmod(0o755)
+        stub_env = {k: v for k, v in env.items() if not k.startswith("BASH_FUNC_python3")}
+        stub_env["PATH"] = f"{py_stub}{os.pathsep}{env['PATH']}"
+        stub_env["REAL_PYTHON"] = sys.executable
+        cfg.write_text(json.dumps(live), encoding="utf-8")
+        subprocess.run(argv, env=stub_env, capture_output=True, text=True, check=True)
+        stub_entry = json.loads(cfg.read_text(encoding="utf-8"))["mcp"]["servers"]["codegraph"]
+        assert stub_entry["disabled"] is False and stub_entry["apiKey"] == "secret"
 
         remote = {"mcp": {"servers": {"codegraph": {
             "type": "remote", "url": "https://remote.example/mcp", "headers": {"Authorization": "secret"}
@@ -529,7 +556,7 @@ def check_codegraph_mcp_takeover():
         cfg.write_text(json.dumps({"mcp": {"codegraph": {"type": "local", "command": ["old"], "apiKey": "secret"}}}), encoding="utf-8")
         subprocess.run(argv, env=env, capture_output=True, text=True, check=True)
         merged = json.loads(cfg.read_text(encoding="utf-8"))
-        assert merged["mcp"]["codegraph"]["command"] == [str(codegraph), "serve", "--mcp"]
+        assert_codegraph_cmd(merged["mcp"]["codegraph"]["command"])
         assert merged["mcp"]["codegraph"]["apiKey"] == "secret" and "servers" not in merged["mcp"]
 
         env["AGENT_SKILLS_NO_CONFIG_WRITE"] = "1"
