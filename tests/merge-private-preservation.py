@@ -355,7 +355,7 @@ def check_opencode_update_detection():
                 "bash", "-c",
                 'if [ "$PLAN_WRITE_CFG" = 1 ] && grep -qE "$1" "$2" "$3" 2>/dev/null; then printf auto; else printf keep; fi',
                 "_", pattern, str(path), str(path) + "c",
-            ], env={"PLAN_WRITE_CFG": "1"}, capture_output=True, text=True, check=True)
+            ], env=os.environ | {"PLAN_WRITE_CFG": "1"}, capture_output=True, text=True, check=True)
         assert proc.stdout == want, f"{live}: 探测 = {proc.stdout!r},期望 {want!r}"
     print(f"opencode.json: 前置档位探测检查 {len(cases)} 项")
 

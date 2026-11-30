@@ -86,6 +86,7 @@ def make_source(tmp):
         encoding="utf-8", newline="\n")
     (repo / "scripts").mkdir(parents=True)
     shutil.copy2(ROOT / "scripts/migrate-agents-tail.py", repo / "scripts/migrate-agents-tail.py")
+    (repo / ".gitattributes").write_text("* text=auto eol=lf\n", encoding="utf-8", newline="\n")
     assert subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True).returncode == 0
     commit(repo, None, "seed\n")
     return repo
