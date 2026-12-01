@@ -91,7 +91,7 @@ def main():
         (stub_dir / "python3").write_text("#!/usr/bin/env bash\nexit 49\n", encoding="utf-8", newline="\n")
         (stub_dir / "python").write_text(
             "#!/usr/bin/env bash\n"
-            f"real_py=\"$(cygpath -u \"$REAL_PYTHON\" 2>/dev/null || printf '%s' \"$REAL_PYTHON\")\"\n"
+            "real_py=\"$(cygpath -u \"$REAL_PYTHON\" 2>/dev/null || printf '%s' \"$REAL_PYTHON\")\"\n"
             "exec \"$real_py\" \"$@\"\n",
             encoding="utf-8",
             newline="\n",
