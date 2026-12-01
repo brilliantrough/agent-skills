@@ -1746,28 +1746,34 @@ migrate_subagents_package() { # 需要 PI_BIN、pkg_installed、pi_install；成
   return 1
 }
 
-# deprecated: subagents-j0k3r-migration；explore/general 保留本机定制，只改写 frontmatter 的 effort→thinking（reviewer 由 deploy_file 整文件跟进）。用户确认退役后删除本函数及其调用。
+# deprecated: subagents-j0k3r-migration；explore/general 保留本机定制，只改写 frontmatter 的受管字段（reviewer 由 deploy_file 整文件跟进）。用户确认退役后删除本函数及其调用。
 migrate_legacy_agent_frontmatter() { # $1=agents 目录
   local role role_file rc
   for role in explore general; do
     role_file="$1/$role.md"
     [ -f "$role_file" ] || continue
-    # 只改 YAML frontmatter（首行与闭合 --- 之间）里的字段：没有有效 frontmatter 或字段没变化时不动文件、不备份
+    # 只动 YAML frontmatter（首行与闭合 --- 之间）里套件管理的两个字段：effort→thinking，缺 advertise 就补 true；
+    # 没有有效 frontmatter 或字段没变化时不动文件、不备份
     rc=0
-    awk 'BEGIN { fm = 0; closed = 0; changed = 0 }
+    awk 'BEGIN { fm = 0; closed = 0; changed = 0; advertised = 0 }
       NR == 1 { if ($0 ~ /^---\r?$/) fm = 1; print; next }
-      fm && !closed && $0 ~ /^---\r?$/ { closed = 1; print; next }
+      fm && !closed && $0 ~ /^---\r?$/ {
+        closed = 1
+        if (!advertised) { print "advertise: true"; changed = 1 }
+        print; next
+      }
+      fm && !closed && /^advertise: / { advertised = 1; print; next }
       fm && !closed && /^effort: / { sub(/^effort: /, "thinking: "); changed = 1; print; next }
       { print }
       END { if (!fm || !closed) exit 4; exit changed ? 0 : 3 }' "$role_file" > "$role_file.tmp" || rc=$?
     if [ "$rc" = 0 ]; then
       if cp -p "$role_file" "$role_file.bak-$(date +%Y%m%d%H%M%S)" && cat "$role_file.tmp" > "$role_file"; then
-        echo "migrated: $role_file frontmatter effort→thinking(保留本机定制)"
+        echo "migrated: $role_file frontmatter effort→thinking、补 advertise(保留本机定制)"
       else
-        echo "WARN: $role_file frontmatter 迁移失败，请手动把 effort: 改为 thinking:" >&2
+        echo "WARN: $role_file frontmatter 迁移失败，请手动把 effort: 改为 thinking: 并加 advertise: true" >&2
       fi
     elif [ "$rc" != 3 ] && [ "$rc" != 4 ]; then
-      echo "WARN: $role_file frontmatter 解析失败(rc=$rc)，请手动把 effort: 改为 thinking:" >&2
+      echo "WARN: $role_file frontmatter 解析失败(rc=$rc)，请手动把 effort: 改为 thinking: 并加 advertise: true" >&2
     fi
     rm -f "$role_file.tmp"
   done

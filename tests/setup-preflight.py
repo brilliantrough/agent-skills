@@ -1344,21 +1344,27 @@ def check_pi_role_deployment():
         assert migrated_general.returncode == 0 and general.read_bytes() == new_general, migrated_general.stdout + migrated_general.stderr
         general_backup, = list(files.glob("general.md.bak-*"))
         assert general_backup.read_bytes() == old_general
+        # 本机定制的旧模型变体（正文多一行）：模板不覆盖，但受管字段要补齐——缺 advertise 就补 true，正文原样保留并留备份
         edits = old_general + b"\nMy custom brief.\n"
         general.write_bytes(edits)
+        # 备份名只有秒级时间戳：同一秒内再次备份会覆盖同名文件，这里先移走上一场景已断言过的备份
+        general_backup.unlink()
         mtime = explore.stat().st_mtime_ns
         repeated = run()
-        assert repeated.returncode == 0 and "保留本机自定义" in repeated.stdout, repeated.stdout + repeated.stderr
-        assert general.read_bytes() == edits and explore.stat().st_mtime_ns == mtime
-        assert sorted(files.glob("*.bak-*")) == sorted([backup, general_backup]), "保留本机自定义时不新增备份"
+        assert repeated.returncode == 0 and "保留本机自定义" in repeated.stdout and "补 advertise" in repeated.stdout, repeated.stdout + repeated.stderr
+        edits_head, edits_sep, edits_body = edits.partition(b"\n---\n")
+        assert general.read_bytes() == edits_head + b"\nadvertise: true" + edits_sep + edits_body, "只补 advertise，正文原样保留"
+        assert explore.stat().st_mtime_ns == mtime
+        edits_backup, = list(files.glob("general.md.bak-*"))
+        assert edits_backup.read_bytes() == edits
         (templates / "pi/agents/explore.md").unlink()
         failed = run()
         assert failed.returncode != 0 and "未部署 explore/general" in failed.stderr, failed.stdout + failed.stderr
-        assert run("0").returncode == 0 and explore.read_bytes() == new_explore and general.read_bytes() == edits
+        assert run("0").returncode == 0 and explore.read_bytes() == new_explore and general.read_bytes() == edits_head + b"\nadvertise: true" + edits_sep + edits_body
         # 旧插件 frontmatter 的本机定制角色：新包已登记、旧包已退出时只改写 effort→thinking 并留备份；重跑不新增备份
         (templates / "pi/agents/explore.md").write_bytes(new_explore)
         # 备份名带秒级时间戳，同一秒内二次备份会覆盖同名文件；这里只留新场景自己的备份
-        general_backup.unlink()
+        edits_backup.unlink()
         legacy = b"---\nname: general\ndescription: custom\neffort: high\n---\nMy custom brief.\neffort: keep this example\n"
         general.write_bytes(legacy)
         settings.write_text(json.dumps({"packages": ["npm:pi-subagents", "npm:pi-subagents-j0k3r"]}), encoding="utf-8")
@@ -1366,9 +1372,13 @@ def check_pi_role_deployment():
         assert old_pkg.returncode == 0 and "保留本机自定义" in old_pkg.stdout and general.read_bytes() == legacy, old_pkg.stdout + old_pkg.stderr
         settings.write_text(json.dumps({"packages": ["npm:pi-subagents"]}), encoding="utf-8")
         rewritten = run()
-        assert rewritten.returncode == 0 and b"thinking: high" in general.read_bytes() and general.read_bytes().endswith(legacy.split(b"---\n", 2)[2]), rewritten.stdout + rewritten.stderr
+        rewritten_bytes = general.read_bytes()
+        assert rewritten.returncode == 0, rewritten.stdout + rewritten.stderr
+        assert b"\nthinking: high\n" in rewritten_bytes and b"\nadvertise: true\n" in rewritten_bytes, "受管字段：effort→thinking，缺 advertise 补 true"
+        assert rewritten_bytes.endswith(legacy.split(b"---\n", 2)[2]), "正文原样保留"
+        assert rewritten_bytes.split(b"---\n")[1].count(b"advertise:") == 1, "advertise 只出现一次"
         backups = sorted(files.glob("*.bak-*"))
-        assert "effort→thinking" in rewritten.stdout and len(backups) == 2 and backups[-1].read_bytes() == legacy
+        assert "effort→thinking" in rewritten.stdout and "补 advertise" in rewritten.stdout and len(backups) == 2 and backups[-1].read_bytes() == legacy
         assert run().returncode == 0 and sorted(files.glob("*.bak-*")) == backups, "重跑不新增备份"
     print("Pi 角色：首次部署、迁移与自定义保留、幂等；模板任一缺失，两角色均不更新；门控按实际包登记状态改写旧 frontmatter")
 

@@ -46,7 +46,8 @@ out="$(deploy_staged_file "$tmp/stage.md" "$tmp/agents/general.md" test codex-ne
 rm -f "$tmp"/agents/*.bak-*
 out="$(migrate_legacy_agent_frontmatter "$tmp/agents")"
 general="$tmp/agents/general.md"
-grep -q '^thinking: high$' "$general" && ! grep -q '^effort: ' "$general" && tail -n 1 "$general" | grep -q '本机补充的一行规则'; check "本机定制角色只改写 effort→thinking，正文保留" $?
+front="$(sed -n '2,/^---$/p' "$general" | head -n -1)"
+grep -q '^thinking: high$' "$general" && ! grep -q '^effort: ' "$general" && grep -q '^advertise: true$' <<< "$front" && [ "$(grep -c '^advertise:' <<< "$front")" = 1 ] && tail -n 1 "$general" | grep -q '本机补充的一行规则'; check "本机定制角色改写 effort→thinking、补 advertise，正文保留" $?
 [ -n "$(ls "$tmp"/agents/general.md.bak-* 2>/dev/null)" ] && grep -q '^effort: high$' "$(ls "$tmp"/agents/general.md.bak-* | head -n 1)"; check "改写前的原件留 .bak" $?
 out="$(migrate_legacy_agent_frontmatter "$tmp/agents")"
 [ -z "$out" ] && [ "$(ls "$tmp"/agents/general.md.bak-* | wc -l)" = 1 ]; check "再次运行无改动（幂等）" $?
@@ -77,6 +78,13 @@ cmp -s "$tmp/explore.before" "$tmp/agents/explore.md" && cmp -s templates/pi/age
 out="$(migrate_legacy_agent_frontmatter "$tmp/agents")"
 cmp -s "$tmp/explore.before" <(tail -n +3 "$tmp/agents/explore.md") && [ -z "$out" ]; check "frontmatter 未闭合：不改写" $?
 rm -f "$tmp"/agents/*.bak-*
+
+# 2e) 本机定制但已有 advertise、没有 effort：不动文件、不备份
+stage general
+{ sed 's/^model: .*/model: codex-newapi\/gpt-6.1-terra/' "$tmp/stage.md"; echo "本机补充的一行规则。"; } > "$tmp/agents/general.md"
+cp "$tmp/agents/general.md" "$tmp/general.before"
+out="$(migrate_legacy_agent_frontmatter "$tmp/agents")"
+cmp -s "$tmp/general.before" "$tmp/agents/general.md" && [ -z "$out" ]; check "已有 advertise 且无 effort 的定制角色：原样保留" $?
 
 # 3) 已是新模板
 cp templates/pi/agents/verification-reviewer.md "$reviewer"
