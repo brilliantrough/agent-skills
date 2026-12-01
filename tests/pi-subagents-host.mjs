@@ -11,6 +11,7 @@ import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const hostRoot = process.env.PI_HOST_DIR;
 const pkgDir = process.env.PI_SUBAGENTS_PKG_DIR;
@@ -18,7 +19,8 @@ if (!hostRoot || !pkgDir) {
   console.log("SKIP: 需显式提供 PI_HOST_DIR（隔离宿主）与 PI_SUBAGENTS_PKG_DIR（含依赖的 pi-subagents 包）");
   process.exit(0);
 }
-const root = new URL("..", import.meta.url).pathname;
+// fileURLToPath：Windows 上 URL.pathname 是 /D:/… 形式，再 join 会得到 D:\D:\… 的无效路径
+const root = fileURLToPath(new URL("..", import.meta.url));
 const failures = [];
 const check = (name, ok, detail = "") => {
   console.log(`   ${ok ? "ok " : "FAIL"} ${name}${ok || !detail ? "" : `：${detail}`}`);
