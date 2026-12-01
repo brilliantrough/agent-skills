@@ -702,6 +702,7 @@ skills 重跑套件同步器即可；共享目录的更新也影响 OpenCode。c
 | `pi-lens` | 实时诊断、符号检索 |
 | `pi-background-tasks@2.6.10` | 后台 shell、只读委派、Fusion；完成通知唤醒会话 |
 | `@juicesharp/rpiv-ask-user-question` | `ask_user_question` 结构化提问；Pi 核心没有，plan-brief/grilling 需要 |
+| `@juicesharp/rpiv-btw` | `/btw` 侧问：同一模型答一次性小问题，答案在覆盖层、不进主对话；仅交互 TUI |
 | `@cortexkit/pi-magic-context` | Magic Context |
 | `pi-autoname@0.6.8` | 自动命名 |
 

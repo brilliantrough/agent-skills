@@ -18,7 +18,7 @@
 #      唯独不碰 magic-context:它与 opencode 侧共享 context.db,升级要迁移 DB、会打断正在跑的
 #      进程,所以独立一问、默认 Y(步骤 3.1);仍须确认两边都没人使用
 #   3. pi 包(pi install,幂等):@dietrichgebert/ponytail / pi-subagents(旧 pi-subagents-j0k3r 自动迁移) /
-#      pi-lens / @juicesharp/rpiv-ask-user-question / pi-autoname@0.6.8 / @cortexkit/pi-magic-context /
+#      pi-lens / @juicesharp/rpiv-ask-user-question / @juicesharp/rpiv-btw / pi-autoname@0.6.8 / @cortexkit/pi-magic-context /
 #      git:github.com/brilliantrough/agent-skills 的旧登记会退役；本仓库自身改从 SOURCE_ROOT
 #      本地 staged 路径安装(含个性化 UI、later、任务耗时扩展、one-dark 主题；setup 刷新副本后重载)。
 #      claude-mem 由官方安装器按 Pi 宿主单独部署——旧版散装部署文件会自动清理;pi install 对已登记
@@ -1275,7 +1275,7 @@ collect_setup_plan() {
   # 缺失包:新装 Pi 时全部视为缺失(否则新机器不会装任何包);已装时按 settings.json 比对
   local missing=0 spec
   for spec in npm:@dietrichgebert/ponytail npm:pi-subagents npm:pi-lens \
-              npm:@juicesharp/rpiv-ask-user-question npm:pi-background-tasks@2.6.10 \
+              npm:@juicesharp/rpiv-ask-user-question npm:@juicesharp/rpiv-btw npm:pi-background-tasks@2.6.10 \
               "$REPO_PI_SPEC" npm:@cortexkit/pi-magic-context; do
     pkg_installed "$spec" || missing=1
   done
@@ -2078,6 +2078,8 @@ if [ "$PI_OK" -eq 1 ]; then
   fi
   pi_install npm:pi-lens
   pi_install npm:@juicesharp/rpiv-ask-user-question
+  # /btw 侧问：只在交互 TUI 可用（RPC/print 模式提示 requires interactive mode），答案画在覆盖层不进主对话
+  pi_install npm:@juicesharp/rpiv-btw
   # 2.6.10 实测：11 个工具的模型可见 JSON 约 15.1k 字符、约 3.8k token；钉版，避免 latest 漂移。
   pi_install npm:pi-background-tasks@2.6.10
   # 0.6.8 上游将配置路径硬编码到 ~/.pi/agent,自定义 agent dir 暂不部署此插件。
