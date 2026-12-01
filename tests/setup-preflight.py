@@ -553,7 +553,7 @@ if mem_disabled; then printf 'MEM=0\n'; else printf 'MEM=1\n'; fi
         codex = (ROOT / "codex-setup.sh").read_text(encoding="utf-8")
         assert "elif mem_disabled" in codex
         assert "无可用 Python，无法核对 Codex TOML" in codex
-        assert "elif ! command -v python3" in codex
+        assert "elif ! { command -v python3 >/dev/null 2>&1 && python3 -c pass >/dev/null 2>&1; }; then" in codex
     print("Codex：仅有 python 也能识别显式禁用，执行前再次核对；无解释器保守跳过")
 
 
@@ -1371,6 +1371,15 @@ def check_pi_role_deployment():
         assert "effort→thinking" in rewritten.stdout and len(backups) == 2 and backups[-1].read_bytes() == legacy
         assert run().returncode == 0 and sorted(files.glob("*.bak-*")) == backups, "重跑不新增备份"
     print("Pi 角色：首次部署、迁移与自定义保留、幂等；模板任一缺失，两角色均不更新；门控按实际包登记状态改写旧 frontmatter")
+
+
+def check_python3_guards():
+    # Windows 的 WindowsApps/python3 是商店占位符(退出码 49)：守卫只看命令存在会在 set -e 下直接中止脚本
+    for name in ("pi-setup.sh", "opencode-setup.sh", "codex-setup.sh", "dsh-setup.sh"):
+        bad = [i for i, line in enumerate((ROOT / name).read_text(encoding="utf-8").splitlines(), 1)
+               if "command -v python3" in line and "python3 -c pass" not in line]
+        assert not bad, f"{name}: python3 守卫只检查命令存在，未确认能执行：行 {bad}"
+    print("setup 脚本：python3 守卫都确认能执行（Windows 商店占位符不中止脚本）")
 
 
 def check_modules_local_only():
@@ -2308,6 +2317,7 @@ def main():
     check_opencode_readonly_plans()
     check_opencode_source_assets()
     check_pi_role_deployment()
+    check_python3_guards()
     check_modules_local_only()
     check_agents_tail()
     check_multi_agent_auto_trigger()

@@ -347,7 +347,7 @@ try {
 } catch {}
 '
   if [[ -n "$JSON_NODE" ]]; then "$JSON_NODE" --input-type=module -e "$js" "$route" "$field" 2>/dev/null || true
-  elif command -v python3 >/dev/null 2>&1; then
+  elif { command -v python3 >/dev/null 2>&1 && python3 -c pass >/dev/null 2>&1; }; then
     python3 - "$route" "$field" <<'PY' 2>/dev/null || true
 import json, os, sys
 route, field = sys.argv[1], sys.argv[2]
@@ -371,7 +371,7 @@ try {
 } catch {}
 '
   if [[ -n "$JSON_NODE" ]]; then "$JSON_NODE" --input-type=module -e "$js" "$route" 2>/dev/null || true
-  elif command -v python3 >/dev/null 2>&1; then
+  elif { command -v python3 >/dev/null 2>&1 && python3 -c pass >/dev/null 2>&1; }; then
     python3 - "$route" <<'PY' 2>/dev/null || true
 import json, os, sys
 try:
@@ -477,7 +477,7 @@ dsh_saved_query() { # 0=有值，1=缺，2=不可读，3=坏引用，4=表达式
     ' "$kind" "$route" "$field" "$patch_path" "$credential_path" "$ROOT/runtime" 2>/dev/null
     return
   fi
-  command -v python3 >/dev/null 2>&1 || return 2
+  { command -v python3 >/dev/null 2>&1 && python3 -c pass >/dev/null 2>&1; } || return 2
   python3 - "$kind" "$route" "$field" "$patch_path" "$credential_path" <<'PY' 2>/dev/null
 import math, re, sys
 try:

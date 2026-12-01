@@ -1100,7 +1100,7 @@ has_legacy_pi_files() {
 
 cm_package_entries() {
   [ -f "$SETTINGS" ] || return 0
-  command -v python3 >/dev/null 2>&1 || return 0
+  { command -v python3 >/dev/null 2>&1 && python3 -c pass >/dev/null 2>&1; } || return 0
   python3 - "$SETTINGS" <<'PY'
 import json, sys
 try:
@@ -1295,7 +1295,8 @@ collect_setup_plan() {
   # packages/ 布局会把"已有缓存"误判成"没有缓存"而静默放行。
   PLAN_OC_CACHE_CLEAN=0; PLAN_MC_UPGRADE=0; PLAN_MC_FORCE=0; PLAN_MC_BLOCKED=0
   local oc_pinned_plan pi_latest_plan pi_plan_query_ok cache_plan_state
-  if [ -n "$pi_probe" ] && command -v python3 >/dev/null 2>&1; then
+  # Windows 的 WindowsApps/python3 是商店占位符(退出码 49)：必须确认能执行，不能只看命令存在
+  if [ -n "$pi_probe" ] && { command -v python3 >/dev/null 2>&1 && python3 -c pass >/dev/null 2>&1; }; then
     cache_plan_state="$(mc_cache_state)"; oc_pinned_plan=""
     if [ "$cache_plan_state" = present ]; then oc_pinned_plan="$(mc_cache_version)"; fi
     if [ -n "$oc_pinned_plan" ]; then
@@ -1348,7 +1349,7 @@ collect_setup_plan() {
       || { [ -f "$HOME/.agents/mcp.json" ] && [ ! -f "$MCP_CONFIG" ]; }; then
       mcp_needed_plan=1
     fi
-    if command -v python3 >/dev/null 2>&1; then
+    if { command -v python3 >/dev/null 2>&1 && python3 -c pass >/dev/null 2>&1; }; then
       python3 - "$("$pi_probe" --version 2>/dev/null || echo 0)" <<'PY_MCP_VERSION' >/dev/null 2>&1 && mcp_ver_ok=1
 import re, sys
 m = re.match(r'(\d+)\.(\d+)\.(\d+)', sys.argv[1])

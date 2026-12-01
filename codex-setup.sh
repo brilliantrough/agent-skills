@@ -1074,14 +1074,14 @@ install_mem_runtime() (
   npx -y claude-mem@latest install --ide codex-cli --provider claude --no-auto-start < /dev/null
 )
 if [ "$PLAN_MEM" = 0 ]; then
-  if ! command -v python3 >/dev/null 2>&1; then
+  if ! { command -v python3 >/dev/null 2>&1 && python3 -c pass >/dev/null 2>&1; }; then
     echo '保留: 无可用 Python，未读取或更改 claude-mem 配置'
   elif [ "$(value plugins 'claude-mem@claude-mem-local' enabled)" = false ]; then
     echo '保留: claude-mem 已被显式禁用'
   elif [ "$(value plugins 'claude-mem@thedotmack')" != null ] || [[ "$(value mcp_servers)" == *claude-mem* ]]; then
     warn '发现已有 claude-mem 旧插件或独立 MCP 配置,保留原配置;请手工处理后再接入原生插件,避免重复加载'
   fi
-elif ! command -v python3 >/dev/null 2>&1; then
+elif ! { command -v python3 >/dev/null 2>&1 && python3 -c pass >/dev/null 2>&1; }; then
   warn '无可用 Python，无法复核 Codex TOML；跳过 claude-mem 官方安装器'
 elif mem_disabled; then
   # 计划阶段与执行之间配置可能变化;以执行时的真实 TOML 为准,绝不为"已禁用/已有旧接入"跑官方安装器。
