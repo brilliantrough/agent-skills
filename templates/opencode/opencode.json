@@ -9,6 +9,9 @@
   "compaction": {
     "auto": false
   },
+  "experimental": {
+    "subagent_depth": 2
+  },
   "providers": {
     "claude-newapi": {
       "package": "aisdk:@ai-sdk/anthropic",

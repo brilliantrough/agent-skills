@@ -519,6 +519,12 @@ if [ "$WITH_TESTS" = 1 ]; then
   else why=""; fi
   t_case tests/pi-subagents-host.mjs "$why" node tests/pi-subagents-host.mjs
 
+  # agent-bus 隔离宿主：另需 PI_INTERCOM_PKG_DIR 指向已装好依赖的 pi-intercom 包；mock provider 在本进程内，不联网。
+  if no_node; then why="缺 node"
+  elif [ -z "${PI_HOST_DIR:-}" ] || [ -z "${PI_SUBAGENTS_PKG_DIR:-}" ] || [ -z "${PI_INTERCOM_PKG_DIR:-}" ]; then why="需 PI_HOST_DIR、PI_SUBAGENTS_PKG_DIR 与 PI_INTERCOM_PKG_DIR 显式指定隔离宿主与两个包(不跑 live 宿主、不联网)"
+  else why=""; fi
+  t_case tests/pi-agent-bus.mjs "$why" node tests/pi-agent-bus.mjs
+
   if no_py; then pwhy="缺 python3"; else pwhy=""; fi
   t_case tests/merge-private-preservation.py "$pwhy" python3 tests/merge-private-preservation.py
   t_case tests/nju-ppt-install.py "$pwhy" python3 tests/nju-ppt-install.py
@@ -550,6 +556,8 @@ if [ "$WITH_TESTS" = 1 ]; then
   t_case tests/sim-opencode-config.sh "$why" bash tests/sim-opencode-config.sh "$PWD"
 
   if no_node; then why="缺 node"; else why=""; fi
+  if no_node; then why="缺 node"; else why=""; fi
+  t_case tests/opencode-agent-bus.mjs "$why" node tests/opencode-agent-bus.mjs
   t_case tests/nju-ppt-html.mjs "$why" node tests/nju-ppt-html.mjs
 
   # 成稿由 ppt-master 产出,tests/ 里没有可复用样本;不自动安装引擎。

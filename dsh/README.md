@@ -52,6 +52,7 @@ dsh web
 | 能力 | 接入方式 | 数据与边界 |
 |---|---|---|
 | TUI、模型切换、会话浏览、任务及子代理 | `dsh-pi-tui` 与 DSH 原生服务 | 复用现成功能 |
+| Agent 间消息 | 本仓 DSH 原生工具 `agent_list`、`agent_send` | 同一 DSH 进程内的在线主 Agent 与各级子 Agent；默认支持两层委派 |
 | Ponytail | `pi2dsh` 运行原版 `@dietrichgebert/ponytail` `5.3.2` | 默认 full；6 个技能、等级切换和命令别名 |
 | later | `pi2dsh` 运行仓库 `pi/extensions/later.ts` | 安装时复制唯一源文件；定时器随进程退出丢失 |
 | 画图 | `pi2dsh` 运行仓库 `pi/extensions/image-gen.ts` + `image-gen/core.mjs` | 与 Pi、OpenCode 共用 `~/.local/share/agent-skills/image-gen.json`；图片走 DSH 原生附件 |
@@ -61,6 +62,8 @@ dsh web
 | Magic Context | `wk544863858/dsh-plugin-magic-context` 固定源码构建 | DSH 专属 `home/magic-context/`；不打开 Pi/OpenCode 的共享库 |
 | claude-mem | 已安装的官方 `@claude-mem/dsh` | 复用现有 worker，官方 recall 工具；转录采集通过官方 schema |
 | skills、项目指令 | DSH 原生发现 | `~/.agents/skills`、项目 `.agents/skills`、项目 `AGENTS.md`；公共规范块写入 DSH 用户级 `$DSH_HOME/AGENTS.md`。`dsh-setup.sh` 每次运行都询问是否装 `base`（默认 Y）与 `research`/`accel`/`kb`/`ppt` 组（默认 N），并可询问安装 `agent-reach` |
+
+用 `agent_list` 找到目标 ID 后调用 `agent_send`。默认 `steer` 在对方下一步送达，`queue` 等到下一轮；空闲的在线 Agent 会被唤醒。回执表示 DSH 已把消息放进目标队列。原生 `send_message` 继续用于父子通信，也能唤回已退出的可续接子会话。
 
 Ponytail 使用[上游原版](https://github.com/DietrichGebert/ponytail)，通过现有 `pi2dsh` 扩展桥加载；TUI、Web、headless 共用这一份包，默认启用 full。TUI 常用命令：
 

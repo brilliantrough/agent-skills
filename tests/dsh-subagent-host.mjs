@@ -3,7 +3,7 @@
 // 覆盖：仓库 deploy.mjs／bundle／模板部署到临时 root → headless 真实启动 → 主 Agent 工具表含
 // verification_review 且 agent_preset.enum 只含 verification-reviewer → 本地 dummy 驱动真实委派 →
 // 子会话生成并 settled → 子 Agent 白名单、执行层拒绝 write、read 可用、bash 可写（只读仅提示词）→
-// Linux 白名单负例（allow 里出现 pwsh 必须报 unknown global tool）。
+// Linux 白名单负例（allow 里出现 pwsh 必须报 unknown global tool）；另从脚本化模型请求验证 agent 间消息。
 //
 // 只读引用注入的隔离运行时；写盘、dummy 服务、子进程全在本次 mkdtemp 内，结束即清理。
 //   DSH_TEST_RUNTIME=/path/to/isolated-dsh-runtime node tests/dsh-subagent-host.mjs
@@ -90,7 +90,7 @@ async function linkModules(source, target, copies, skip = new Set(), prefix = ""
 
 // 本地 dummy Anthropic SSE（不发真实模型请求）。按请求状态推进：主 Agent 首轮委派；
 // 子 Agent 依次尝试 write（应被拒）→ read（应成功）→ bash（在临时工作目录可写）→ 收尾。
-function startDummy(files, rewriteMode = false) {
+function startDummy(files, rewriteMode = false, respond) {
   const log = [];
   const send = (res, event) => res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
   const server = createServer((req, res) => {
@@ -107,7 +107,8 @@ function startDummy(files, rewriteMode = false) {
       const isChild = names.length > 0 && !names.includes("verification_review");
       log.push({
         names, isChild, tools: payload.tools ?? [], results: results.length,
-        messages: rewriteMode ? payload.messages : undefined, rewriteMode,
+        messages: rewriteMode || respond ? payload.messages : undefined, rewriteMode,
+        id: req.headers["x-deepseek-harness-session-id"], lastResult: respond ? results.at(-1) : undefined,
         // 执行层结论：write 必须报错，read／bash 必须成功。
         outcomes: results.map((block) => ({
           error: block.is_error === true,
@@ -128,6 +129,17 @@ function startDummy(files, rewriteMode = false) {
         send(res, { type: "content_block_stop", index: 0 });
         finish("tool_use");
       };
+      const end = () => {
+        send(res, { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+        send(res, { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } });
+        send(res, { type: "content_block_stop", index: 0 });
+        finish("end_turn");
+      };
+      if (respond && names.length > 0) {
+        const row = log.at(-1);
+        void respond(row, call, end).catch((error) => { row.error = error.message; end(); });
+        return;
+      }
       if (rewriteMode && names.length > 0) {
         const mainRequests = log.filter((row) => row.rewriteMode && row.names.length > 0).length;
         if (mainRequests === 1) return call("read", { file_path: files.readable });
@@ -139,13 +151,122 @@ function startDummy(files, rewriteMode = false) {
       } else if (results.length === 0 && names.includes("verification_review")) {
         return call("verification_review", { description: "真实宿主验收", prompt: "复核本地 dummy" });
       }
-      send(res, { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
-      send(res, { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } });
-      send(res, { type: "content_block_stop", index: 0 });
-      finish("end_turn");
+      end();
     });
   });
   return new Promise((ready) => server.listen(0, "127.0.0.1", () => ready({ server, log, port: server.address().port })));
+}
+
+const contentText = (content) => typeof content === "string" ? content
+  : (content ?? []).filter((block) => block.type === "text").map((block) => block.text).join("");
+const userMessages = (row) => row.messages.filter((message) => message.role === "user");
+const resultText = (row) => contentText(row.lastResult?.content);
+
+function receiptId(row) {
+  const match = /（message ([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})）/.exec(resultText(row));
+  assert.ok(match, `缺消息回执：${resultText(row)}`);
+  return match[1];
+}
+
+async function startAgentBusDummy(files) {
+  const traffic = { root: [], receiver: [], sender: [], grandchild: [] };
+  const receiverOnline = Promise.withResolvers(), releaseReceiver = Promise.withResolvers();
+  const receiverDone = Promise.withResolvers(), grandchildOnline = Promise.withResolvers();
+  const nativeUp = Promise.withResolvers(), nativeDown = Promise.withResolvers();
+  const dummy = await startDummy(files, false, async (row, call, end) => {
+    const text = userMessages(row).map((message) => contentText(message.content)).join("\n");
+    const role = Object.keys(traffic).find((key) => traffic[key][0]?.id === row.id)
+      ?? /\bM4 (root|receiver|sender|grandchild) task/.exec(text)?.[1];
+    assert.ok(row.id && role, `测试请求缺 session id 或任务标记：${row.id}，${text.slice(0, 200)}`);
+    const step = traffic[role].push(row);
+    const delegate = (key) => call("subagent", { description: `M4 ${key}`, prompt: `M4 ${key} task` });
+    if (role === "root") {
+      if (step === 1) return delegate("receiver");
+      if (step === 2) return delegate("sender");
+      await Promise.all([receiverDone.promise, nativeUp.promise, nativeDown.promise]);
+    } else if (role === "grandchild") {
+      grandchildOnline.resolve(row.id);
+      if (text.includes("M4 native down")) nativeDown.resolve();
+      if (step === 1) return call("send_message", { agent_id: traffic.sender[0].id, message: "M4 native up" });
+    } else if (role === "receiver") {
+      if (step === 1) {
+        receiverOnline.resolve(row.id);
+        // 保持首个模型请求未结束；两种消息入队后用真实 Read 产生工具边界。
+        await releaseReceiver.promise;
+        return call("read", { file_path: files.readable });
+      }
+      if (step >= 2 && step <= 7) {
+        const replyTo = step === 2 ? receiptId(traffic.sender[5]) : receiptId(row);
+        return call("agent_send", { to: traffic.sender[0].id, text: "M4 reply", reply_to: replyTo });
+      }
+      if (text.includes("M4 queued")) receiverDone.resolve();
+    } else {
+      if (text.includes("M4 native up")) nativeUp.resolve();
+      const to = await receiverOnline.promise;
+      if (step === 1) return call("agent_list", {});
+      if (step === 2) return call("agent_send", { to: row.id, text: "self" });
+      if (step === 3) return call("agent_send", { to: "M4 missing", text: "unknown" });
+      if (step === 4) return call("agent_send", { to, text: "x".repeat(8001) });
+      if (step === 5) return call("agent_send", { to, text: "M4 steered" });
+      if (step === 6) return call("agent_send", { to, text: "M4 queued", mode: "queue", reply_to: receiptId(row) });
+      if (step >= 7 && step <= 15) return call("agent_send", { to, text: step === 7 ? "x".repeat(8000) : `M4 send ${step - 4}` });
+      if (step === 16) {
+        releaseReceiver.resolve();
+        return delegate("grandchild");
+      }
+      if (step === 17) return call("send_message", { agent_id: await grandchildOnline.promise, message: "M4 native down" });
+    }
+    end();
+  });
+  return { ...dummy, traffic };
+}
+
+function checkAgentBus({ sender, receiver, root, grandchild }) {
+  const roster = resultText(sender[1]);
+  const senderRow = /• (.+) \(self\)\n  id: ([^\n]+)\n  role: (subagent:[^\n ]+)/.exec(roster);
+  assert.ok(senderRow && senderRow[2] === sender[0].id, `agent_list 缺发送者身份：${roster}`);
+  assert.ok(roster.includes(`id: ${root[0].id}\n  role: primary`), `agent_list 缺主 Agent：${roster}`);
+  assert.ok(roster.includes(`id: ${receiver[0].id}\n  role: subagent:`), `agent_list 缺同级 Agent：${roster}`);
+  assert.match(roster, /status: running · model: deepseek-flash/);
+
+  for (const [row, expected] of [
+    [sender[2], "agent_send 失败：不能给自己发消息"],
+    [sender[3], "agent_send 失败：没有匹配「M4 missing」的 agent。可用：\n• "],
+    [sender[4], "agent_send 失败：消息过长（8001 > 8000 字符）"],
+    [sender[15], "agent_send 失败：发送过于频繁（每分钟最多 10 条），稍后再试"],
+    [receiver[7], "agent_send 失败：回复链已达 6 跳上限，停止来回"],
+  ]) {
+    assert.equal(row?.lastResult?.is_error, true, `未拒绝：${expected}`);
+    const errorText = resultText(row).replace(/^\[context_op [^\]]+\]\s*/, "");
+    assert.ok(errorText.startsWith(expected), `错误文案应以 ${expected} 开头，实际 ${errorText}`);
+  }
+  assert.ok(resultText(sender[3]).includes(`(${receiver[0].id})`), "未知目标的错误未列出在线目标 ID");
+  assert.match(resultText(sender[7]), /已发送给 .+ · chain 1 · /, "8000 字符应接受");
+  assert.match(resultText(sender[14]), /已发送给 .+ · chain 1 · /, "第 10 条应接受");
+  assert.match(resultText(receiver[2]), /已发送给 .+ · chain 2 · /, "回复收到的消息应继承链深");
+  assert.match(resultText(receiver[6]), /已发送给 .+ · chain 6 · /, "第 6 跳应接受");
+  pass("agent_list 身份格式；agent_send 自发、未知目标、长度、每分钟 10 条、回复链 6 跳");
+
+  const from = `${senderRow[1]} (${sender[0].id}, ${senderRow[3]})`;
+  const steerId = receiptId(sender[5]), queueId = receiptId(sender[6]);
+  const header = `[agent-message] from ${from} → ${receiver[0].id}`;
+  const steer = `${header}\nMessage-Id: ${steerId}\nChain: 1\n\nM4 steered`;
+  const queue = `${header}\nMessage-Id: ${queueId}\nChain: 2 (in-reply-to ${steerId})\n\nM4 queued`;
+  const stepMessages = JSON.stringify(userMessages(receiver[1]));
+  const encodedSteer = JSON.stringify(steer);
+  assert.ok(stepMessages.includes(encodedSteer), "读工具后的下一步缺完整 steer 消息头或正文");
+  const readResult = stepMessages.indexOf("READ-MARKER-OK");
+  assert.ok(readResult >= 0 && readResult < stepMessages.indexOf(encodedSteer), "steer 应排在 Read 工具结果之后");
+  assert.ok(!receiver.slice(0, 8).some((row) => JSON.stringify(userMessages(row)).includes("M4 queued")), "queue 提前进入当前轮");
+  assert.ok(JSON.stringify(userMessages(receiver[8])).includes(JSON.stringify(queue)), "下一轮缺完整 queue 消息");
+  pass("兄弟 Agent 消息：steer 在 Read 结果之后进入下一步，queue 在下一轮送达");
+
+  for (const [rows, author, body] of [[sender, grandchild, "M4 native up"], [grandchild, sender, "M4 native down"]]) {
+    const nativeMessage = `Agent ${author[0].id} sent a message: ${body}`;
+    assert.ok(rows.some((row) => userMessages(row).some((message) => contentText(message.content).includes(nativeMessage))),
+      `原生 send_message 没有送达：${nativeMessage}`);
+  }
+  pass("深度 2 子代理真实启动；原生 send_message 父子双向保留");
 }
 
 // 真实子进程：超时即 SIGKILL，保证失败路径也不留进程。
@@ -198,7 +319,7 @@ function pass(name) {
 async function main() {
   const started = Date.now();
   const sandbox = await mkdtemp(join(tmpdir(), "dsh-subagent-host-"));
-  let dummy, rewriteDummy;
+  let dummy, rewriteDummy, agentBusDummy;
   try {
     const root = join(sandbox, "root"), runtime = join(root, "runtime");
     const env = { ...process.env };
@@ -299,6 +420,9 @@ async function main() {
     assert.ok(!parent.names.includes("context_output_read"), "已退役的 context_output_read 仍在父 Agent 工具表");
     pass("近期纠错保留，context_output_read 已从真实宿主工具表退役");
     pass("headless 真实启动：主 Agent 工具表含 verification_review，preset 已注册");
+    for (const name of ["agent_list", "agent_send", "send_message"]) {
+      assert.ok(parent.names.includes(name), `真实宿主工具表缺 ${name}`);
+    }
 
     const child = dummy.log.filter((row) => row.isChild);
     assert.ok(child.length >= 4, `子会话请求数不足：${child.length}`);
@@ -349,6 +473,18 @@ async function main() {
     assert.ok(afterRewrite.includes("REWRITE-NOTE-7328"), "context_rewrite 后未保留纠正 note");
     pass("read marker → context_rewrite：下一请求撤下原调用并保留纠正记录");
 
+    assert.equal(deployedPatch.find((row) => row.id === "subagent")?.config?.maxDepth, 2);
+    agentBusDummy = await startAgentBusDummy(files);
+    const agentBusOverlay = join(sandbox, "agent-bus-overlay.json");
+    await writeFile(agentBusOverlay, JSON.stringify([
+      { id: "llm-deepseek", config: { baseURL: `http://127.0.0.1:${agentBusDummy.port}`, apiKeyEnv: "ANTHROPIC_NEWAPI_API_KEY" } },
+    ]) + "\n");
+    const busRun = await runNode(hostBin, ["--profile", "headless", "--patch", agentBusOverlay, "--json", "M4 root task"], env, work, 30000);
+    assert.equal(agentBusDummy.log.find((row) => row.error)?.error, undefined);
+    assert.equal(busRun.status, 0, `agent 间消息 headless 失败：${busRun.stdout.slice(-4000)}\n${busRun.stderr}`);
+    assert.match((await readSessionText(env.DSH_HOME)).join("\n"), /"delegationDepth":2/);
+    checkAgentBus(agentBusDummy.traffic);
+
     if (process.platform === "win32") {
       process.stdout.write("SKIP 平台白名单负例：win32 上 pwsh 是合法工具\n");
     } else {
@@ -375,6 +511,7 @@ async function main() {
   } finally {
     dummy?.server.close();
     rewriteDummy?.server.close();
+    agentBusDummy?.server.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 }

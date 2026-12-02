@@ -1380,6 +1380,14 @@ def check_pi_role_deployment():
         backups = sorted(files.glob("*.bak-*"))
         assert "effort→thinking" in rewritten.stdout and "补 advertise" in rewritten.stdout and len(backups) == 2 and backups[-1].read_bytes() == legacy
         assert run().returncode == 0 and sorted(files.glob("*.bak-*")) == backups, "重跑不新增备份"
+        # 本机定制的 tools 行缺 agent-bus 工具时补上（CRLF 保留、正文不动、幂等）；这是 live 上的真实形态
+        backups[-1].unlink()
+        custom_tools = b"---\r\nname: explore\r\ndescription: custom\r\nthinking: max\r\nadvertise: true\r\ntools: read, grep\r\n---\r\nMy custom brief.\r\ntools: keep this example\r\n"
+        explore.write_bytes(custom_tools)
+        tooled = run()
+        assert tooled.returncode == 0 and "tools 补 agent_list/agent_send" in tooled.stdout, tooled.stdout + tooled.stderr
+        assert explore.read_bytes() == custom_tools.replace(b"tools: read, grep\r\n", b"tools: read, grep, agent_list, agent_send\r\n"), "只补 tools 行，CRLF 与正文原样"
+        assert run().returncode == 0 and explore.read_bytes() == custom_tools.replace(b"tools: read, grep\r\n", b"tools: read, grep, agent_list, agent_send\r\n"), "重跑幂等"
     print("Pi 角色：首次部署、迁移与自定义保留、幂等；模板任一缺失，两角色均不更新；门控按实际包登记状态改写旧 frontmatter")
 
 

@@ -1,0 +1,336 @@
+// agent-bus — agent 间消息（Pi）：复用 pi-intercom 的本机 broker（跨进程、跨 T3 线程）与它的扩展通道，自己只做三件事：
+// 身份（id／标题／职责／父级）、模型工具 agent_list／agent_send 与 /agent 面板、守卫（自发、未知目标、限频、回复链上限）。
+// 地址规则：主 agent 的 id 是 Pi 会话 id；pi-subagents 后台子代理进程的 id 是 run id（broker 上的会话 id 由 pi-subagents 自己认领，解析时两者都命中）。
+// 前台子代理与父进程同进程、不登记 broker，走 pi-subagents 自己的 supervisor 通道，不在本工具范围。
+// 投递：接收方自己注入，排队交给 Pi 原生队列（发送方退出也不丢）——TUI 下是 custom 消息（独立渲染），RPC／T3 下是带同一头部的用户消息；
+// steer 在对方下一个工具边界进入，queue 等对方本轮结束；对方空闲时两者都开启新一轮。T3 界面不显示 Pi 侧注入的消息（T3 adapter 限制）。
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { randomUUID } from "crypto";
+
+const REGISTER = "intercom:extension-register";
+const READY = "intercom:extension-registry-ready";
+const NAMESPACE = "agent-bus";
+const RATE_LIMIT = 10; // 每个发送者每分钟
+const RATE_WINDOW = 60_000;
+const CHAIN_MAX = 6; // 同一来回回复链的最大跳数
+const TEXT_MAX = 8_000;
+const ACK_TIMEOUT = 3_000;
+
+type Identity = { version: 1; id: string; title: string; role: string; parent?: string; wantPeers?: true };
+type Session = { id: string; name?: string; status?: string; cwd?: string; model?: string; contextPct?: number; pid?: number };
+type Channel = {
+  publish(payload: unknown, options?: { audience?: "owner" | "capable" }): void;
+  listSessions(): Promise<Session[]>;
+};
+type Wire = { type: "agent-bus/message" | "agent-bus/ack"; version: 1; messageId: string; to: string };
+// toIdentity：对方的 agent-bus 身份 id（子代理的 intercom 会话 id 由 pi-subagents 认领，与 run id 不同，接收方按 to 或 toIdentity 认自己）
+type WireMessage = Wire & { type: "agent-bus/message"; from: Identity; toIdentity?: string; text: string; chain: number; replyTo?: string; mode: "steer" | "queue" };
+// admission：接收方对这条消息能确认到的程度。Pi 1.7 的扩展绑定里 sendUserMessage／sendMessage 返回 void，异步失败由宿主转成 extension_error，
+// 扩展拿不到逐条结果：能确认的只有「本条已进入模型上下文」（delivered，以 message_start 里带本条 Message-Id 的用户消息为准——本地输入先开轮、
+// 来信被输入钩子拦掉都不算）；忙时只能确认已请求宿主按模式投递（requested，是否入队未知）；1.5 秒内没见到进上下文就是 unconfirmed。
+type Admission = "delivered" | "requested" | "unconfirmed";
+type WireAck = Wire & { type: "agent-bus/ack"; fromSessionId?: string; injectedAs: "user" | "custom"; admission: Admission; at: number };
+type Event = { type: string; fromSessionId?: string; payload?: unknown; session?: Session; sessionId?: string };
+
+const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
+// 头部前三行（首行单行）加空行是接收方认出「这条来信进入了上下文」的依据：按投递时生成的完整头部逐字比对，不用正则猜标题里有什么字符
+const header = (from: Identity, to: string, text: string, messageId: string, chain: number, replyTo?: string) =>
+  [
+    `[agent-message] from ${oneLine(from.title)} (${from.id}, ${oneLine(from.role)}) → ${to}`,
+    `Message-Id: ${messageId}`,
+    `Chain: ${chain}${replyTo ? ` (in-reply-to ${replyTo})` : ""}`,
+    "",
+    text,
+  ].join("\n");
+const headerPrefix = (text: string) => text.slice(0, text.indexOf("\n\n") + 2); // 三行头部 + 空行
+
+export default function (pi: ExtensionAPI) {
+  // pi-subagents 的后台子代理进程带 PI_SUBAGENT_CHILD=1 与 PI_SUBAGENT_PARENT_SESSION=<根会话 id>；agent 名在它起的会话名「<agent>: <task>」里，
+  // run id 在会话文件路径 …/<run id>/async-<run id>/… 里。前台子代理与父进程同进程，不在此列。
+  const isChild = process.env.PI_SUBAGENT_CHILD === "1";
+  const parentSession = process.env.PI_SUBAGENT_PARENT_SESSION || undefined;
+  let sessionId = "";
+  let childAgent = "subagent";
+  let mode = "";
+  const identity: Identity = {
+    version: 1,
+    id: "",
+    title: "",
+    role: isChild ? `subagent:${childAgent}` : "primary",
+    parent: parentSession,
+  };
+  // 标题随会话名变化（/alias、自动命名、pi-subagents 给子代理起的名），发布与显示前现算
+  const identityNow = (): Identity => {
+    const name = pi.getSessionName() || "";
+    if (isChild) childAgent = name.split(":")[0].trim() || "subagent";
+    identity.title = name || (isChild ? childAgent : `primary@${sessionId.slice(0, 8)}`);
+    identity.role = isChild ? `subagent:${childAgent}` : "primary";
+    return identity;
+  };
+
+  let channel: Channel | undefined;
+  let connected = false; // onReady 不等于已连上 broker：连接状态以 connection 事件为准
+  let registered = false;
+  let busy = false; // 自己是否有 turn 在跑：决定 queue 是等本轮还是立刻开始新一轮
+  let myIntercomId = ""; // 自己在 broker 上的登记 id：默认主 agent 与 Pi 会话 id 相同；PI_INTERCOM_STABLE_ID 的主会话与 pi-subagents 子代理是别的 id
+  const startWaiters = new Map<string, { prefix: string; resolve: (value: "delivered" | "timeout") => void; timer: ReturnType<typeof setTimeout> }>(); // 等「本条进入上下文」的受理
+  const settleWaiter = (id: string, value: "delivered" | "timeout") => { const w = startWaiters.get(id); if (!w) return; clearTimeout(w.timer); startWaiters.delete(id); w.resolve(value); };
+  const anyStartWaiters = new Set<() => void>(); // 等「有 run 启动」：受理链据此放行下一条，回执仍只认本条的 Message-Id
+  pi.on("message_start", async (event: any) => {
+    // 只有以投递时生成的完整头部开头的用户消息（TUI 下是 agent_message custom 消息）进入上下文才算这条来信送达；
+    // 普通用户消息或工具结果里引用同一个 id、被输入钩子改写过头部的，都不算
+    const message = event?.message;
+    if (message?.role === "custom" && message.customType === "agent_message") { settleWaiter(message.details?.messageId, "delivered"); return; }
+    if (message?.role !== "user") return;
+    const text = typeof message.content === "string" ? message.content
+      : Array.isArray(message.content) ? message.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("\n") : "";
+    for (const [id, waiter] of startWaiters) if (text.startsWith(waiter.prefix)) { settleWaiter(id, "delivered"); break; }
+  });
+  pi.on("agent_start", async () => { busy = true; for (const w of anyStartWaiters) w(); anyStartWaiters.clear(); });
+  pi.on("agent_settled", async () => { busy = false; });
+  let admitting: Promise<unknown> = Promise.resolve(); // 受理串行化：空闲时同时到达多条，第一条开启新一轮，其余看到 streaming 进原生队列
+  const roster = new Map<string, Identity>(); // intercom 会话 id → 对方 agent-bus 公布的身份
+  const chainById = new Map<string, number>(); // 经手过的 messageId（发出或收到）→ 链深
+  const sent: number[] = [];
+  const inbox = new Map<string, (ack: WireAck, fromSessionId?: string) => void>(); // 等回执的 messageId → 回调
+
+  // intercom 的 listSessions 在未连接时抛错；统一包成结果
+  const listSessions = async (): Promise<Session[] | { error: string }> => {
+    try { return await channel!.listSessions(); } catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
+  };
+  let selfLookup: Promise<void> | undefined; // 进行中的「认自己登记 id」查询：认出之前无法判断归属的来信等它返回再判
+  // 从 broker 列表认出自己的登记 id：先按 Pi 会话 id（同进程多个 SDK 会话也各认各的）；
+  // 没有就按 pid——仅当本进程只有一个登记时（PI_INTERCOM_STABLE_ID 的主会话、pi-subagents 子代理进程），多个登记分不清就退回会话 id
+  const listSessionsAndSelf = async () => {
+    const listed = await listSessions();
+    if (Array.isArray(listed)) {
+      const mine = listed.filter((s: Session) => s.pid === process.pid);
+      myIntercomId = listed.find((s: Session) => s.id === sessionId)?.id ?? (mine.length === 1 ? mine[0].id : sessionId);
+    }
+    return listed;
+  };
+  const refreshSelf = () => {
+    const lookup = listSessionsAndSelf().then(() => undefined, () => undefined).finally(() => { if (selfLookup === lookup) selfLookup = undefined; }); // 结束后只清自己
+    selfLookup = lookup;
+    return lookup;
+  };
+  // 受理一条来信（必须在受理链任务内调用，不要再往链尾排队，否则后到的无关广播会排到它前面）。
+  // steer → 下一个工具边界；queue → 本轮结束后（followUp）；空闲时两者都开启新一轮。
+  // Pi 的 prompt() 在多个 await 之后才同步标记 run 开始，空闲时并发到达的多条会各自尝试开启新一轮并报 "already processing a prompt"：
+  // 受理串行化后，第一条开启新一轮，后续的看到 isStreaming 进原生队列。扩展拿不到宿主的逐条结果（见 Admission），回执只说能确认的事。
+  const admit = async (message: WireMessage, fromSessionId: string) => {
+    chainById.set(message.messageId, message.chain); // 收到的也记，回复它时链深直接可查
+    const text = header(message.from, identityNow().id, message.text, message.messageId, message.chain, message.replyTo);
+    const deliverAs = message.mode === "queue" ? "followUp" : "steer";
+    const injectedAs = mode === "tui" ? "custom" : "user";
+    const dispatch = () => {
+      if (injectedAs === "custom") pi.sendMessage({ customType: "agent_message", content: text, display: true, details: message }, { triggerTurn: true, deliverAs });
+      else pi.sendUserMessage(text, { deliverAs });
+    };
+    const ack = (admission: Admission) => {
+      // 回执回到发送方的身份 id（主 agent 与会话 id 相同；子代理是 run id）；发不出去只记日志，不能拖垮受理链
+      try {
+        channel?.publish({ type: "agent-bus/ack", version: 1, messageId: message.messageId, to: message.from.id, fromSessionId, injectedAs, admission, at: Date.now() } satisfies WireAck, { audience: "capable" });
+      } catch (error) { console.error("[agent-bus] ack publish failed", error instanceof Error ? error.message : error); }
+    };
+    // 忙闲在受理时判断：同一批到达的多条，第一条开启新一轮后，后面的要看到忙才会走原生队列
+    if (busy) { // 忙：交给宿主按模式投递；是否入队拿不到结果，只说已请求
+      try { dispatch(); ack("requested"); } catch (error) { console.error("[agent-bus] dispatch failed", error instanceof Error ? error.message : error); ack("unconfirmed"); }
+      return;
+    }
+    // 空闲：以带本条完整头部的 message_start 为准（本地输入先开轮、被输入钩子拦掉都不算），1.5 秒没见到回 unconfirmed；
+    // 链等到 agent_start（宿主已把 run 标为活跃）才放行下一条，下一条据此看到忙、走原生队列。注意 before_agent_start 早于 agent_start，
+    // 链不能在它之前放行，否则下一条会误判空闲、被宿主排进队列却等不到自己的 run
+    const delivered = new Promise<"delivered" | "timeout">((resolve) => {
+      startWaiters.set(message.messageId, { prefix: headerPrefix(text), resolve, timer: setTimeout(() => settleWaiter(message.messageId, "timeout"), 1500) });
+    });
+    const anyStart = new Promise<void>((resolve) => {
+      const waiter = () => { clearTimeout(timer); resolve(); };
+      const timer = setTimeout(() => { anyStartWaiters.delete(waiter); resolve(); }, 1500);
+      anyStartWaiters.add(waiter);
+    });
+    void delivered.then((value) => ack(value === "delivered" ? "delivered" : "unconfirmed")); // 先挂回执再投递：投递同步抛错也要回 unconfirmed
+    try { dispatch(); } catch (error) { settleWaiter(message.messageId, "timeout"); throw error; }
+    await anyStart; // 空闲时 prompt() 要等整轮结束才返回，settle 期间还会被推迟，所以不等它
+  };
+
+  const register = () => {
+    if (registered) return;
+    registered = true;
+    pi.events.emit(REGISTER, {
+      namespace: NAMESPACE,
+      ownerEligible: true,
+      onEvent: (event: Event & { connected?: boolean }) => {
+        if (event.type === "connection") {
+          connected = Boolean(event.connected);
+          if (connected) {
+            channel?.publish({ ...identityNow(), wantPeers: true }, { audience: "capable" });
+            void refreshSelf();
+          }
+        }
+        if (event.type === "message" && event.fromSessionId && event.payload && typeof event.payload === "object") {
+          const payload = event.payload as Record<string, unknown>;
+          if (payload.type === "agent-bus/ack" && typeof payload.messageId === "string" && payload.to === identity.id) {
+            // SAFETY: 本命名空间只收 agent-bus 自己发的 payload；type／messageId／to 已校验，其余字段按 WireAck 约定
+            inbox.get(payload.messageId)?.(payload as unknown as WireAck, event.fromSessionId);
+            return;
+          }
+          if (payload.type === "agent-bus/message" && typeof payload.messageId === "string" && typeof payload.to === "string") {
+            // 广播只认发给自己的：自己在 broker 的登记 id（主 agent 即 Pi 会话 id；PI_INTERCOM_STABLE_ID 主会话与子代理是别的 id）或 agent-bus 身份 id（子代理的 run id）。
+            // 先按到达顺序挂进受理链，链内只为还认不出的地址等登记 id 查询（冷启动、子代理刚认领）：认不出的不丢，先后到达的顺序也不受查询切换影响
+            const fromSessionId = event.fromSessionId;
+            const mine = () => payload.to === myIntercomId || payload.to === sessionId || payload.to === identity.id || payload.toIdentity === identity.id;
+            admitting = admitting.then(async () => {
+              if (!mine() && selfLookup) await selfLookup;
+              if (!mine()) return;
+              // SAFETY: type／messageId／to 已校验，from／text／chain／mode 按本扩展的发送约定
+              await admit(payload as unknown as WireMessage, fromSessionId); // 同一个链任务里受理，不再二次排队
+            }).catch((error) => { console.error("[agent-bus] route failed", error instanceof Error ? error.message : error); });
+            return;
+          }
+          // SAFETY: 非消息非回执的 payload 只会是我们自己广播的身份对象
+          const who = payload as unknown as Identity;
+          roster.set(event.fromSessionId, who);
+          // 新加入的伙伴带着 wantPeers 广播，回一份自己的身份（不带标记，不会来回）
+          if (who.wantPeers) channel?.publish(identityNow(), { audience: "capable" });
+        }
+        if (event.type === "session_left" && event.sessionId) roster.delete(event.sessionId);
+        // 自己的登记可能刚出现（子代理认领、stable id 会话）：有会话进出就重认一次
+        if ((event.type === "session_joined" || event.type === "presence_update") && event.session?.pid === process.pid) void refreshSelf();
+      },
+      onReady: (ch: Channel) => {
+        channel = ch; // listSessions 要等连接建立（connection 事件）再调，否则 intercom 抛 "not connected"
+      },
+    });
+  };
+  pi.events.on(READY, register);
+  pi.on("session_start", async (_event: any, ctx: any) => {
+    mode = String(ctx?.mode ?? "");
+    sessionId = ctx?.sessionManager?.getSessionId?.() ?? "";
+    const file = String(ctx?.sessionManager?.getSessionFile?.() ?? "");
+    const runId = /(?:^|\/)([0-9a-f-]{36})\/async-\1|async-([0-9a-f-]{36})/.exec(file);
+    identity.id = isChild ? runId?.[1] ?? runId?.[2] ?? sessionId : sessionId;
+    register();
+  });
+
+  // 列表与发送前先向同伴要一轮身份（新加入或刚改名的伙伴靠这个跟上），给 200ms 收齐
+  const refreshPeers = async () => {
+    if (!channel || !connected) return;
+    channel.publish({ ...identityNow(), wantPeers: true }, { audience: "capable" });
+    await new Promise((r) => setTimeout(r, 200));
+  };
+  const rosterText = async (): Promise<string> => {
+    await refreshPeers();
+    if (!channel || !connected) return "pi-intercom 尚未连上 broker";
+    const listed = await listSessionsAndSelf();
+    if (!Array.isArray(listed)) return `broker 连接不可用（${listed.error}）`;
+    return listed.length ? listed.map((s: Session) => {
+      const who = roster.get(s.id);
+      const self = s.id === sessionId ? " (self)" : "";
+      return `• ${who?.title ?? s.name ?? s.id.slice(0, 8)}${self}\n  id: ${who?.id ?? s.id}\n  role: ${who?.role ?? "unknown"}${who?.parent ? ` · parent: ${who.parent}` : ""}\n  status: ${s.status ?? "?"} · model: ${s.model ?? "?"}${s.contextPct !== undefined ? ` · ctx ${s.contextPct}%` : ""}`;
+    }).join("\n") : "broker 上没有其它会话";
+  };
+  pi.registerCommand("agent", {
+    description: "列出本机可通信的 agent（等价 agent_list）",
+    handler: async (_args: string, ctx: any) => ctx.ui.notify(await rosterText(), "info"),
+  });
+
+  // 链深只在本进程内记（发出与收到的都记）；重启或 /resume 后从 1 重新计，上限防的是来回刷屏，不要求跨进程精确
+  const chainDepth = (replyTo?: string) => (chainById.get(replyTo ?? "") ?? 0) + 1;
+  const resolve = (to: string, list: Session[]) => {
+    const mine = new Set([sessionId, identity.id]);
+    const candidates = list.filter((s) => !mine.has(s.id) && !mine.has(roster.get(s.id)?.id ?? ""));
+    const label = (s: Session) => [s.id, s.name, roster.get(s.id)?.id, roster.get(s.id)?.title].filter(Boolean).map(String);
+    const exact = candidates.filter((s) => label(s).some((l) => l.toLowerCase() === to.toLowerCase()));
+    const hits = exact.length ? exact : candidates.filter((s) => label(s).some((l) => l.toLowerCase().startsWith(to.toLowerCase())));
+    const names = candidates.map((s) => `• ${roster.get(s.id)?.title ?? s.name ?? s.id.slice(0, 8)} (${roster.get(s.id)?.id ?? s.id})`).join("\n");
+    if (hits.length === 1) return { target: hits[0] };
+    if (hits.length === 0) return { error: `没有匹配「${to}」的 agent。可用：\n${names}` };
+    return { error: `「${to}」匹配多个 agent，请用完整 id：\n${hits.map((s) => `• ${roster.get(s.id)?.title ?? s.name} (${s.id})`).join("\n")}` };
+  };
+  // 经 intercom 的扩展通道广播给所有同伴，只有 to 会注入；等接收方的回执，区分「已发出」与「已受理」。
+  // 回执必须来自解析出的目标会话（fromSessionId），同进程其它会话或只装了 intercom 的会话不算
+  const send = async (message: WireMessage): Promise<WireAck | undefined> => {
+    channel!.publish(message, { audience: "capable" }); // 抛错由调用方处理并释放额度
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { inbox.delete(message.messageId); resolve(undefined); }, ACK_TIMEOUT);
+      inbox.set(message.messageId, (ack, fromSessionId) => {
+        clearTimeout(timer); inbox.delete(message.messageId);
+        resolve(fromSessionId === message.to ? ack : undefined);
+      });
+    });
+  };
+
+  pi.registerTool({
+    name: "agent_list",
+    label: "agent_list (列出可通信的 agent)",
+    description: "List the agents this session can message through the local broker: the primary session of every Pi process (including T3 Code threads) and background pi-subagents runs, each with id, title, role and parent. Foreground subagents share this process and are not listed.",
+    promptSnippet: "List agents reachable through the local broker (agent_list)",
+    parameters: Type.Object({}),
+    execute: async () => ({ content: [{ type: "text" as const, text: await rosterText() }], details: {} }),
+  });
+
+  pi.registerTool({
+    name: "agent_send",
+    label: "agent_send (给另一个 agent 发消息)",
+    description:
+      "Send a text message to another agent on this machine by id or title (see agent_list). The recipient gets it with a fixed header " +
+      "[agent-message] from <title> (<id>, <role>) → <to>, so it knows the message comes from an agent, not the user. Default mode steer: a busy recipient reads it " +
+      "at its next tool boundary (never cancels a running tool); mode queue waits until the recipient's current turn ends. The result reports the recipient's receipt. " +
+      "Use it to coordinate with peers or background subagents without routing everything through the parent's final result. " +
+      "Limits: 10 messages per minute, reply chains of at most 6 hops, 8000 chars per message.",
+    promptSnippet: "Message another agent directly by id (agent_send); list targets with agent_list",
+    promptGuidelines: [
+      "Use agent_send for coordination between agents that are already running (peers, background subagents, other Pi sessions); do not use it to report routine results that belong in your own final answer.",
+      "Address agents by the id from agent_list; when replying to an agent message, pass its Message-Id as reply_to so the chain stays bounded.",
+    ],
+    parameters: Type.Object({
+      to: Type.String({ description: "Target agent id or title from agent_list" }),
+      text: Type.String({ description: "Message body (plain text)" }),
+      mode: Type.Optional(Type.Union([Type.Literal("steer"), Type.Literal("queue")], { description: "steer (default): busy recipient reads at next tool boundary; queue: after its current turn" })),
+      reply_to: Type.Optional(Type.String({ description: "Message-Id of the agent message being replied to (single line)" })),
+    }),
+    execute: async (_ctx: any, args: { to: string; text: string; mode?: "steer" | "queue"; reply_to?: string }) => {
+      const fail = (message: string) => ({ content: [{ type: "text" as const, text: `agent_send 失败：${message}` }], isError: true, details: {} });
+      // 刚启动的子代理进程可能还没连上 broker：等最多 3 秒
+      for (let i = 0; i < 30 && !connected; i++) await new Promise((r) => setTimeout(r, 100));
+      if (!channel || !connected) return fail("pi-intercom 尚未连上 broker，稍后再试");
+      if (args.to === identity.id || args.to === sessionId || args.to === identity.title) return fail("不能给自己发消息");
+      const text = String(args.text ?? "");
+      const replyTo = String(args.reply_to ?? "");
+      if (!text.trim()) return fail("消息为空");
+      if (text.length > TEXT_MAX) return fail(`消息过长（${text.length} > ${TEXT_MAX} 字符）`);
+      if (/[\r\n]/.test(replyTo)) return fail("reply_to 必须是单行 Message-Id");
+      const chain = chainDepth(replyTo);
+      if (chain > CHAIN_MAX) return fail(`回复链已达 ${CHAIN_MAX} 跳上限，停止来回`);
+      // 限频在任何 await 之前同步占用：并行的多次调用也只有一个能拿到最后额度
+      const now = Date.now();
+      const recent = sent.filter((time) => now - time < RATE_WINDOW);
+      if (recent.length >= RATE_LIMIT) return fail(`发送过于频繁（每分钟最多 ${RATE_LIMIT} 条），稍后再试`);
+      sent.splice(0, sent.length, ...recent, now);
+      const release = () => { const i = sent.lastIndexOf(now); if (i >= 0) sent.splice(i, 1); };
+
+      let listed: Awaited<ReturnType<typeof listSessionsAndSelf>>;
+      try { await refreshPeers(); listed = await listSessionsAndSelf(); } catch (e) { release(); return fail(`broker 连接失败：${e instanceof Error ? e.message : String(e)}`); }
+      if (!Array.isArray(listed)) { release(); return fail(`broker 连接不可用（${listed.error}）`); }
+      const { target, error } = resolve(args.to, listed);
+      if (!target) { release(); return fail(error ?? "未知目标"); }
+      const mode: "steer" | "queue" = args.mode === "queue" ? "queue" : "steer";
+      const message: WireMessage = { type: "agent-bus/message", version: 1, messageId: randomUUID(), to: target.id, toIdentity: roster.get(target.id)?.id, from: identityNow(), text, chain, replyTo: replyTo || undefined, mode };
+      chainById.set(message.messageId, chain);
+      const who = roster.get(target.id)?.title ?? target.name ?? target.id;
+      let ack: WireAck | undefined;
+      try { ack = await send(message); } catch (e) { release(); return fail(`broker 发布失败：${e instanceof Error ? e.message : String(e)}`); }
+      const how = !ack ? "已发出，未收到对方回执（对方可能没装 agent-bus、已退出，或回执来源不是它）"
+        : ack.admission === "delivered" ? "已进入对方上下文"
+        : ack.admission === "requested" ? (mode === "queue" ? "对方忙，已请求其宿主按 queue 投递（未确认排队），本轮结束后读取" : "对方忙，已请求其宿主按 steer 投递（未确认排队），下一个工具边界读取")
+        : "已交给对方宿主，但 1.5 秒内未确认开启新一轮（可能还在启动、被输入钩子拦截或宿主拒绝）";
+      return {
+        content: [{ type: "text" as const, text: `已发送给 ${who}（message ${message.messageId}） · chain ${chain} · ${how}` }],
+        isError: !ack || ack.admission === "unconfirmed",
+        details: { messageId: message.messageId, chain, mode, injectedAs: ack?.injectedAs, admission: ack?.admission },
+      };
+    },
+  });
+}

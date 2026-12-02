@@ -3,6 +3,8 @@
 - insert:
     - id: agent-skills-context
       name: agent-skills-dsh
+    - id: agent-skills-agent-bus
+      name: agent-skills-dsh/agent-bus
     - id: agent-skills-reviewer
       name: '@deepseek-ai/dsh-agent-preset'
       config:

@@ -11,6 +11,7 @@
 | `request-affinity.js` | 会话级缓存键、sticky session 请求头 |
 | `context-rewrite.js` | 近期纠错；复用 `context-rewrite/core.mjs` |
 | `image-gen.js` | `image_gen` 画图工具；复用 `image-gen/` 核心，图片以 data URI 的 file part 返回 |
+| `agent-bus.js` | `agent_list` 与 `agent_send`；通过会话收件箱向主 agent、子 agent 和同级 agent 发消息 |
 | `tui.js` | 目录包的 TUI 入口，转发到 `later-cli.js`，由 CLI 自动发现 |
 | `later-cli.js` | TUI 输入 `later 5h 检查结果`、`later list`、`later cancel all`，以及 `/later` |
 
@@ -51,3 +52,9 @@ setup 将本套件旧入口移入 `$CFG/.agent-skills-backups/<时间戳>/`，�
 - 既有 `[context_output]` 文件保留，可按普通文本分页读取；setup 不删除历史快照。
 - codemode 子调用保留原数据；`context_rewrite` 只能直接调用。
 - v2 纠错通过 `session.context` 读取当前宿主上下文、重建调用索引，随后只过滤本轮发送视图；不删除原始记录，也不重建 MC 已经隐藏的消息。
+
+### Agent 间消息（OpenCode 2.4.3）
+
+`agent_list` 列出同一服务内未归档的会话。用 `agent_send` 按会话 ID 或标题发送；回复时带上 `reply_to`，取值为原消息头的 `Message-Id`。默认 `steer` 在对方下一次模型请求前送达，`queue` 等对方完成当前工作。回执表示原生收件箱已受理。模板的 `experimental.subagent_depth: 2` 允许子 agent 再开一层。
+
+OpenCode V2 的工具结果没有 Pi 的顶层 `isError`／`details` 字段：成功回执放在 tool metadata，失败进入原生 error state，守卫详情放在同一 metadata 中。

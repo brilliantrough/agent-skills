@@ -18,7 +18,7 @@
 #      唯独不碰 magic-context:它与 opencode 侧共享 context.db,升级要迁移 DB、会打断正在跑的
 #      进程,所以独立一问、默认 Y(步骤 3.1);仍须确认两边都没人使用
 #   3. pi 包(pi install,幂等):@dietrichgebert/ponytail / pi-subagents(旧 pi-subagents-j0k3r 自动迁移) /
-#      pi-lens / @juicesharp/rpiv-ask-user-question / @juicesharp/rpiv-btw / pi-autoname@0.6.8 / @cortexkit/pi-magic-context /
+#      pi-intercom / pi-lens / @juicesharp/rpiv-ask-user-question / @juicesharp/rpiv-btw / pi-autoname@0.6.8 / @cortexkit/pi-magic-context /
 #      git:github.com/brilliantrough/agent-skills 的旧登记会退役；本仓库自身改从 SOURCE_ROOT
 #      本地 staged 路径安装(含个性化 UI、later、任务耗时扩展、one-dark 主题；setup 刷新副本后重载)。
 #      claude-mem 由官方安装器按 Pi 宿主单独部署——旧版散装部署文件会自动清理;pi install 对已登记
@@ -1274,7 +1274,7 @@ collect_setup_plan() {
   fi
   # 缺失包:新装 Pi 时全部视为缺失(否则新机器不会装任何包);已装时按 settings.json 比对
   local missing=0 spec
-  for spec in npm:@dietrichgebert/ponytail npm:pi-subagents npm:pi-lens \
+  for spec in npm:@dietrichgebert/ponytail npm:pi-subagents npm:pi-intercom npm:pi-lens \
               npm:@juicesharp/rpiv-ask-user-question npm:@juicesharp/rpiv-btw npm:pi-background-tasks@2.6.10 \
               "$REPO_PI_SPEC" npm:@cortexkit/pi-magic-context; do
     pkg_installed "$spec" || missing=1
@@ -1746,14 +1746,15 @@ migrate_subagents_package() { # 需要 PI_BIN、pkg_installed、pi_install；成
   return 1
 }
 
-# deprecated: subagents-j0k3r-migration；explore/general 保留本机定制，只改写 frontmatter 的受管字段（reviewer 由 deploy_file 整文件跟进）。用户确认退役后删除本函数及其调用。
+# explore/general 保留本机定制，只改写 frontmatter 的受管字段（reviewer 由 deploy_file 整文件跟进）：
+# effort→thinking 与 advertise 来自 subagents-j0k3r-migration（deprecated，用户确认退役后删这两条规则）；tools 的 agent_list/agent_send 来自 agent-bus。
 migrate_legacy_agent_frontmatter() { # $1=agents 目录
   local role role_file rc
   for role in explore general; do
     role_file="$1/$role.md"
     [ -f "$role_file" ] || continue
-    # 只动 YAML frontmatter（首行与闭合 --- 之间）里套件管理的两个字段：effort→thinking，缺 advertise 就补 true；
-    # 没有有效 frontmatter 或字段没变化时不动文件、不备份
+    # 只动 YAML frontmatter（首行与闭合 --- 之间）里套件管理的字段：effort→thinking，缺 advertise 就补 true，
+    # tools 缺 agent_list/agent_send 就补上（子代理要能收发 agent 间消息）；没有有效 frontmatter 或字段没变化时不动文件、不备份
     rc=0
     awk 'BEGIN { fm = 0; closed = 0; changed = 0; advertised = 0 }
       NR == 1 { if ($0 ~ /^---\r?$/) fm = 1; print; next }
@@ -1764,11 +1765,15 @@ migrate_legacy_agent_frontmatter() { # $1=agents 目录
       }
       fm && !closed && /^advertise: / { advertised = 1; print; next }
       fm && !closed && /^effort: / { sub(/^effort: /, "thinking: "); changed = 1; print; next }
+      fm && !closed && /^tools: / {
+        cr = /\r$/ ? "\r" : ""; sub(/\r$/, "")
+        if ($0 !~ /agent_send/) { print $0 ", agent_list, agent_send" cr; changed = 1 } else print $0 cr
+        next }
       { print }
       END { if (!fm || !closed) exit 4; exit changed ? 0 : 3 }' "$role_file" > "$role_file.tmp" || rc=$?
     if [ "$rc" = 0 ]; then
       if cp -p "$role_file" "$role_file.bak-$(date +%Y%m%d%H%M%S)" && cat "$role_file.tmp" > "$role_file"; then
-        echo "migrated: $role_file frontmatter effort→thinking、补 advertise(保留本机定制)"
+        echo "migrated: $role_file frontmatter effort→thinking、补 advertise、tools 补 agent_list/agent_send(保留本机定制)"
       else
         echo "WARN: $role_file frontmatter 迁移失败，请手动把 effort: 改为 thinking: 并加 advertise: true" >&2
       fi
@@ -2076,6 +2081,8 @@ if [ "$PI_OK" -eq 1 ]; then
   else
     pi_install npm:pi-subagents
   fi
+  # pi-intercom：本机 broker 跨会话投递（agent-bus 薄层的传输），与 pi-subagents 同作者并作其 supervisor 通道
+  pi_install npm:pi-intercom
   pi_install npm:pi-lens
   pi_install npm:@juicesharp/rpiv-ask-user-question
   # /btw 侧问：只在交互 TUI 可用（RPC/print 模式提示 requires interactive mode），答案画在覆盖层不进主对话

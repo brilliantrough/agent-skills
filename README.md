@@ -699,6 +699,7 @@ skills 重跑套件同步器即可；共享目录的更新也影响 OpenCode。c
 | Pi 内置 MCP（>= 0.99.0） | 不需安装 MCP 插件；旧 adapter 先确认迁移 |
 | `@dietrichgebert/ponytail` | 官方自带 pi-extension |
 | `pi-subagents` | subagent（主流实现；T3 Code 只渲染它的子代理卡片） |
+| `pi-intercom` | 本机 broker 跨会话消息（nicobailon）；套件 `agent-bus` 薄层的传输层 |
 | `pi-lens` | 实时诊断、符号检索 |
 | `pi-background-tasks@2.6.10` | 后台 shell、只读委派、Fusion；完成通知唤醒会话 |
 | `@juicesharp/rpiv-ask-user-question` | `ask_user_question` 结构化提问；Pi 核心没有，plan-brief/grilling 需要 |
@@ -708,7 +709,7 @@ skills 重跑套件同步器即可；共享目录的更新也影响 OpenCode。c
 
 **本仓库也是 Pi 包：** `pi install git:github.com/brilliantrough/agent-skills`。
 
-- 提供个性化 UI（`/ui`：无边框思考/工具折叠、Atelier 底栏/右侧栏与悬停操作）、`/later`、`/goal` 无人值守续跑、任务耗时、`image_gen` 画图工具、one-dark 主题；claude-mem 由官方 Pi 扩展提供
+- 提供个性化 UI（`/ui`：无边框思考/工具折叠、Atelier 底栏/右侧栏与悬停操作）、`/later`、`/goal` 无人值守续跑、agent 间消息（`agent_list`／`agent_send`）、任务耗时、`image_gen` 画图工具、one-dark 主题；claude-mem 由官方 Pi 扩展提供
 - 自动清理旧散装文件
 - 步骤 2 逐包更新后明确显示：`本仓库 Pi 插件已更新: <旧> -> <新>(N 个提交)`
 
@@ -825,6 +826,21 @@ OpenCode setup 单独询问是否刷新 Magic Context，默认 Y；v2 兼容基�
 
 - Pi：摘除旧 clone 路径条目；同时登记两份会无法启动
 - OpenCode：context-mode 不单独登记为配置插件；配套 skill 装到 `~/.config/opencode/skill/`
+
+### agent-bus：agent 间消息
+
+源码：`pi/extensions/agent-bus.ts`；传输层是 `pi-intercom` 的本机 broker（跨进程、忙时 steer）。
+
+| 工具 | 用途 |
+|---|---|
+| `agent_list` | 列出可通信的 agent：每个 Pi 进程的主会话（含 T3 的其它 Pi 线程）和 pi-subagents 后台子代理，带 id、标题、role、parent |
+| `agent_send({to, text, mode, reply_to})` | 按 id 或标题发消息；`mode` 默认 `steer`（对方忙时在下一个工具边界读到，不取消正在跑的工具），`queue` 等对方空闲；`reply_to` 标记回复链 |
+
+- 模型看到带固定头部的文本 `[agent-message] from <title> (<id>, <role>) → <to>`、`Message-Id`、`Chain`；TUI 下是独立渲染的 custom 消息，RPC／T3 下是带同一头部的用户消息（存进会话文件，`/resume` 可见）。T3 界面不显示 Pi 侧注入的消息（两种形式都不显示，是 T3 adapter 的限制），只能在发送方线程看到 `agent_send` 的调用与回执
+- 限制：每个发送者每分钟 10 条、回复链最多 6 跳、单条 8000 字符；不能给自己发；前台子代理与父进程同进程，走 pi-subagents 自己的 supervisor 通道
+- OpenCode V2 同名同契约：`opencode/v2/agent-bus.js` 用原生 `session.synthetic`（steer 在对方下一模型步前、queue 在本轮结束后），模板开 `experimental.subagent_depth: 2`
+- DSH 同名同契约：`dsh/agent-bus.mjs` 对在线任意 agent `steer`／`followup`，父子仍走原生 `send_message`，模板 `subagent.config.maxDepth: 2`
+- 跨机器不做：用 T3 的 `t3_thread_send`
 
 ### later：延迟发送 prompt
 

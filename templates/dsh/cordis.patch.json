@@ -260,6 +260,10 @@
     }
   },
   {
+    "id": "subagent",
+    "config": { "maxDepth": 2 }
+  },
+  {
     "id": "tool-consolidation-review",
     "config": {
       "provider": "spawn",
