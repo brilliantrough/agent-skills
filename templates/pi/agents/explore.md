@@ -1,7 +1,7 @@
 ---
 name: explore
 description: Fast read-only codebase recon. Use for locating files and symbols, and answering "where is X / how does Y work" without making changes.
-tools: read, grep, find, ls, bash, agent_list, agent_send
+tools: read, grep, find, ls, bash, agent_list, agent_send, agent_wait
 model: codex-newapi/gpt-6.1-terra
 advertise: true
 ---

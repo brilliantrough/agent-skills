@@ -1754,10 +1754,22 @@ migrate_legacy_agent_frontmatter() { # $1=agents 目录
     role_file="$1/$role.md"
     [ -f "$role_file" ] || continue
     # 只动 YAML frontmatter（首行与闭合 --- 之间）里套件管理的字段：effort→thinking，缺 advertise 就补 true，
-    # tools 缺 agent_list/agent_send 就补上（子代理要能收发 agent 间消息）；没有有效 frontmatter 或字段没变化时不动文件、不备份
+    # tools 缺 agent_list/agent_send/agent_wait 就补上（子代理要能收发 agent 间消息并等待同伴）；没有有效 frontmatter 或字段没变化时不动文件、不备份
     rc=0
     awk 'BEGIN { fm = 0; closed = 0; changed = 0; advertised = 0 }
       NR == 1 { if ($0 ~ /^---\r?$/) fm = 1; print; next }
+      fm && !closed && /^tools:[ \t]*\r?$/ { tb = 1; n = 0; ind = ""; tline = $0; tcr = /\r$/ ? "\r" : ""; next }   # 原样缓冲 tools: 首行（含尾部空白）
+      fm && !closed && tb && (/^[ \t]*#/ || /^[ \t]*\r?$/) { items[n++] = $0; next }   # 块里的注释与空行原样保留，列表到此并未结束
+      fm && !closed && tb && /^[ \t]+- / { if (ind == "") { ind = $0; sub(/-.*$/, "", ind) } items[n++] = $0; next }   # 记住首条缩进，追加时沿用
+      fm && !closed && tb && !/^[ \t]+- / { # 块列表结束（闭合 --- 或其它键）：先吐出 tools 与缓冲行，读完整个字段再按首条缩进补缺；没读到条目就原样保留
+        tb = 0; hl = 0; hs = 0; hw = 0
+        for (i = 0; i < n; i++) { if (items[i] !~ /^[ \t]+- /) continue; nm = items[i]; sub(/^[ \t]*- */, "", nm); sub(/[ \t]+#.*$/, "", nm); sub(/[ \t\r]+$/, "", nm); if (nm == "agent_list") hl = 1; if (nm == "agent_send") hs = 1; if (nm == "agent_wait") hw = 1 }   # 比较时忽略行尾注释，输出保留原行
+        print tline
+        for (i = 0; i < n; i++) print items[i]
+        if (ind != "") {
+          if (!hl) { print ind "- agent_list" tcr; changed = 1 }
+          if (!hs) { print ind "- agent_send" tcr; changed = 1 }
+          if (!hw) { print ind "- agent_wait" tcr; changed = 1 } } }
       fm && !closed && $0 ~ /^---\r?$/ {
         closed = 1
         if (!advertised) { print "advertise: true"; changed = 1 }
@@ -1765,15 +1777,24 @@ migrate_legacy_agent_frontmatter() { # $1=agents 目录
       }
       fm && !closed && /^advertise: / { advertised = 1; print; next }
       fm && !closed && /^effort: / { sub(/^effort: /, "thinking: "); changed = 1; print; next }
-      fm && !closed && /^tools: / {
+      fm && !closed && /^tools: *["\047]/ { print; warn = warn "  " FILENAME ": tools 是带引号的列表，未自动补 agent_list/agent_send/agent_wait，请手工补\n"; next }
+      fm && !closed && /^tools:[ \t]+[A-Za-z0-9_.,: /-][A-Za-z0-9_.,: \t\/-]*\r?$/ {
         cr = /\r$/ ? "\r" : ""; sub(/\r$/, "")
-        if ($0 !~ /agent_send/) { print $0 ", agent_list, agent_send" cr; changed = 1 } else print $0 cr
+        body = $0; sub(/^tools:[ \t]+/, "", body)
+        n = split(body, names, /,/); hl = 0; hs = 0; hw = 0   # 宿主按逗号分隔、逐项去空白（含制表符）
+        for (i = 1; i <= n; i++) { nm = names[i]; sub(/^[ \t\r]+/, "", nm); sub(/[ \t\r]+$/, "", nm); if (nm == "agent_list") hl = 1; if (nm == "agent_send") hs = 1; if (nm == "agent_wait") hw = 1 }
+        m = 0
+        if (!hl) add[m++] = "agent_list"
+        if (!hs) add[m++] = "agent_send"
+        if (!hw) add[m++] = "agent_wait"
+        if (m > 0) { changed = 1; for (i = 0; i < m; i++) $0 = $0 ", " add[i] }   # 逐项精确补缺：按工具名比较，不被注释或子串干扰
+        print $0 cr
         next }
       { print }
-      END { if (!fm || !closed) exit 4; exit changed ? 0 : 3 }' "$role_file" > "$role_file.tmp" || rc=$?
+      END { if (warn != "") printf "%s", warn > "/dev/stderr"; if (!fm || !closed) exit 4; exit changed ? 0 : 3 }' "$role_file" > "$role_file.tmp" || rc=$?
     if [ "$rc" = 0 ]; then
       if cp -p "$role_file" "$role_file.bak-$(date +%Y%m%d%H%M%S)" && cat "$role_file.tmp" > "$role_file"; then
-        echo "migrated: $role_file frontmatter effort→thinking、补 advertise、tools 补 agent_list/agent_send(保留本机定制)"
+        echo "migrated: $role_file frontmatter effort→thinking、补 advertise、tools 补 agent_list/agent_send/agent_wait(保留本机定制)"
       else
         echo "WARN: $role_file frontmatter 迁移失败，请手动把 effort: 改为 thinking: 并加 advertise: true" >&2
       fi

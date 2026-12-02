@@ -1076,7 +1076,9 @@ def check_multi_agent_auto_trigger():
     assert "`goal-explore` adds methodology-driven decision trees" in tail
     assert "For two or more substantial independent branches or an explicit multi-agent request, use [multi-agent](../multi-agent/SKILL.md)" in steady
     assert "../goal-run/SKILL.md" in steady and "../goal-explore/SKILL.md" in steady
-    assert "or when independent branches each change the deliverable" in description
+    assert "or when branches each change the deliverable" in description and "team mode" in description
+    # 互赖判定与小队模式：只对互惠耦合启用，成员直连、例外上报
+    assert "Team mode is the exception, not the default" in skill and "(references/team-brief.md)" in skill
     assert "Two substantial independent branches are a reason to use this skill" in skill
     assert "Default to one Agent when no branch qualifies" in skill
     assert "`quick-do` keeps implementation in one session" in skill
@@ -1385,9 +1387,64 @@ def check_pi_role_deployment():
         custom_tools = b"---\r\nname: explore\r\ndescription: custom\r\nthinking: max\r\nadvertise: true\r\ntools: read, grep\r\n---\r\nMy custom brief.\r\ntools: keep this example\r\n"
         explore.write_bytes(custom_tools)
         tooled = run()
-        assert tooled.returncode == 0 and "tools 补 agent_list/agent_send" in tooled.stdout, tooled.stdout + tooled.stderr
-        assert explore.read_bytes() == custom_tools.replace(b"tools: read, grep\r\n", b"tools: read, grep, agent_list, agent_send\r\n"), "只补 tools 行，CRLF 与正文原样"
-        assert run().returncode == 0 and explore.read_bytes() == custom_tools.replace(b"tools: read, grep\r\n", b"tools: read, grep, agent_list, agent_send\r\n"), "重跑幂等"
+        assert tooled.returncode == 0 and "tools 补 agent_list/agent_send/agent_wait" in tooled.stdout, tooled.stdout + tooled.stderr
+        tooled_line = b"tools: read, grep, agent_list, agent_send, agent_wait\r\n"
+        assert explore.read_bytes() == custom_tools.replace(b"tools: read, grep\r\n", tooled_line), "只补 tools 行，CRLF 与正文原样"
+        assert run().returncode == 0 and explore.read_bytes() == custom_tools.replace(b"tools: read, grep\r\n", tooled_line), "重跑幂等"
+        # 块列表形式的 tools 补三项、原有条目不动；带引号的列表不改并 WARN（宿主解析后名字会带残余引号）
+        block_tools = b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools:\n  - read\n  - grep\n---\nMy brief.\n"
+        explore.write_bytes(block_tools)
+        blocked = run()
+        expect_block = block_tools.replace(b"tools:\n  - read\n  - grep\n", b"tools:\n  - read\n  - grep\n  - agent_list\n  - agent_send\n  - agent_wait\n")
+        assert blocked.returncode == 0 and explore.read_bytes() == expect_block, (blocked.stdout + blocked.stderr).encode()[:400]
+        assert run().returncode == 0 and explore.read_bytes() == expect_block, "块列表重跑幂等"
+        # 逐项精确补缺：已有 agent_send 只补 agent_list 与 agent_wait；带冒号的工具名（mcp:…）不再让整行被跳过
+        explore.write_bytes(b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools: read, agent_send\n---\nMy brief.\n")
+        partial = run()
+        assert partial.returncode == 0 and explore.read_bytes() == b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools: read, agent_send, agent_list, agent_wait\n---\nMy brief.\n", (partial.stdout + partial.stderr).encode()[:400]
+        explore.write_bytes(b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools: read, mcp:web:search\n---\nMy brief.\n")
+        colon = run()
+        assert colon.returncode == 0 and b"tools: read, mcp:web:search, agent_list, agent_send, agent_wait\n" in explore.read_bytes(), (colon.stdout + colon.stderr).encode()[:400]
+        # CRLF 块列表：比较条目时去掉 \r 与空白，重跑幂等（不会每次再补一份 agent_send）；带连字符的工具名不再让整行跳过
+        explore.write_bytes(b"---\r\nname: explore\r\ndescription: custom\r\nthinking: max\r\nadvertise: true\r\ntools:\r\n  - read\r\n  - agent_send\r\n---\r\nMy brief.\r\n")
+        crlf_block = run()
+        crlf_expect = b"---\r\nname: explore\r\ndescription: custom\r\nthinking: max\r\nadvertise: true\r\ntools:\r\n  - read\r\n  - agent_send\r\n  - agent_list\r\n  - agent_wait\r\n---\r\nMy brief.\r\n"
+        assert crlf_block.returncode == 0 and explore.read_bytes() == crlf_expect, (crlf_block.stdout + crlf_block.stderr).encode()[:400]
+        assert run().returncode == 0 and explore.read_bytes() == crlf_expect, "CRLF 块列表重跑幂等"
+        explore.write_bytes(b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools: read, mcp:web-search:lookup\n---\nMy brief.\n")
+        hyphen = run()
+        assert hyphen.returncode == 0 and b"tools: read, mcp:web-search:lookup, agent_list, agent_send, agent_wait\n" in explore.read_bytes(), (hyphen.stdout + hyphen.stderr).encode()[:400]
+        # 宿主按逗号分隔并逐项去空白：制表符分隔、四空格缩进的块列表、行尾带空格的条目都不再漏补或重复补
+        explore.write_bytes(b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools: read,\tagent_send \n---\nMy brief.\n")
+        tabbed = run()
+        assert tabbed.returncode == 0 and explore.read_bytes() == b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools: read,\tagent_send , agent_list, agent_wait\n---\nMy brief.\n", (tabbed.stdout + tabbed.stderr).encode()[:400]
+        assert run().returncode == 0 and explore.read_bytes().count(b"agent_send") == 1, "制表符行重跑幂等"
+        explore.write_bytes(b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools:\n    - read\n    - agent_send   \n---\nMy brief.\n")
+        indented = run()
+        assert indented.returncode == 0 and b"tools:\n    - read\n    - agent_send   \n    - agent_list\n    - agent_wait\n---\n" in explore.read_bytes(), (indented.stdout + indented.stderr).encode()[:400]
+        assert run().returncode == 0 and explore.read_bytes().count(b"- agent_send") == 1, "四空格块列表重跑幂等"
+        # 块列表首条前有注释、中间有空行：注释与空行原样保留，按首条缩进补缺，重跑幂等；冒号后有制表符的内联也能补；没有条目的 tools: 原样保留
+        explore.write_bytes(b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools:\n    # my tools\n    - read\n\n    - agent_send\n---\nMy brief.\n")
+        commented = run()
+        expect_commented = b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools:\n    # my tools\n    - read\n\n    - agent_send\n    - agent_list\n    - agent_wait\n---\nMy brief.\n"
+        assert commented.returncode == 0 and explore.read_bytes() == expect_commented, (commented.stdout + commented.stderr).encode()[:400]
+        assert run().returncode == 0 and explore.read_bytes() == expect_commented, "带注释块列表重跑幂等"
+        explore.write_bytes(b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools: \tread, agent_send\n---\nMy brief.\n")
+        tabcolon = run()
+        assert tabcolon.returncode == 0 and explore.read_bytes() == b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools: \tread, agent_send, agent_list, agent_wait\n---\nMy brief.\n", (tabcolon.stdout + tabcolon.stderr).encode()[:400]
+        explore.write_bytes(b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools:\n---\nMy brief.\n")
+        empty_block = run()
+        assert empty_block.returncode == 0 and b"tools:\n---\n" in explore.read_bytes(), "没有条目的 tools: 原样保留"
+        # 条目带行尾注释：比较时忽略注释、输出保留原行，不重复补；tools: 首行带尾部空白时原样保留
+        explore.write_bytes(b"---\nname: explore\ndescription: custom\neffort: high\ntools:  \n    - read\n    - agent_send # mine\n---\nMy brief.\n")
+        trail = run()
+        expect_trail = b"---\nname: explore\ndescription: custom\nthinking: high\ntools:  \n    - read\n    - agent_send # mine\n    - agent_list\n    - agent_wait\nadvertise: true\n---\nMy brief.\n"   # advertise 在闭合 --- 前补（既有行为）
+        assert trail.returncode == 0 and explore.read_bytes() == expect_trail, (trail.stdout + trail.stderr).encode()[:400]
+        assert run().returncode == 0 and explore.read_bytes() == expect_trail, "行尾注释重跑幂等"
+        quoted_tools = b"---\nname: explore\ndescription: custom\nthinking: max\nadvertise: true\ntools: \"read, grep\"\n---\nMy brief.\n"
+        explore.write_bytes(quoted_tools)
+        quoted = run()
+        assert quoted.returncode == 0 and explore.read_bytes() == quoted_tools and "带引号" in quoted.stderr, (quoted.stdout + quoted.stderr).encode()[:400]
     print("Pi 角色：首次部署、迁移与自定义保留、幂等；模板任一缺失，两角色均不更新；门控按实际包登记状态改写旧 frontmatter")
 
 

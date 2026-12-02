@@ -139,6 +139,8 @@ Pi UI 同时服务终端日常开发（TUI）与 T3 Code（`pi --mode rpc`），
 | 隔离宿主 agent 间消息 | `PI_HOST_DIR=<隔离宿主> PI_SUBAGENTS_PKG_DIR=<pi-subagents 包> PI_INTERCOM_PKG_DIR=<pi-intercom 包> node tests/pi-agent-bus.mjs` | 多个 RPC 会话共用 broker（输入钩子与 80ms 启动延迟扩展也在隔离目录）：`agent_list` 互见身份、`/agent` 命令；B 忙时 steer 在其工具结果后的下一次模型请求出现，queue 等本轮结束且发送方退出不丢、空闲并发 5 条全部受理且无 already processing；回执按 `message_start` 里完整头部逐字确认 delivered、忙时 requested、头部被改写时 unconfirmed；消息头 `[agent-message] from <title> (<id>, <role>) → <to>`；后台子代理登记带 run id／role／parent，子代理→父、兄弟互发；自发、未知目标、多行 reply_to、并行与顺序限频、回复链上限；RPC `extension_error` 为零；mock provider 在测试进程内，不联网 |
 | Windows 台式机实机 | 手工：`bash pi-setup.sh` 后在 TUI 跑一次前台 `subagent` | 留条目，回机器执行；Node 版 Pi 的后台 runner 属实验支持 |
 
+隔离宿主目录是 Pi 安装的 `lib/node_modules` 整目录副本（如 `/tmp/pi-host-iso/node_modules/…`），用 `cp -a ~/.local/share/pi-node/node-v24.21.0-linux-x64/lib/node_modules /tmp/pi-host-iso/` 重建；`/tmp` 是 tmpfs，重启后需重建。
+
 涉及交互手感与视觉观感（TUI 启动无三段跳、输入框/用户消息无竖线且拖选复制干净、右栏滚动与点击折叠/`Subagents` 行直开、`Ctrl+O`/`Ctrl+T` 同步、含中文 subagent 详情缩窗不断线、后台运行时点击主界面不误弹面板、T3 Code 无串扰）时，还须在本地终端与 T3 Code 实机抽查确认。
 
 ### Pi `/goal` 续跑条目

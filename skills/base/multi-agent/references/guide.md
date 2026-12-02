@@ -6,7 +6,7 @@ Do not add a scheduler, global DAG, task registry, or second memory system. Use 
 
 ## 1. Split only after a useful reduction
 
-A branch is worth delegating only when all of these hold:
+An independent branch is worth delegating only when all of these hold (reciprocal branches do not pass these tests by nature; they follow §6):
 
 - it answers a distinct question or produces an independently checkable artifact;
 - it can start without waiting for another branch's decision or implementation;
@@ -24,6 +24,7 @@ Choose the mode explicitly:
 | Sectioning | Different modules, evidence sources, or independently deliverable slices | Collect evidence for every required slice. A missing or blocked slice leaves a gap, not a pass. |
 | Race | Independent candidates for the same question | Choose first passing candidate, rank all, or best-of before launch. State the common baseline and acceptance criteria. Majority opinion is not verification. |
 | Pipeline | Later steps depend on earlier outputs | Run the dependent steps serially; parallelize only independent stages |
+| Team (reciprocal) | Branches change each other's decisions while working, e.g. a shared interface both sides evolve, or a question-and-answer pair | Peers message each other directly under a [team brief](team-brief.md); the primary sees only sync points and escalations (§6) |
 
 ## 2. Decide isolation separately from delegation
 
@@ -64,6 +65,16 @@ A worktree belongs to a task branch, not to an Agent persona. Reuse its state fo
 
 Stop fan-out when the remaining branches no longer change a decision, coordination exceeds serial work, or the agreed budget is exhausted. Incomplete branches report their gaps; they are not silently converted into success.
 
+## 6. Team mode for reciprocal branches
+
+Team mode exists for reciprocal interdependence only: when one branch's next step depends on what another branch is learning or deciding right now, routing every exchange through the primary costs context and latency. It is not a speedup claim and not a default.
+
+- **Decouple first.** Lock shared interfaces, data shapes and write sets before launching, so peers need to talk about changes, not routine progress. What cannot be decoupled is what the team is for.
+- **Platform.** Peers must be addressable on the local agent bus (`agent_list`, `agent_send`): on Pi only background runs (`async: true`) register; foreground subagents share the primary's process and cannot message. T3 `delegate_task` threads, OpenCode and DSH children (depth ≤ 2) can. Waiting with `agent_wait` exists on Pi only; OpenCode and DSH peers end their turn after each STATUS and are relit by the primary. Cross-machine messaging is not supported.
+- **Brief and callsign.** Write the [team brief](team-brief.md) first: per-peer write set, interfaces, roster with a unique callsign as the first word of each task, what to ask whom, sync points, escalation thresholds, done definition, and the message formats and wait path of the current host carried into every brief. Each peer starts with `agent_list` to bind ids and replies with `reply_to`; on Pi background runs it waits with `agent_wait` instead of ending its turn (a finished run cannot receive later messages), on OpenCode and DSH it ends its turn after each STATUS and the primary relights it.
+- **Management by exception.** Peers exchange routine coordination directly; the primary receives one status line per peer per sync point plus `DECISION-REQUEST` messages only for shared-interface changes, cross-owner conflicts, irreversible or risky actions, and blocks past the agreed wait. The primary decides (using the task's goal, evidence and stop conditions) or asks the user through `ask_user_question`; it broadcasts the decision to the team.
+- **Noise limits.** The bus caps each sender at 10 messages per minute, reply chains at 6 hops and 8000 characters; treat those as hard limits, not a budget to fill. Peer verification is evidence, not acceptance: `verification-reviewer` is independent and never a peer.
+
 ## 5. Map to existing entries
 
 - **T3 Code**: `delegate_task` defaults to the parent checkout and offers explicit `worktree` isolation from the parent commit; uncommitted edits stay out. Its self-contained task brief, async wake-up, and lack of automatic child-branch merge match this contract.
@@ -79,7 +90,9 @@ Stop fan-out when the remaining branches no longer change a decision, coordinati
 
 Scripted dynamic workflows are a later option for repeated, stable, batch-scale stages, not a prerequisite for ordinary delegation. Evaluate them only when native briefs and the existing todo repeatedly become the bottleneck.
 
-## Sources checked on 2026-11-24
+## Sources checked on 2026-11-24; team-mode additions 2026-12-02
+
+- Thompson, *Organizations in Action* (1967) — pooled, sequential and reciprocal interdependence and their coordination mechanisms; Galbraith, *Organization Design* (1974) — lateral relations and management by exception under uncertainty.
 
 - [Anthropic: Building effective agents](https://www.anthropic.com/engineering/building-effective-agents) — sectioning versus voting, orchestrator-workers, and when added complexity is warranted.
 - [Anthropic: Multi-agent research system](https://www.anthropic.com/engineering/multi-agent-research-system) — complete delegation contracts and the cost of duplicated work.

@@ -1,6 +1,6 @@
 ---
 name: multi-agent
-description: Coordinate optional native subagents for independent investigation or implementation, with clear write ownership and primary-session integration. Use for multi-agent, Swarm, 多 Agent, 联合开发, 并行开发, or when independent branches each change the deliverable. Ordinary development uses steady-do; project pstack adoption uses trust-pyramid.
+description: Coordinate optional native subagents for independent investigation or implementation, or reciprocal branches that coordinate directly in team mode, with clear write ownership. Use for multi-agent, Swarm, 多 Agent, 联合开发, 并行开发, team mode, or when branches each change the deliverable. Ordinary development uses steady-do; project pstack adoption uses trust-pyramid.
 ---
 
 # Multi Agent
@@ -14,14 +14,16 @@ When asked to execute a [Plan Brief](../plan-brief/SKILL.md), start from its dep
 ## Enter and reduce
 
 1. State the shared outcome, the primary-session critical path, each proposed branch, and the decision or artifact each branch will change. Include the budget and stopping condition in the existing session todo.
-2. Start only branches that satisfy the guide's independence and useful-reduction tests. Two substantial independent branches are a reason to use this skill, as are 3-5 distinct read-only axes in divergent exploration; a few lookups, coupled edits, sequential dependencies, or an unclear acceptance path are not.
-3. Default to one Agent when no branch qualifies. `quick-do` keeps implementation in one session; its default standard-quality `verification-reviewer` is independent review, not an implementation worker. Resolve a workflow conflict only when the user explicitly names `quick-do` and multi-agent implementation together. Other workflows keep their own scope and verification rules.
+2. Classify the interdependence before choosing a mode: pooled (branches share only the outcome) → divergent exploration or sectioning; sequential (one branch's output is another's input) → pipeline, keep it serial; reciprocal (branches change each other's decisions while working) → team mode. Team mode is the exception, not the default.
+3. Start only independent branches that satisfy the guide's independence and useful-reduction tests (reciprocal branches skip those tests and take team mode per step 2). Two substantial independent branches are a reason to use this skill, as are 3-5 distinct read-only axes in divergent exploration; a few lookups, coupled edits, sequential dependencies, or an unclear acceptance path are not.
+4. Default to one Agent when no branch qualifies. `quick-do` keeps implementation in one session; its default standard-quality `verification-reviewer` is independent review, not an implementation worker. Resolve a workflow conflict only when the user explicitly names `quick-do` and multi-agent implementation together. Other workflows keep their own scope and verification rules.
 
 ## Launch with explicit ownership
 
 1. Choose divergent exploration, sectioning, a candidate race, or only the independent stages of a pipeline.
    - Read-only divergent exploration across distinct information axes: launch 3-5 workers in parallel (never pad with redundant lookups).
    - Writable branches: start with at most two workers; scale to 3-5 only under an explicit high-budget workflow (such as [goal-run](../goal-run/SKILL.md)) or user-authorized budget once shared contracts and write isolation are locked.
+   - Team mode (reciprocal branches only): 2 background peers under a [team brief](references/team-brief.md) who message each other directly and report only at sync points or on escalation; scale to 3-5 only under an explicit high-budget workflow. Foreground subagents cannot message peers: on Pi use `async: true` runs, on T3 use `delegate_task` threads.
    - No nested delegation except the [explicit T3 handoff](references/guide.md#5-map-to-existing-entries).
 2. Choose isolation separately from delegation. Read-only branches share the checkout. Writable branches need declared file ownership; use worktrees only when the guide's overlap, baseline, race, duration, or clean-diff conditions hold. Creating a worktree or copying uncommitted changes requires current user authorization.
    - Isolate ports, devices, dependencies, databases, and other shared runtime state separately.
@@ -39,4 +41,5 @@ When asked to execute a [Plan Brief](../plan-brief/SKILL.md), start from its dep
 3. Run the project's relevant checks on the integrated result. Apply `verification` when its normal triggers apply; do not add a second Reviewer merely because several workers ran.
    - Run the agreed audit and delivery steps through the authorized endpoint. For “到 PR”, open and follow up on the task PR, leaving it unmerged; for “到合并”, check the current head, required approvals and final merged state. Neither Swarm nor plan approval grants those permissions by itself.
 4. Stop fan-out when branches no longer change the result, coordination exceeds serial work, or the budget is exhausted. Preserve and report unfinished work, active sessions, uncommitted changes, and unmerged commits; never discard them during cleanup.
-5. Deliver the integrated outcome, not a bundle of worker summaries. Report the branch mode, isolation used, checks actually run, unresolved gaps, and any worktrees or background work left active.
+5. In team mode, close out from the team board (sync points, escalations, decisions) instead of every peer exchange; each peer's final result still lands in the primary, and `verification-reviewer` stays independent and is never a peer.
+6. Deliver the integrated outcome, not a bundle of worker summaries. Report the branch mode, isolation used, checks actually run, unresolved gaps, and any worktrees or background work left active.

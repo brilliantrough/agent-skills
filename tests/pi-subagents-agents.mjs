@@ -3,7 +3,7 @@
  * pi-subagents 角色模板与残留守卫（零宿主依赖）：
  * - templates/pi/agents/*.md 的 frontmatter 符合 pi-subagents 契约：name/description/tools/model 齐全，
  *   thinking 用 Pi 档位名（不再是旧插件的 effort），advertise: true 让父模型看到角色，
- *   tools 只用 Pi 内置工具名，两个 reviewer 不含 edit/write；explore/general 另可用套件 agent-bus 扩展的 agent_list/agent_send（子代理进程同样加载套件扩展）
+ *   tools 只用 Pi 内置工具名，两个 reviewer 不含 edit/write；explore/general 另可用套件 agent-bus 扩展的 agent_list/agent_send/agent_wait（子代理进程同样加载套件扩展）
  * - 套件资产内不再出现旧子代理插件及其工具名（docs/ 历史记录除外；旧包名只允许留在仍执行迁移的 pi-setup.sh、verify-subagents.sh 及两个回归夹具）
  * 扫描范围 = git 索引里的文件 + .git/info/exclude 管理的本仓私有资料（AGENTS.md、.agents/、.opencode/）。
  */
@@ -20,7 +20,7 @@ const check = (name, ok, detail = "") => {
 
 // ---- 角色模板 frontmatter ----
 const TOOLS = ["read", "bash", "edit", "write", "grep", "find", "ls"];
-const AGENT_BUS_TOOLS = ["agent_list", "agent_send"]; // 仅 explore/general：reviewer 不收发 agent 间消息
+const AGENT_BUS_TOOLS = ["agent_list", "agent_send", "agent_wait"]; // 仅 explore/general：reviewer 不收发 agent 间消息
 const THINKING = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const ROLES = ["explore", "general", "consolidation-reviewer", "verification-reviewer"];
 const frontmatter = (text) => {

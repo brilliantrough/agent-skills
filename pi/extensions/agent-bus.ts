@@ -30,7 +30,7 @@ type WireMessage = Wire & { type: "agent-bus/message"; from: Identity; toIdentit
 // 扩展拿不到逐条结果：能确认的只有「本条已进入模型上下文」（delivered，以 message_start 里带本条 Message-Id 的用户消息为准——本地输入先开轮、
 // 来信被输入钩子拦掉都不算）；忙时只能确认已请求宿主按模式投递（requested，是否入队未知）；1.5 秒内没见到进上下文就是 unconfirmed。
 type Admission = "delivered" | "requested" | "unconfirmed";
-type WireAck = Wire & { type: "agent-bus/ack"; fromSessionId?: string; injectedAs: "user" | "custom"; admission: Admission; at: number };
+type WireAck = Wire & { type: "agent-bus/ack"; fromSessionId?: string; injectedAs: "user" | "custom" | "tool"; admission: Admission; at: number }; // injectedAs：实际载体
 type Event = { type: string; fromSessionId?: string; payload?: unknown; session?: Session; sessionId?: string };
 
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
@@ -81,15 +81,27 @@ export default function (pi: ExtensionAPI) {
     // 只有以投递时生成的完整头部开头的用户消息（TUI 下是 agent_message custom 消息）进入上下文才算这条来信送达；
     // 普通用户消息或工具结果里引用同一个 id、被输入钩子改写过头部的，都不算
     const message = event?.message;
-    if (message?.role === "custom" && message.customType === "agent_message") { settleWaiter(message.details?.messageId, "delivered"); return; }
+    const text = typeof message?.content === "string" ? message.content
+      : Array.isArray(message?.content) ? message.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("\n") : "";
+    if (message?.role === "custom" && message.customType === "agent_message") {
+      settleWaiter(message.details?.messageId, "delivered");
+      if (typeof message.details?.messageId === "string") inflight.delete(message.details.messageId);
+      return;
+    }
     if (message?.role !== "user") return;
-    const text = typeof message.content === "string" ? message.content
-      : Array.isArray(message.content) ? message.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("\n") : "";
     for (const [id, waiter] of startWaiters) if (text.startsWith(waiter.prefix)) { settleWaiter(id, "delivered"); break; }
+    for (const [id, entry] of inflight) if (text.startsWith(entry.prefix)) inflight.delete(id);
   });
   pi.on("agent_start", async () => { busy = true; for (const w of anyStartWaiters) w(); anyStartWaiters.clear(); });
   pi.on("agent_settled", async () => { busy = false; });
   let admitting: Promise<unknown> = Promise.resolve(); // 受理串行化：空闲时同时到达多条，第一条开启新一轮，其余看到 streaming 进原生队列
+  // agent_wait 的等待者与在途来信。等待者存在时来信直接交给它（工具结果带完整头部与正文，同一封只消费一次，不再投递给宿主）；
+  // 没有等待者时忙时来信照常交给宿主队列并记为在途，等它进入上下文（message_start 带同一头部）才移除——agent_wait 开始时若还有在途，立即返回
+  // 等待者的三种结果：正文（第一个等待者）、被同批等待消费（其余等待者）、null（超时或取消）
+  type WaitResult = { text: string } | { consumedId: string } | null;
+  const waiters: { resolve: (result: WaitResult) => void; timer: ReturnType<typeof setTimeout>; onAbort: () => void }[] = [];
+  // 已交宿主按 steer 投递、尚未进入上下文的来信：messageId → { 头部前缀, 是否已提示过 }。只提示一次：被输入钩子拦截或清队的来信不会跨模型请求反复触发
+  const inflight = new Map<string, { prefix: string; notified: boolean; sharedNotified: boolean }>();
   const roster = new Map<string, Identity>(); // intercom 会话 id → 对方 agent-bus 公布的身份
   const chainById = new Map<string, number>(); // 经手过的 messageId（发出或收到）→ 链深
   const sent: number[] = [];
@@ -128,15 +140,23 @@ export default function (pi: ExtensionAPI) {
       if (injectedAs === "custom") pi.sendMessage({ customType: "agent_message", content: text, display: true, details: message }, { triggerTurn: true, deliverAs });
       else pi.sendUserMessage(text, { deliverAs });
     };
-    const ack = (admission: Admission) => {
+    const ack = (admission: Admission, as: WireAck["injectedAs"] = injectedAs) => {
       // 回执回到发送方的身份 id（主 agent 与会话 id 相同；子代理是 run id）；发不出去只记日志，不能拖垮受理链
       try {
-        channel?.publish({ type: "agent-bus/ack", version: 1, messageId: message.messageId, to: message.from.id, fromSessionId, injectedAs, admission, at: Date.now() } satisfies WireAck, { audience: "capable" });
+        channel?.publish({ type: "agent-bus/ack", version: 1, messageId: message.messageId, to: message.from.id, fromSessionId, injectedAs: as, admission, at: Date.now() } satisfies WireAck, { audience: "capable" });
       } catch (error) { console.error("[agent-bus] ack publish failed", error instanceof Error ? error.message : error); }
     };
     // 忙闲在受理时判断：同一批到达的多条，第一条开启新一轮后，后面的要看到忙才会走原生队列
-    if (busy) { // 忙：交给宿主按模式投递；是否入队拿不到结果，只说已请求
-      try { dispatch(); ack("requested"); } catch (error) { console.error("[agent-bus] dispatch failed", error instanceof Error ? error.message : error); ack("unconfirmed"); }
+    if (busy && waiters.length) { // 忙且有人在 agent_wait：直接交给第一个等待者（工具结果带完整头部与正文，不投递给宿主，同一封只进上下文一次），其余等待者立即返回
+      const [first, ...rest] = waiters.splice(0);
+      clearTimeout(first.timer); first.onAbort(); first.resolve({ text });
+      for (const w of rest) { clearTimeout(w.timer); w.onAbort(); w.resolve({ consumedId: message.messageId }); }
+      ack("delivered", "tool"); // 正文实际以工具结果进入上下文
+      return;
+    }
+    if (busy) { // 忙：交给宿主按模式投递；是否入队拿不到结果，只说已请求。steer 来信记为在途（下一次模型请求前进入，进入时由 message_start 移除；followUp 不记，它要等本轮结束）
+      if (deliverAs === "steer") { inflight.set(message.messageId, { prefix: headerPrefix(text), notified: false, sharedNotified: false }); while (inflight.size > 32) inflight.delete(inflight.keys().next().value as string); }
+      try { dispatch(); ack("requested"); } catch (error) { inflight.delete(message.messageId); console.error("[agent-bus] dispatch failed", error instanceof Error ? error.message : error); ack("unconfirmed"); }
       return;
     }
     // 空闲：以带本条完整头部的 message_start 为准（本地输入先开轮、被输入钩子拦掉都不算），1.5 秒没见到回 unconfirmed；
@@ -271,13 +291,64 @@ export default function (pi: ExtensionAPI) {
     execute: async () => ({ content: [{ type: "text" as const, text: await rosterText() }], details: {} }),
   });
 
+  // 子代理侧等待原语：一个 run 结束就退出，之后的来信没人收；等同伴时用它占住本轮，来信在本工具返回后进入上下文
+  pi.registerTool({
+    name: "agent_wait",
+    label: "agent_wait (等另一个 agent 的来信)",
+    description:
+      "Block until the next agent message addressed to you arrives (returned in full as this tool's result, bypassing input hooks) or the timeout " +
+      "elapses; a steer message already handed to the host returns a pending note immediately and its text follows once the host admits it. " +
+      "Use it to wait for a peer's reply or decision instead of ending your turn: once your run ends, later messages cannot reach you. " +
+      "Up to 200 seconds per call; call it again to wait longer.",
+    promptSnippet: "Wait for the next agent message instead of ending the turn (agent_wait)",
+    parameters: Type.Object({ timeout_s: Type.Optional(Type.Number({ minimum: 1, maximum: 200, description: "Max seconds to wait (default 60)" })) }),
+    execute: async (_id: string, args: { timeout_s?: number }, signal?: AbortSignal, _onUpdate?: unknown, ctx?: { hasPendingMessages?: () => boolean }) => {
+      const seconds = Math.min(200, Math.max(1, Math.round(Number(args.timeout_s ?? 60))));
+      const details: { messageId?: string; timedOut?: boolean; aborted?: boolean; pending?: boolean } = {};
+      const done = (note: string) => ({ content: [{ type: "text" as const, text: note }], details });
+      // 本轮已交宿主按 steer 投递、还没进入上下文的来信（例如等待前刚到）：正文应在下一次模型请求进入；若被输入钩子拦截或清队则不会出现。
+      // 同一封只提示一次：之后的等待正常等，不会被一条未确认记录在同一轮里反复跳过
+      const pending = [...inflight].find(([, entry]) => !entry.notified);
+      if (pending) {
+        pending[1].notified = true;
+        details.messageId = pending[0]; details.pending = true;
+        return done(`来信 ${pending[0]} 已交宿主按 steer 投递，宿主受理后正文才会进入后续模型请求`);
+      }
+      // 同批并行的另一次等待刚拿到提示、宿主队列又有待投递消息：让同批也立即返回，但拿不到逐条入队证据，所以不带 ID、不承诺正文，每条在途至多共享放行一次
+      const shared = [...inflight].find(([, entry]) => entry.notified && !entry.sharedNotified);
+      if (shared && ctx?.hasPendingMessages?.()) {
+        shared[1].sharedNotified = true;
+        details.pending = true;
+        return done("宿主队列里有待投递的消息（可能是同伴来信）；下一次请求若没看到来信，再调用等待");
+      }
+      if (signal?.aborted) { details.aborted = true; return done("等待已取消"); }
+      const result = await new Promise<WaitResult>((resolve) => {
+        let onAbort = () => {};
+        const waiter = { resolve, timer: setTimeout(() => finish(null), seconds * 1000), onAbort: () => {} };
+        const finish = (value: WaitResult) => { const i = waiters.indexOf(waiter); if (i >= 0) waiters.splice(i, 1); clearTimeout(waiter.timer); waiter.onAbort(); resolve(value); };
+        onAbort = () => finish(null);
+        waiter.onAbort = () => signal?.removeEventListener("abort", onAbort);
+        signal?.addEventListener("abort", onAbort, { once: true });
+        waiters.push(waiter);
+      });
+      if (!result) { // 超时或取消：取消的信号此时已 aborted
+        if (signal?.aborted) details.aborted = true; else details.timedOut = true;
+        return done(signal?.aborted ? "等待已取消" : `超时：${seconds}s 内没有新来信`);
+      }
+      if ("consumedId" in result) { details.messageId = result.consumedId; return done(`来信 ${result.consumedId} 已交由同批的另一个 agent_wait 返回，不重复`); }
+      const id = /Message-Id: ([0-9a-f-]{36})/.exec(result.text)?.[1];
+      if (id) details.messageId = id;
+      return done(`收到来信：\n${result.text}`);
+    },
+  });
+
   pi.registerTool({
     name: "agent_send",
     label: "agent_send (给另一个 agent 发消息)",
     description:
       "Send a text message to another agent on this machine by id or title (see agent_list). The recipient gets it with a fixed header " +
       "[agent-message] from <title> (<id>, <role>) → <to>, so it knows the message comes from an agent, not the user. Default mode steer: a busy recipient reads it " +
-      "at its next tool boundary (never cancels a running tool); mode queue waits until the recipient's current turn ends. The result reports the recipient's receipt. " +
+      "at its next tool boundary (never cancels a running tool); mode queue waits until the recipient's current turn ends (a recipient waiting with agent_wait reads either mode immediately). The result reports the recipient's receipt. " +
       "Use it to coordinate with peers or background subagents without routing everything through the parent's final result. " +
       "Limits: 10 messages per minute, reply chains of at most 6 hops, 8000 chars per message.",
     promptSnippet: "Message another agent directly by id (agent_send); list targets with agent_list",
@@ -288,7 +359,7 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({
       to: Type.String({ description: "Target agent id or title from agent_list" }),
       text: Type.String({ description: "Message body (plain text)" }),
-      mode: Type.Optional(Type.Union([Type.Literal("steer"), Type.Literal("queue")], { description: "steer (default): busy recipient reads at next tool boundary; queue: after its current turn" })),
+      mode: Type.Optional(Type.Union([Type.Literal("steer"), Type.Literal("queue")], { description: "steer (default): busy recipient reads at next tool boundary; queue: after its current turn (unless the recipient is waiting with agent_wait, which reads any message immediately)" })),
       reply_to: Type.Optional(Type.String({ description: "Message-Id of the agent message being replied to (single line)" })),
     }),
     execute: async (_ctx: any, args: { to: string; text: string; mode?: "steer" | "queue"; reply_to?: string }) => {

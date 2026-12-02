@@ -1,7 +1,7 @@
 ---
 name: general
 description: General-purpose research and implementation agent with full tool access. Use for multi-step tasks that may modify files.
-tools: read, bash, edit, write, grep, find, ls, agent_list, agent_send
+tools: read, bash, edit, write, grep, find, ls, agent_list, agent_send, agent_wait
 model: codex-newapi/gpt-6.2-sol
 advertise: true
 ---

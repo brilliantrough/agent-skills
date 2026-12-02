@@ -11,7 +11,7 @@
  *   P4 守卫：自发拒绝；未知目标报错并列出可用 id；同一发送者第 11 条被限频；回复链第 7 跳被拒
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +36,7 @@ const elapsed = () => ((Date.now() - t0) / 1000).toFixed(1);
 const scripts = new Map(); // model -> [{tool}|{text}|{tool,argsFrom}]
 const rules = new Map(); // model -> (messages) => step，脚本用尽后按规则回复
 const requests = new Map(); // model -> [messages]
+const requestTimes = new Map(); // model -> [Date.now()]，与 requests 同序：用来判断等待类工具是否真的阻塞了
 const sse = (res, deltas, finish) => {
   res.writeHead(200, { "content-type": "text/event-stream" });
   for (const delta of deltas) res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, delta }] })}\n\n`);
@@ -47,15 +48,18 @@ const ruleSteps = new Map(); // model -> 已按规则回复的次数（给子代
 const server = createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
-  req.on("end", () => {
+  req.on("end", async () => {
     if (!req.url?.endsWith("/chat/completions")) { res.writeHead(404); res.end(); return; }
     const parsed = JSON.parse(body);
     const model = parsed.model;
     (requests.get(model) ?? requests.set(model, []).get(model)).push(parsed.messages);
+    (requestTimes.get(model) ?? requestTimes.set(model, []).get(model)).push(Date.now());
     // 规则计数按「模型 + 首条用户消息」分桶：两个子代理共用一个模型，各算各的
     const bucket = `${model}:${JSON.stringify(parsed.messages.find((m) => m.role === "user")?.content ?? "").slice(0, 60)}`;
     const step = (scripts.get(model) ?? []).shift() ?? rules.get(model)?.(parsed.messages, ruleSteps.get(bucket) ?? 0) ?? { text: "idle" };
     ruleSteps.set(bucket, (ruleSteps.get(bucket) ?? 0) + 1);
+    const delay = step.delay ?? step.tools?.[0]?.delay ?? 0;
+    if (delay) await new Promise((r) => setTimeout(r, delay));
     const calls = (step.tools ?? (step.tool ? [step] : [])).map((c, index) => ({ index, id: `call_${Math.random().toString(36).slice(2, 8)}`, type: "function", function: { name: c.tool, arguments: "" } }));
     if (!calls.length) { sse(res, [{ role: "assistant", content: step.text }], "stop"); return; }
     const seconds = (step.tools ?? [step]).map((c, index) => ({ tool_calls: [{ index, function: { arguments: JSON.stringify(c.argsFrom ? c.argsFrom(parsed.messages) : c.args ?? {}) } }] }));
@@ -66,6 +70,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 
 // ---- 回复规则：收到正文含 REPLY: 的 agent 消息就回一条（带 reply_to），上一个工具结果失败则停 ----
+const plain0 = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p) => p?.text ?? "").join("\n") : ""); // 用户消息真实换行的正文
 const lastText = (messages) => { const m = messages.at(-1); return typeof m?.content === "string" ? m.content : JSON.stringify(m?.content ?? ""); };
 const toolTextsOf = (messages) => messages.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? ""))).join("\n");
 const inbound = (messages) => messages.reverse().find((m) => m.role === "user" && /\[agent-message\] from /.test(lastText([m])) && /REPLY:/.test(lastText([m])));
@@ -91,6 +96,7 @@ rules.set("mock-a", replyRule("a-done"));
 
 // ---- 隔离 agent dir ----
 const agentDir = mkdtempSync(join(tmpdir(), "pi-agent-bus-"));
+const subagentsRoot = mkdtempSync(join(tmpdir(), "pi-agent-bus-subagents-")); // 本夹具独占的 pi-subagents 运行记录目录，避免读到同 UID 其它会话的运行
 const cwd = join(agentDir, "cwd");
 mkdirSync(join(agentDir, "agents"), { recursive: true });
 mkdirSync(cwd, { recursive: true });
@@ -117,7 +123,7 @@ if (!cli) { console.error(`FAIL: 在 PI_HOST_DIR=${hostRoot} 下未找到 pi 可
 // ---- RPC 会话封装 ----
 const sessions = [];
 const startSession = async (name, model) => {
-  const child = spawn(process.execPath, [join(codingAgentDir, cli), "--mode", "rpc", "--no-session", "--no-skills", "--no-prompt-templates", "--provider", "mock", "--model", model], { cwd, env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_INTERCOM_SCOPE_ID: "agent-bus-test" }, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [join(codingAgentDir, cli), "--mode", "rpc", "--no-session", "--no-skills", "--no-prompt-templates", "--provider", "mock", "--model", model], { cwd, env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_SUBAGENTS_TEMP_ROOT: subagentsRoot, PI_INTERCOM_SCOPE_ID: "agent-bus-test" }, stdio: ["pipe", "pipe", "pipe"] });
   const s = { name, model, child, records: [], stderr: "", buffer: "", waiters: [] };
   child.stderr.on("data", (d) => (s.stderr += d));
   child.stdout.on("data", (d) => {
@@ -314,10 +320,32 @@ try {
       if (n === 1) return { tool: "agent_send", argsFrom: () => ({ to: "bus-a", text: "hello from child-one" }) };
       if (n === 2) return { tool: "agent_list", args: {} };
       if (n === 3) return { tool: "agent_send", args: { to: "explore: child-two", text: "sibling ping" } };
-      if (n === 4) return { tool: "bash", args: { command: "sleep 10" } }; // 留在 broker 上供 A 列表
+      // 等兄弟回信：等待期间 pong 以 steer 进入上下文，agent_wait 应在来信到达时返回而不是等到超时
+      if (n === 4) return { tool: "agent_wait", args: { timeout_s: 30 } };
+      if (n === 5) return { tool: "agent_send", args: { to: "bus-a", text: "child-one woke: pong received" } };
+      if (n === 6) return { tool: "bash", args: { command: "sleep 2" } };
+      if (n === 7) return { tool: "agent_wait", args: { timeout_s: 5 }, delay: 4000 }; // 模型「生成」4 秒期间 child-two 的 late ping 进入宿主 steer 队列：在途来信应让等待立即返回
       return { text: "child-one done" };
     }
+    // M3 演练：ALICE 绑定名册 → 同步点状态 → 接口变更上报 → 等裁决 → 应用后再发状态；BOB 等裁决 → 状态
+    if (/ALICE/.test(task)) {
+      if (n === 0) return { tool: "agent_list", args: {} };
+      if (n === 1) return { tool: "agent_send", args: { to: "bus-a", text: "STATUS ALICE · start · done: roster bound · next: needs interface X decision · blockers: none" } };
+      if (n === 2) return { tool: "agent_send", args: { to: "bus-a", text: "DECISION-REQUEST ALICE · context: interface X must change · options: A keep / B change · recommendation: B · impact: BOB waits one round" } };
+      if (n === 3) return { tool: "agent_wait", args: { timeout_s: 30 } };
+      if (n === 4) return { tool: "agent_send", args: { to: "bus-a", text: "STATUS ALICE · interface frozen · done: applied DECISION · next: none · blockers: none" } };
+      return { text: "ALICE done" };
+    }
+    if (/BOB/.test(task)) {
+      if (n === 0) return { tool: "agent_wait", args: { timeout_s: 30 } };
+      if (n === 1) return { tool: "agent_send", args: { to: "bus-a", text: "STATUS BOB · interface frozen · done: got DECISION · next: none · blockers: none" } };
+      return { text: "BOB done" };
+    }
+    // child-two：sleep 结束后的请求里带着 ping → 按呼号回 pong → 再等 5 秒没有新来信 → 超时返回后照常收尾
     if (n === 0) return { tool: "bash", args: { command: "sleep 20" } };
+    if (n === 1) return { tool: "agent_send", args: { to: "explore: child-one", text: "sibling pong" } };
+    if (n === 2) return { tool: "agent_wait", args: { timeout_s: 5 } };
+    if (n === 3) return { tool: "agent_send", args: { to: "explore: child-one", text: "late ping" } };
     return { text: "child-two done" };
   });
   scripts.set("mock-a", [{ tools: [
@@ -349,6 +377,90 @@ try {
   const childTwoReqs = () => (requests.get("explore-child") ?? []).filter((ms) => /child-two/.test(text(ms.find((m) => m.role === "user") ?? {})));
   for (let i = 0; i < 400 && !childTwoReqs().some((ms) => ms.some((m) => /sibling ping/.test(text(m)))); i++) await sleep(100);
   check("P3：兄弟互发——child-two 在 sleep 后的请求里收到 child-one 的消息", childTwoReqs().some((ms) => ms.some((m) => /sibling ping/.test(text(m)) && /subagent:explore/.test(text(m)))), `child-two requests=${childTwoReqs().length}`);
+  // P1／P4：子代理侧等待原语与按呼号回信
+  const childOneReqs = () => (requests.get("explore-child") ?? []).filter((ms) => /child-one/.test(text(ms.find((m) => m.role === "user") ?? {})));
+  for (let i = 0; i < 300 && !childOneReqs().some((ms) => ms.some((m) => m.role === "tool" && /child-one woke|woke: pong/.test(text(m)))); i++) await sleep(100);
+  for (let i = 0; i < 200 && !childTwoReqs().some((ms) => ms.some((m) => m.role === "assistant" && /child-two done/.test(text(m)))); i++) await sleep(100);
+  const oneTools = childOneReqs().flatMap((ms) => ms.filter((m) => m.role === "tool").map((m) => text(m)));
+  const waitOne = oneTools.find((t) => /收到来信|超时|agent_wait/.test(t)) ?? "";
+  check("P1：子代理 agent_wait 在兄弟回信到达时返回完整来信（头部与正文，非超时）", /收到来信/.test(waitOne) && /sibling pong/.test(waitOne) && !/超时/.test(waitOne), waitOne.slice(0, 200) || `tools: ${oneTools.slice(-3).join(" | ").slice(0, 300)}`);
+  check("P4：子代理按呼号（任务首词）找到兄弟并回信，对方请求里带 pong", childOneReqs().some((ms) => ms.some((m) => /sibling pong/.test(text(m)) && /subagent:explore/.test(text(m)))), `child-one requests=${childOneReqs().length}`);
+  // child-two 的 agent_wait 结果会被套件的近期纠错扩展折成占位符，拿不到正文：改用时间判断——发起到下一次请求的间隔 ≥ 超时时长，且随后照常收尾
+  const twoIdx = (requests.get("explore-child") ?? []).map((ms, i) => i).filter((i) => /child-two/.test(text(requests.get("explore-child")[i].find((m) => m.role === "user") ?? {})));
+  const gapTwo = twoIdx.length >= 4 ? (requestTimes.get("explore-child") ?? [])[twoIdx[3]] - (requestTimes.get("explore-child") ?? [])[twoIdx[2]] : -1; // 发起 agent_wait 的请求 → 其后的请求
+  // 「继续收尾」看 pi-subagents 的运行记录：子代理自己的最终回复不会出现在它的任何请求里，从 status.json + 会话文件读
+  const runOutcome = (marker) => {
+    const root = join(subagentsRoot, "async-subagent-runs");
+    if (!existsSync(root)) return null;
+    for (const dir of readdirSync(root)) {
+      const statusFile = join(root, dir, "status.json");
+      if (!existsSync(statusFile)) continue;
+      try {
+        const status = JSON.parse(readFileSync(statusFile, "utf8"));
+        if (!status.sessionFile || !existsSync(status.sessionFile)) continue;
+        if (!(Number(status.startedAt) >= t0)) continue; // 运行记录目录跨次运行累积，只看本次夹具启动后的
+        const entries = readFileSync(status.sessionFile, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+        const firstUser = entries.find((e) => e.message?.role === "user");
+        if (!firstUser || !marker.test(lastText([firstUser.message]))) continue;
+        const lastAssistant = [...entries].reverse().find((e) => e.message?.role === "assistant");
+        return { state: status.state, last: lastAssistant ? lastText([lastAssistant.message]) : "" };
+      } catch { /* 下一个 */ }
+    }
+    return null;
+  };
+  let outcomeTwo = runOutcome(/child-two/);
+  for (let i = 0; i < 200 && outcomeTwo?.state !== "complete"; i++) { await sleep(100); outcomeTwo = runOutcome(/child-two/); }
+  check("P1：agent_wait 超时返回空（阻塞满 5s），子代理继续收尾", gapTwo >= 4500 && outcomeTwo?.state === "complete" && /child-two done/.test(outcomeTwo.last ?? ""), `gap=${gapTwo}ms | state=${outcomeTwo?.state} last=${(outcomeTwo?.last ?? "").slice(0, 60)}`);
+  for (let i = 0; i < 200 && !(requests.get("mock-a") ?? []).slice(6).some((ms) => ms.some((m) => /child-one woke/.test(text(m)))); i++) await sleep(100);
+  check("P1：唤醒后的子代理把结果回报父 A", (requests.get("mock-a") ?? []).slice(6).some((ms) => ms.some((m) => /child-one woke/.test(text(m)) && /subagent:explore/.test(text(m)))), "");
+  // P1 在途来信：等待前刚到、还在宿主队列里的 steer，agent_wait 立即返回（不等满超时），正文随后进入上下文
+  const oneIdx = () => (requests.get("explore-child") ?? []).map((ms, i) => i).filter((i) => /child-one/.test(text(requests.get("explore-child")[i].find((m) => m.role === "user") ?? {})));
+  for (let i = 0; i < 400 && oneIdx().length < 9; i++) await sleep(100);
+  const lateIdx = oneIdx();
+  const gapLate = lateIdx.length >= 9 ? (requestTimes.get("explore-child") ?? [])[lateIdx[8]] - (requestTimes.get("explore-child") ?? [])[lateIdx[7]] : -1;
+  const lateSeen = childOneReqs().some((ms) => ms.some((m) => /late ping/.test(text(m)) && /subagent:explore/.test(text(m))));
+  // 间隔 = mock 的 4s「生成」延迟 + 工具耗时：等待立即返回时约 4s；若等满超时会是 9s
+  check("P1：等待前已在宿主队列里的来信让 agent_wait 立即返回（不等满 5s 超时），正文随后进入上下文", gapLate >= 3500 && gapLate < 6500 && lateSeen, `gap=${gapLate}ms lateSeen=${lateSeen} idx=${lateIdx.length}`);
+
+  // M3 隔离演练：两人小队 + primary 只做裁决——ALICE 上报接口变更 → primary 裁决并广播 → 两名成员被唤醒并回到同步点
+  const drillHandled = new Set();
+  const savedRule = rules.get("mock-a");
+  rules.set("mock-a", (messages) => {
+    const inboundMsg = [...messages].reverse().find((m) => m.role === "user" && /subagent:explore\)/.test(lastText([m])) && /DECISION-REQUEST/.test(lastText([m])));
+    if (!inboundMsg) return { text: "a-drill" };
+    const msgId = /Message-Id: ([0-9a-f-]{36})/.exec(lastText([inboundMsg]))?.[1];
+    if (drillHandled.has(msgId)) return { text: "a-drill" };
+    drillHandled.add(msgId);
+    return { tools: ["ALICE", "BOB"].map((who) => ({ tool: "agent_send", args: { to: `explore: ${who}`, text: `DECISION primary · chosen: B · because: unblocks both · effective: immediately · in-reply-to ${msgId}` } })) };
+  });
+  // 先等 P3 的两个子代理退出，避免 pi-subagents 的并发上限把演练排队
+  for (let i = 0; i < 300 && (runOutcome(/child-one/)?.state !== "complete" || runOutcome(/child-two/)?.state !== "complete"); i++) await sleep(100);
+  const drillStart = (requests.get("mock-a") ?? []).length;
+  const beforeIds = new Set((requests.get("mock-a") ?? []).slice(0, drillStart).flatMap((ms) => ms.map(plain0)).flatMap((s) => s.match(/Message-Id: [0-9a-f-]{36}/g) ?? []));
+  scripts.set("mock-a", [{ tools: [
+    { tool: "subagent", args: { agent: "explore", task: "ALICE: drill", async: true } },
+    { tool: "subagent", args: { agent: "explore", task: "BOB: drill", async: true } },
+  ] }, { text: "a-drill-spawn" }]);
+  await turn(a, "drill");
+  let outcomeAlice = runOutcome(/ALICE/), outcomeBob = runOutcome(/BOB/);
+  for (let i = 0; i < 1200 && (outcomeAlice?.state !== "complete" || outcomeBob?.state !== "complete"); i++) { await sleep(100); if (i % 5 === 0) { outcomeAlice = runOutcome(/ALICE/); outcomeBob = runOutcome(/BOB/); } }
+  rules.set("mock-a", savedRule);
+  await sleep(500);
+  // 注入的用户消息 content 是 text 部件数组：取真实换行的正文（头部三行 + 空行之后）；每次请求都重复整段历史，按 Message-Id 去重并排除演练前的来信
+  const drillInbound = [...new Map((requests.get("mock-a") ?? []).slice(drillStart).flatMap((ms) => ms.filter((m) => m.role === "user").map(plain0)).filter((s) => /\[agent-message\] from .*subagent:explore\)/.test(s)).map((s) => [/Message-Id: ([0-9a-f-]{36})/.exec(s)?.[1] ?? s, s])).values()]
+    .filter((s) => !beforeIds.has(/Message-Id: ([0-9a-f-]{36})/.exec(s)?.[0] ?? ""))
+    .map((s) => s.split("\n").slice(4).join(" ").trim());
+  const statuses = drillInbound.filter((s) => /^STATUS /.test(s));
+  const escalations = drillInbound.filter((s) => /^DECISION-REQUEST /.test(s));
+  const others = drillInbound.filter((s) => !/^(STATUS|DECISION-REQUEST) /.test(s));
+  check("P5：小队演练——成员只在同步点发状态（ALICE 两条、BOB 一条），其余直连协调不绕 primary", statuses.length === 3 && statuses.every((s) => /^(STATUS ALICE · start|STATUS ALICE · interface frozen|STATUS BOB · interface frozen)/.test(s)), `${statuses.length} statuses: ${statuses.map((s) => s.slice(0, 32)).join(" | ")}`);
+  check("P5：接口变更以 DECISION-REQUEST 上报，且只上报一次", escalations.length === 1 && /recommendation: B/.test(escalations[0] ?? ""), `${escalations.length} escalations`);
+  check("P7：primary 收到的小队消息只有同步点状态与例外上报", others.length === 0, others.map((s) => s.slice(0, 60)).join(" | "));
+  const drillReqs = (who) => (requests.get("explore-child") ?? []).filter((ms) => new RegExp(who).test(text(ms.find((m) => m.role === "user") ?? {})));
+  const aliceTools = drillReqs("ALICE").flatMap((ms) => ms.filter((m) => m.role === "tool").map((m) => text(m)));
+  const bobTools = drillReqs("BOB").flatMap((ms) => ms.filter((m) => m.role === "tool").map((m) => text(m)));
+  check("P5：裁决广播唤醒两名等待中的成员（agent_wait 返回收到来信，随后请求里带 DECISION）", /收到来信/.test(aliceTools.find((x) => /收到来信|超时/.test(x)) ?? "") && /收到来信/.test(bobTools.find((x) => /收到来信|超时/.test(x)) ?? "") && drillReqs("ALICE").some((ms) => ms.some((m) => /DECISION primary · chosen: B/.test(text(m)))) && drillReqs("BOB").some((ms) => ms.some((m) => /DECISION primary · chosen: B/.test(text(m)))), `alice: ${(aliceTools.find((x) => /收到来信|超时/.test(x)) ?? "").slice(0, 60)} | bob: ${(bobTools.find((x) => /收到来信|超时/.test(x)) ?? "").slice(0, 60)}`);
+  check("P5：两名成员在裁决后都完成", outcomeAlice?.state === "complete" && outcomeBob?.state === "complete", `alice=${outcomeAlice?.state} bob=${outcomeBob?.state}`);
   if (process.env.PI_AGENT_BUS_DEBUG) {
     for (const ms of requests.get("explore-child") ?? []) {
       const tools = ms.filter((m) => m.role === "tool").map((m) => text(m).slice(0, 160).replace(/\n/g, " ⏎ "));
@@ -363,6 +475,7 @@ try {
   server.close();
   await sleep(300);
   rmSync(agentDir, { recursive: true, force: true });
+  rmSync(subagentsRoot, { recursive: true, force: true });
 }
 console.log(failures.length === 0 ? "\nPASS: 隔离宿主 agent-bus" : `\n${failures.length} FAILURES`);
 process.exit(failures.length === 0 ? 0 : 1);
