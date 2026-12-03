@@ -1079,6 +1079,9 @@ def check_multi_agent_auto_trigger():
     assert "or when branches each change the deliverable" in description and "team mode" in description
     # 互赖判定与小队模式：只对互惠耦合启用，成员直连、例外上报
     assert "Team mode is the exception, not the default" in skill and "(references/team-brief.md)" in skill
+    brief = (ROOT / "skills/base/multi-agent/references/team-brief.md").read_text(encoding="utf-8")
+    for bus_name in ("agent_list", "agent_send", "agent_wait", "reply_to", "Message-Id"):
+        assert bus_name not in brief, f"Host-specific {bus_name} belongs in the host mapping, not the portable brief"
     assert "Two substantial independent branches are a reason to use this skill" in skill
     assert "Default to one Agent when no branch qualifies" in skill
     assert "`quick-do` keeps implementation in one session" in skill
