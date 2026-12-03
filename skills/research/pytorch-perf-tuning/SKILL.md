@@ -1,6 +1,6 @@
 ---
 name: pytorch-perf-tuning
-description: PyTorch训练与评测的连续优化闭环：按真实timeline定位、实施、验收，每次改动后重判剩余关键路径；首个提速不等于整轮完成。Use before long training, evaluations or sweeps, or when PyTorch is slow；触发词：训练加速、算法破坏SDPA、反向很慢、梯度累积、DDP、双卡训练、小数据微调、跑全量、评测太慢、QDQ、CPU下发、stream空窗、小kernel、timeline、导出Perfetto、下载trace、memory bound、torch.compile、CUDA Graph、NPU Graph、流水线、显存不够。环境用accel-pytorch-python，平台移植用accel-pytorch-code-porting，单点故障用diagnosing-bugs。
+description: PyTorch训练、推理与评测调优：用真实timeline定位，验收后重判关键路径，首个提速不等于完成。Use before long training, evaluations or sweeps；触发词：训练加速、推理延迟、服务goodput、昇腾trace报告、算法破坏SDPA、反向很慢、梯度累积、DDP、双卡训练、小数据微调、跑全量、评测太慢、QDQ、CPU下发、stream空窗、小kernel、timeline、导出Perfetto、下载trace、memory bound、torch.compile、CUDA Graph、NPU Graph、流水线、显存不够。环境用accel-pytorch-python，平台移植用accel-pytorch-code-porting，单点故障用diagnosing-bugs。
 ---
 
 # PyTorch加速：连续定位、实施、复核，直到有据收口
@@ -30,6 +30,8 @@ description: PyTorch训练与评测的连续优化闭环：按真实timeline定�
 - 无人值守探索调优用 `goal-explore`：瓶颈未知需多轮观察—诊断—Keep/Revert 时先用它对齐决策树并挂载本 skill。
 
 **训练入口**：涉及 forward → backward → optimizer 时先读[训练分支](references/training.md)。先固定算法和梯度契约，核对算法接入后哪些高效路径仍在，再按数据／前向／反向／通信／更新的关键路径行动。训练数据多、功率或利用率高都不能代替 timeline；长 kernel 已覆盖下发时不强推 Graph。推理的关梯度／输出复用经验不直接搬到训练。
+
+**推理入口**：要缩短请求延迟、提高并发吞吐或满足服务时限时，先读[推理负载与交付](references/inference.md)，按下游实际拿到的结果计时；离线评测不默认压测服务。
 
 ## 1. 全量前先加速，已验路径持续复用
 
@@ -89,7 +91,7 @@ description: PyTorch训练与评测的连续优化闭环：按真实timeline定�
 | host 关系缺失／因果仍不清 | 写明未知，用最小保计算对照区分；缺项不按零成本处理，追因也不阻塞低成本验证 |
 
 - 判定下发主导，需要 host 关联或“保持计算、减少逐操作下发”的对照支持；按证据强度表述，共同空窗不能直接换算成可兑现的加速。
-- 机制、区间口径、放大图与消融见 [execution-chain](references/execution-chain.md)（完整训练 trace 的跨卡并集空窗与 CPU gap 分段见其第 7 节）；设备监控及平台工具入口见 [device-observation](references/device-observation.md)。
+- 机制、区间口径、放大图与消融见 [execution-chain](references/execution-chain.md)（完整训练窗、跨卡空窗与 Ascend SQLite 报告工具见第 7 节）；设备监控及平台工具入口见 [device-observation](references/device-observation.md)。
 - 本步出口：明确阶段、主要成本、待证假设及一个有界动作，随后在授权预算内实施。诊断之后接着实施，已有的倍数也一样；残余空窗按预算处理。
 
 ## 4. 下发受限：graph是优先验证的执行方式

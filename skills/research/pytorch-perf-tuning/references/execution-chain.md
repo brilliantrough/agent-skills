@@ -112,6 +112,24 @@ Ascend 910B2／CANN9.0.0、PyTorch2.9.0／torch-npu2.9.0.post2、Triton-Ascend�
 
 采集或复核整步训练 profiling 时，**逐 rank、逐相关 stream 报实际 kernel 区间并集覆盖、空窗总量及长短分布。** 计算、拷贝、通信和跨卡共同无任务时间分列；整步速度比上限沿用[第 4 节](#4-让归因决定优化层次)同一公式，净收益另见[training 无 profiler 对照](training.md#6-验收与停止)。
 
+### Ascend 训练 SQLite：从原始库到报告
+
+从本 skill 根目录运行（Python 3.10+ 标准库）。输入为已完成导出、关闭且不再写入的 `ascend_pytorch_profiler*.db`。报告器以只读方式打开；遇到 WAL 或 journal，先用 SQLite backup 生成独立副本，仅在副本设 `PRAGMA journal_mode=DELETE` 并关闭。不要单拷 `.db` 或删伴随文件。
+
+```bash
+python3 assets/ascend_trace_report.py "$TRACE_DB" --list
+python3 assets/ascend_trace_report.py "$TRACE_DB" --steps "$FIRST_ID" "$LAST_ID" --json > report.json
+python3 assets/ascend_trace_plot.py report.json --output report.svg
+```
+
+从 `--list` 认 PID、设备与 `STEP_TIME` ID（首末均含），用训练日志确认对应哪次 optimizer 更新。`--steps` 借主机 step 窗快速浏览，不证明设备边界已校准；已核实的设备窗用 `--window-ns START END`。多进程库加 `--pid`、`--device`。`--match` 只筛热点，`--stream` 会缩小统计范围。按核名、输入签名与 Block/Mix Block 核对派发，不把跨流累计 Duration 当墙钟。
+
+同主机同一次启动，每 rank 一个库。可一起传给报告器；无独立校时就只读各卡结果。需跨卡共同空窗时，用 `--aligned` 传带独立校时结果的报告 JSON，或用 `--clock-markers PREFIX` 拟合：在独占且已暖机的 stream 上，首、中、尾各打五个 `record_function` 标记（`PREFIX.start.0` 至 `.4`，`middle`、`end` 同理）。每个标记只派发一个短核，并在同一生产线程同步该流。标记只用于诊断短采；脚本排除标记流，按九个拟合、六个留出见证给出时间界。筛流后不报全卡共同空窗。
+
+用 `--phase forward=实际标记名` 等参数对齐训练阶段。报告分别给出各流核区间并集、空窗分档、copy、等待、可证实的通信，以及能唯一关联的 runtime 下发。SVG 复用 JSON，按窗内可见长度分档，画各卡核并集最大的流；多份对比可用短 `--label` 区分。阶段归因只给两端均在窗内的空窗判长短，碰到窗边的片段单列 `window_edge_gaps`。需要手工放大事件时仍走 [Perfetto 导出](timeline-viewing.md)。不同阶段的长尾按启动、每微批、每更新或周期事件分账；只用实际观测到的更新作频率分母。
+
+此入口针对训练 trace。重放多次的图可能复用 `globalTaskId`；出现 `Conflicting metadata for globalTaskId` 就改查原始 trace 中同 PID／卡的 runtime 关联、stream 与执行区间，不按逻辑 ID 去重或声称已数清执行次数。
+
 ### 先定完整更新窗，再算并集与共同空窗
 
 用真实样本、生产入口与稳态配置，核对同一批完成的 optimizer 更新。每个 rank 保留完整更新窗 `W_r`（含取数、预处理／上卡、前向、反向与重算、通信及优化器）；跨卡比较必须在共同时间轴上取各 `W_r` 都被有效采集的交集 `W_common`，**不得把各卡首个事件平移到零点对齐**。冷启动、暖机、验证与保存单列，实际参与更新的步骤不得从窗内删去。

@@ -25,6 +25,8 @@
 - 系统忙碌度、trace任务覆盖、峰值FLOPS利用率与kernel occupancy是不同量。NPU Vector不能只看AICore；字段不支持就标缺失，不假设为零。
 - 功率含设备基础功耗；单次快照、其他作业、温度／功率限制都可能误导。仅凭“低功率”不能判定 Python 没喂饱设备。
 
+比较能效时，用无 profiler 的同一完整更新窗积分逐卡功率：`J/有效样本 = Σ卡 ∫P(t)dt / N_eff`。按时间戳插值到窗边，报采样间隔；缺窗边或有明显断档就标未测全。每张物理卡只算一次，卡功耗不当整机功耗。
+
 ## Timeline先于深入设备调优
 
 - 用户要求亲自看时，走[生成文件供下载查看](timeline-viewing.md)：复用本轮trace、必要兼容处理、说明目标与窗口；默认下载后用Perfetto打开。日常Agent分析不以用户提出可视化请求为前提。
@@ -33,6 +35,10 @@
 - 计算忙碌并集排除`EVENT_WAIT`／`CAPTURE_WAIT`等等待记录；通信和DMA按用途单列。CPU的forward／backward／optimizer标注是host区间，不直接当设备分段耗时。
 - 下发线索明确、稳定高频片段可捕获时，主动走[graph-replay](graph-replay.md)的小对照，不等用户指明工具；缺host关系时不强算CPU占比，可用保持计算的重放检验执行组织假设。
 - 少量长等待、密集微间隔、单卡等另一卡，分别导向依赖／供给、下发组织、跨阶段调度。给“证据→假设→下一动作”，不止报利用率或空闲百分比。
+
+长核仍占关键路径时，用 PID／物理卡、阶段、stream 和关联 ID 绑定到实际派发，按 shape、dtype、布局、Block／Mix Block 和次数分组。同名核可能换实现；采集退出 0 不证明命中，须核对目标行。核内 PMU 及 `msprof` 用法从当前 `kernel-knowledge` 的 `msprof-ascend` 入口取，不按服务器目录猜路径。
+
+看到 `aten::item`／`_local_scalar_dense` 先核标量在哪个设备；CPU 包装标量也能产生这些事件。查同 PID／TID、同调用链上的 runtime 同步和实际拷贝，必要时用已知会读回的短对照。没有关联证据，不能把整个 host 事件算成可省的设备读回。
 
 ## 可直接取用的命令
 

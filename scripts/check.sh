@@ -534,6 +534,9 @@ if [ "$WITH_TESTS" = 1 ]; then
   t_case tests/memory-size.py "$pwhy" python3 tests/memory-size.py
   t_case tests/discipline-block.py "$pwhy" python3 tests/discipline-block.py
   t_case tests/source-bench.py "$pwhy" python3 tests/source-bench.py
+  why="$pwhy"
+  if [ -z "$why" ] && ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then why="需 Python 3.10+"; fi
+  t_case tests/test_ascend_trace_report.py "$why" python3 -B tests/test_ascend_trace_report.py
   t_case skills/ppt/nju-ppt/scripts/test_check_brief.py "$pwhy" python3 skills/ppt/nju-ppt/scripts/test_check_brief.py
   t_case skills/research/exp-calibration/scripts/test_calibrate.py "$pwhy" python3 skills/research/exp-calibration/scripts/test_calibrate.py
 

@@ -26,6 +26,21 @@
 
 这是操作顺序，不要求每次新写捕获框架；复用项目可靠封装与后端工具。支持不了的shape在窗外选择可信回退并记录；不能为了成绩静默跳过工作或在计时内偷偷新建图。
 
+### 怎样证明编译或重放命中
+
+区分四层证据：Dynamo 捕获了前向；AOTAutograd 有所需前反向图；目标后端实际生成并执行新核、调用库或重放旧核；无 profiler 的正常入口缩短了交付时间。只证明到哪层就报到哪层。`fullgraph=True` 能帮定位 Python 数据依赖；`TORCH_LOGS=graph_breaks,recompiles` 区分断图与 guard 失配。按真实形状分桶计冷编译和重编次数。
+
+在安装了 `torch.compile` 的 Python 环境，从本 skill 根目录按需运行 [CPU 探针](../assets/pytorch_compile_probe.py)，两个后端分进程：
+
+```bash
+TORCH_DEVICE_BACKEND_AUTOLOAD=0 TORCH_LOGS=aot_graphs,graph_breaks,recompiles python assets/pytorch_compile_probe.py aot_eager
+TORCH_DEVICE_BACKEND_AUTOLOAD=0 TORCH_LOGS=output_code,recompiles python assets/pytorch_compile_probe.py inductor
+```
+
+探针以两份输入和给定的上游梯度校验 `Y/dX/dUp`，另用数据依赖分支作反例。CPU 结果只验该片段；要声称加速卡生成了新核，须把生成代码与该设备 trace 的实际调用对上。要声称重放，核同进程同卡 runtime 与设备执行的关联和次数；未校时不拿 host API 时长当设备跨度。
+
+为捕获而移除诊断时，用原 eager、同样移除诊断的 eager、同诊断状态的 Graph 三臂分账，并单列诊断变化与风险。多段图串接时，固定地址的 KV 也可能被上游重写。用不同观测和噪声做 A→B→A，对照完整交付值；故意漏刷 mask/KV 应能检出旧上下文，恢复刷新后再验。
+
 ## 3. 容易漏掉的实际成本与正确性
 
 - **所有权**：图输出可能下一次重放就被覆盖；固定输出按调用者／stream管理，消费者尚未完成时不能复用。需独立结果就clone，并把成本算进去。
