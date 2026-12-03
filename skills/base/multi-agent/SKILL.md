@@ -1,6 +1,6 @@
 ---
 name: multi-agent
-description: Coordinate optional native subagents for independent investigation or implementation, or reciprocal branches that coordinate directly in team mode, with clear write ownership. Use for multi-agent, Swarm, 多 Agent, 联合开发, 并行开发, team mode, or when branches each change the deliverable. Ordinary development uses steady-do; project pstack adoption uses trust-pyramid.
+description: Coordinate optional native subagents for independent investigation or implementation, or reciprocal branches that coordinate directly in team mode, with clear write ownership. Use for multi-agent, Swarm, 小队, 多 Agent, 联合开发, 并行开发, team mode, or when branches each change the deliverable (Swarm/小队 means team mode here). Ordinary development uses steady-do; project pstack adoption uses trust-pyramid.
 ---
 
 # Multi Agent
@@ -32,7 +32,7 @@ When asked to execute a [Plan Brief](../plan-brief/SKILL.md), start from its dep
    - Don't wrap those native calls in `execute`/Code Mode or use shell scripts to find and slice source. Keep shell for execution or a read-only fallback if a native tool is missing or fails; never bypass access denials. Use context correction only if an irrelevant result would get in the way of further work. Once the evidence answers the question, reply without a cleanup turn.
 4. Launch independent workers together through the host's native subagent or documented background mechanism. Continue the primary critical path. Do not create a scheduler, mailbox, DAG runtime, task registry, or second memory system.
 
-`Swarm` selects a parallel pattern here: collect evidence from every required slice, or agree how to choose a winner before racing candidates. Use the project's adapted pstack Swarm when available; otherwise use native workers. Delegation does not require installing pstack.
+Terms map to the patterns above, so a request lands on the right one: **Swarm / 小队 / agent team** = team mode (guide §6) — peers with reciprocal interdependence that message each other directly, report at sync points and escalate exceptions; enable it only when the branches change each other's decisions while working, never for independent slices. **Fan-out / 并行** = divergent exploration, sectioning or races — workers that never talk to each other; for a race, agree how to choose a winner before launching candidates. **pstack `swarm`** is the project's slice/race tool, not team mode: use the project's adapted pstack Swarm when available, otherwise native workers. Delegation does not require installing pstack.
 
 ## Integrate and finish
 

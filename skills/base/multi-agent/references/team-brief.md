@@ -1,6 +1,6 @@
 # Team brief: reciprocal branches that coordinate directly
 
-Use only for reciprocal interdependence (guide §6): branches that change each other's decisions while working. Write the brief before launching anyone; the primary keeps the same text as the team board's header.
+Use only for reciprocal interdependence (guide §6): branches that change each other's decisions while working. This is what "swarm" means in this skill: peers coordinating directly, not a fan-out. Write the brief before launching anyone; the task's `decisions.tsv` team section is the shared board (roster, sync points, decisions) and the primary keeps the same text as the team board's header.
 
 ## 1. Brief fields
 
