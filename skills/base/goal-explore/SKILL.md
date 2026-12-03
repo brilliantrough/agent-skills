@@ -71,7 +71,7 @@ description: "方法论驱动的探索型无人值守流程：面向终极目标
    - **执行拓扑与纪律**：设备独占／串行规则、`decisions.tsv` 记录路径、分叉互赖标注（互惠耦合的分叉按 [`multi-agent`](../multi-agent/SKILL.md) 小队模式组队并在 `decisions.tsv` 记小队板），以及项目 `AGENTS.md` 用户纪律引用。
    - **前沿态势区（动态更新）**：初始为空基线，阶段 3 每轮结束后原位覆盖更新（小队模式的分叉同时读小队板的同步点与裁决），确保任意时刻中断都能一页接手。
 2. **初始化决策台账**：按项目约定目录记录实验台账（默认在计划旁或工作目录写入 `decisions.tsv`，列头：`round | hypothesis | probe_or_change | metric_before | metric_after | correctness | status(Keep/Revert/Prune) | commit_or_ref | next_branch`）。如仓库已有实验记录文件则沿用原路径，不另造平行台账。
-3. **Hard Gate（启动确认）**：向用户展示《探索策略蓝图》路径、方法论决策树摘要与自治边界，并给出宿主对应的启动提示语模板（含 `/goal` 示例，如 `/goal 按 docs/plans/...-explore.md 无人值守执行探索闭环：先跑 M0 观测基线并填写前沿态势区，每轮严格遵守方法论决策树、只改 Pre-authorized 范围、每轮做 Keep/Revert 裁决，满足停止或熔断条件时收口输出《前沿态势报告》`）。**仅在用户明确批准启动后，进入阶段 3。**
+3. **Hard Gate（启动确认）**：向用户展示《探索策略蓝图》路径、方法论决策树摘要与自治边界，并给出启动指令：Pi 用 `/goal goal-explore 按 docs/plans/...-explore.md 从 M0 执行`，OpenCode 用原生 `/goal 按 docs/plans/...-explore.md 从 M0 执行`；没有 goal 命令时用普通消息按蓝图推进。**仅在用户明确批准启动后，进入阶段 3。**
 
 ## 阶段 3：无人值守多轮探索闭环
 

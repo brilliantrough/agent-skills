@@ -145,7 +145,7 @@ Pi UI 同时服务终端日常开发（TUI）与 T3 Code（`pi --mode rpc`），
 
 ### Pi `/goal` 续跑条目
 
-`tests/pi-goal.mjs` 用假的 `ExtensionAPI` 驱动真实 `pi/extensions/goal.ts`，不发模型请求：`/goal` 开启时写状态并以首条消息挂 goal-run 正文；有工具调用就续跑，连续 3 轮无动作暂停，`/goal resume` 重新计数、`/goal stop` 后不再续跑；本轮排了 `later` 或异步 `delegate_task` 时不续跑，取消排程不算，会话重启后 `waiting` 复位为 `active`；改过代码的 `GOAL DONE` 没有复核记录时改为要求复核，只改 `.md` 不要求；被中止的一轮让 goal 暂停。真实宿主只验过 RPC 模式（隔离 `PI_CODING_AGENT_DIR`、不可达 provider）：加载、开启、出错暂停、`/goal stop`；TUI 未驱动。
+`tests/pi-goal.mjs` 用假的 `ExtensionAPI` 驱动真实 `pi/extensions/goal.ts`，不发模型请求：`/goal` 开启时写状态并以首条消息挂 goal-run 正文；有工具调用就续跑，连续 3 轮无动作暂停，`/goal resume` 重新计数、`/goal stop` 后不再续跑；本轮排了 `later` 或拿到 Pi／T3 后台启动回执时不续跑，取消排程不算，会话重启后 `waiting` 复位为 `active`；改过代码的 `GOAL DONE` 要求最后一次编辑之后的独立通过结论，旧复核、否决或仅启动均不放行，只改 `.md` 不要求；被中止的一轮让 goal 暂停。隔离 Pi 1.7 RPC 另以本地脚本化模型和真实 pi-subagents 验过后台完成通知唤醒、前台 Reviewer 最终报告放行；未驱动 TUI 或真实供应商。
 
 ## 功能复核与整理审查分开
 

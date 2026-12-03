@@ -12,7 +12,7 @@
  * - 中止：被中止的一轮让 goal 暂停
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -34,7 +34,7 @@ const pi = {
   sendUserMessage: (text, options) => sent.push({ text, options }),
   appendEntry: (customType, data) =>
     entries.push({ type: "custom", customType, data, timestamp: new Date().toISOString() }),
-  getCommands: () => [{ name: "skill:goal-run", source: "skill", sourceInfo: { path: skillPath } }],
+  getCommands: () => ["goal-run", "goal-explore"].map(n => ({ name: `skill:${n}`, source: "skill", sourceInfo: { path: n === "goal-run" ? skillPath : join(root, "skills/base/goal-explore/SKILL.md") } })),
 };
 const ctx = (idle = true) => ({
   isIdle: () => idle,
@@ -52,12 +52,16 @@ const user = (text) =>
   });
 let callSeq = 0;
 const toolCall = (name, args, id = `call-${++callSeq}`) => ({ type: "toolCall", id, name, arguments: args });
-const toolResult = (id, name, isError = false, text = isError ? "boom" : "ok") =>
+const toolResult = (id, name, isError = false, text = isError ? "boom" : "ok", details = {}) =>
   entries.push({
     type: "message",
     timestamp: new Date().toISOString(),
-    message: { role: "toolResult", toolCallId: id, toolName: name, isError, content: [{ type: "text", text }] },
+    message: { role: "toolResult", toolCallId: id, toolName: name, isError, details, content: [{ type: "text", text }] },
   });
+const pass = "结论：通过\nGOAL REVIEW PASS";
+const verdict = (id, finalOutput = pass) => toolResult(id, "subagent", false, "Mission completed", { results: [{ agent: "verification-reviewer", exitCode: 0, finalOutput }] });
+const t3 = "mcp__t3-code__delegate_task", statusTool = "mcp__t3-code__task_status";
+const doneReview = { taskId: "review-A", status: "completed", workState: "result_available", summary: pass };
 const LATER_OK = "#3 已排程:05:00(5h后)发送 —— 看结果";
 const say = (text) => ({ type: "text", text });
 const assistant = (...content) =>
@@ -97,6 +101,9 @@ try {
   assert.match(status, /goal 0\/30 · 进行中/);
   step("开启：状态、首条消息、状态栏");
 
+  const example = readFileSync(join(root, "skills/base/goal-explore/SKILL.md"), "utf8").match(/Pi 用 `\/goal ([^`]+)`/)[1];
+  await command(example);
+  assert.match(sent.at(-1).text, /<skill name="goal-explore"/);
   await command("goal-run 做事");
   assert.ok(sent.at(-1).text.startsWith("<goal>\n做事\n</goal>"), "首词是 skill 名时只把其余部分当目标");
   step("首词为 skill 名");
@@ -210,12 +217,40 @@ try {
   await command("stop");
   step("会话重启");
 
+  await command("等两个后台子代理");
+  user(sent.at(-1).text);
+  for (const id of ["left", "right"]) {
+    assistant(toolCall("subagent", { agent: "explore", task: id, async: true }, id));
+    toolResult(id, "subagent", false, "started", { asyncId: id });
+  }
+  const n = sent.length;
+  for (const id of [undefined, "unrelated", "left", "right"]) {
+    if (id === "left") user("补充要求，两位都回来再结束");
+    if (id) entries.push({ type: "custom_message", customType: "subagent-notify", details: { runs: [{ runId: id, status: "completed" }] } });
+    assistant(say(id === "right" ? "GOAL DONE" : "等待另一位"));
+    await settle();
+    assert.equal(state().status, id === "right" ? "done" : "waiting");
+    assert.equal(sent.length, n, "没有多发续轮");
+  }
+  step("Pi 后台两条回执 → 不续轮 → 对应 custom 通知全部到齐");
+
+  for (const [name, args, result] of [["later", { delay: "5h" }, LATER_OK], ["bg_run", {}, "started"], [t3, {}, JSON.stringify({ workState: "working" })]]) {
+    await command(`保留 ${name} 等待`);
+    user(sent.at(-1).text);
+    assistant(toolCall(name, args, "schedule"));
+    toolResult("schedule", name, false, result);
+    entries.push({ type: "custom_message", customType: "subagent-notify", details: { runs: [{ runId: "other", status: "completed" }] } });
+    assistant(say("后台还在跑"));
+    await settle();
+    assert.equal(state().status, "waiting", `${name} 排程没有被 Pi 通知消费`);
+  }
+
   // ---- 完成协议 ----
   await command("修 bug");
   user(sent.at(-1).text);
   assistant(toolCall("edit", { path: "src/a.ts" }), say("全部完成\nGOAL DONE"));
   await settle();
-  assert.match(sent.at(-1).text, /改过代码且没有独立复核记录/);
+  assert.match(sent.at(-1).text, /没有独立复核通过记录/);
   assert.equal(state().status, "active", "缺复核记录时 GOAL DONE 不算完成");
   user(sent.at(-1).text);
   assistant(toolCall("subagent", { agent: "verification-reviewer", task: "复核", async: false }, "rev-err"));
@@ -223,21 +258,31 @@ try {
   assistant(say("复核通过\nGOAL DONE"));
   await settle();
   assert.equal(state().status, "active", "出错的复核调用不算复核记录");
-  assert.match(sent.at(-1).text, /没有独立复核记录/);
+  assert.match(sent.at(-1).text, /没有独立复核通过记录/);
   user(sent.at(-1).text);
   assistant(say("上一轮其实复核过了\nGOAL DONE"));
   await settle();
   assert.equal(state().status, "active", "下一轮只写 DONE 不能把上一轮出错的复核算成功");
-  assert.match(sent.at(-1).text, /没有独立复核记录/);
+  assert.match(sent.at(-1).text, /没有独立复核通过记录/);
   user(sent.at(-1).text);
   assistant(toolCall("subagent", { agent: "verification-reviewer", task: "复核", async: false }, "rev-ok"));
-  toolResult("rev-ok", "subagent");
+  verdict("rev-ok");
   assistant(say("第一段结论"), say("复核通过\nGOAL DONE"));
   await settle();
   assert.equal(state().status, "done", "成功的复核调用 + 多条文本块的最后一行 DONE");
   assert.match(notices.at(-1).text, /goal 完成：续跑 3 轮，已独立复核/, "两轮被拦后续跑计数照加");
   assert.equal(status, undefined, "完成后清状态栏");
   step("GOAL DONE 须经成功的独立复核；多条文本块按完整文本判定");
+
+  await command("同 ID 的新复核未执行");
+  user(sent.at(-1).text);
+  assistant(toolCall("subagent", { agent: "verification-reviewer" }, "reused"));
+  verdict("reused");
+  assistant(toolCall("edit", { path: "changed.ts" }));
+  assistant(toolCall("subagent", { agent: "verification-reviewer" }, "reused"));
+  assistant(say("GOAL DONE"));
+  await settle();
+  assert.equal(state().status, "active", "已有通过回执不能匹配后来复用 ID 却没有结果的调用");
 
   await command("写一份调研备忘");
   user(sent.at(-1).text);
@@ -247,15 +292,24 @@ try {
   assert.match(notices.at(-1).text, /无代码改动/);
   await command("改代码并走 T3 复核");
   user(sent.at(-1).text);
-  assistant(
-    toolCall("edit", { path: "b.ts" }, "edit-b"),
-    toolCall("mcp__t3-code__delegate_task", { role: "review", task: "审", mode: "wait" }, "t3-review"),
-    say("GOAL DONE"),
-  );
-  toolResult("edit-b", "edit");
-  toolResult("t3-review", "mcp__t3-code__delegate_task");
+  assistant(toolCall("edit", { path: "b.ts" }), toolCall(t3, { role: "review", mode: "wait" }, "same-batch"));
+  toolResult("same-batch", t3, false, JSON.stringify(doneReview));
+  assistant(say("GOAL DONE"));
   await settle();
-  assert.match(notices.at(-1).text, /已独立复核/, "T3 delegate_task(role=review) 也算复核");
+  assert.equal(state().status, "active", "与编辑同批的复核不能放行");
+  user(sent.at(-1).text);
+  assistant(toolCall(t3, { role: "review", mode: "wait" }, "t3-review"));
+  toolResult("t3-review", t3, false, JSON.stringify(doneReview));
+  assistant(toolCall("edit", { path: "b.ts" }));
+  assistant(say("GOAL DONE"));
+  await settle();
+  assert.equal(state().status, "active", "复核之后又改过代码");
+  user(sent.at(-1).text);
+  assistant(toolCall("subagent", { agent: "verification-reviewer" }, "rev-no"));
+  verdict("rev-no", "需修改，不通过");
+  assistant(say(pass + "\nGOAL DONE"));
+  await settle();
+  assert.equal(state().status, "active", "子任务正常结束不等于通过；主代理不能代签");
   await command("改代码但复核调用没有结果");
   user(sent.at(-1).text);
   entries.push({
@@ -270,23 +324,32 @@ try {
   assistant(say("上一轮复核过了\nGOAL DONE"));
   await settle();
   assert.equal(state().status, "active", "没有执行成功的复核调用不算复核记录");
-  assert.match(sent.at(-1).text, /没有独立复核记录/);
+  assert.match(sent.at(-1).text, /没有独立复核通过记录/);
   await command("stop");
   await command("改代码并异步复核");
   user(sent.at(-1).text);
-  assistant(
-    toolCall("edit", { path: "c.ts" }, "edit-c"),
-    toolCall("mcp__t3-code__delegate_task", { role: "review", task: "审" }, "t3-async"),
-    say("等复核结果"),
-  );
+  assistant(toolCall("edit", { path: "c.ts" }, "edit-c"));
   toolResult("edit-c", "edit");
-  toolResult("t3-async", "mcp__t3-code__delegate_task");
+  assistant(toolCall(t3, { role: "review", task: "审", mode: "wait" }, "t3-async"));
+  toolResult("t3-async", t3, false, JSON.stringify({ taskId: "review-A", status: "running", workState: "working", waitTimedOut: true }));
   await settle();
   assert.equal(state().status, "waiting", "异步 delegate_task 完成时会唤醒，本轮不续跑");
   user("复核通过");
   assistant(say("GOAL DONE"));
   await settle();
-  assert.match(notices.at(-1).text, /已独立复核/, "被唤醒的那轮只写 DONE 也能结束");
+  assert.equal(state().status, "active", "启动回执及用户文字不能放行");
+  user(sent.at(-1).text);
+  assistant(toolCall(statusTool, { taskId: "wrong" }, "wrong-task"));
+  toolResult("wrong-task", statusTool, false, JSON.stringify({ ...doneReview, taskId: "wrong" }));
+  assistant(say("GOAL DONE"));
+  await settle();
+  assert.equal(state().status, "active", "不相关的已通过 T3 任务不算");
+  user(sent.at(-1).text);
+  assistant(toolCall(statusTool, { taskId: doneReview.taskId }, "terminal"));
+  toolResult("terminal", statusTool, false, JSON.stringify(doneReview));
+  assistant(say("GOAL DONE"));
+  await settle();
+  assert.equal(state().status, "done", "同一个 T3 任务的独立通过结论放行");
   await command("早写的 DONE 不算");
   user(sent.at(-1).text);
   assistant(say("先说 GOAL DONE"));
@@ -329,10 +392,10 @@ try {
   assistant(toolCall("edit", { path: "new.ts" }), say("GOAL DONE"));
   await settle();
   assert.equal(state().status, "active", "旧轮的 reviewer 调用不计入新目标");
-  assert.match(sent.at(-1).text, /没有独立复核记录/);
+  assert.match(sent.at(-1).text, /没有独立复核通过记录/);
   user(sent.at(-1).text);
   assistant(toolCall("subagent", { agent: "verification-reviewer", task: "新复核", async: false }, "new-rev"));
-  toolResult("new-rev", "subagent");
+  verdict("new-rev");
   assistant(say("GOAL DONE"));
   await settle();
   assert.equal(state().status, "done");

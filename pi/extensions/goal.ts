@@ -1,7 +1,7 @@
 // goal — 无人值守续跑：/goal <目标> 开启后，每轮结束若目标未声明完成，就自动发续跑消息，直到最后一条助手消息的最后一行是 `GOAL DONE`。
-// 完成协议：目标期间改过代码却没有成功的独立复核记录（subagent(verification-reviewer) 或 delegate_task(role=review)）时，
+// 完成协议：最后一次代码编辑之后没有独立 Reviewer 的通过结论时，
 // GOAL DONE 只换来一次“先复核”的续跑。止损：连续 3 轮没有工具调用暂停；中止、出错暂停；一次开启最多续跑 30 轮，
-// /goal resume 重新计数。等待：本轮结束时仍有有效排程（成功的 later，未被同轮成功的 cancel 撤销；或 bg_run / bg_delegate / 异步 delegate_task）
+// /goal resume 重新计数。等待：本轮结束时仍有有效排程（later、后台任务、Pi 后台子代理或 T3 委派）
 // 就不续跑，等唤醒开启下一轮，唤醒那一轮的结果照常判定；出错的调用一律不算。计时器只活在当前 pi 进程内（T3 Code 空闲 30 分钟后回收 pi），
 // 重启后 waiting 复位为 active，下一条消息结束后继续。忙时登记的目标先存下首条消息，等当前这轮结束再发，不拿旧轮的结果判定新目标。
 // 状态以 custom entry(agent-skills-goal) 存在会话分支里，/resume 后恢复。作为 agent-skills Pi 包(pi.extensions)自动加载。
@@ -20,7 +20,7 @@ type Goal = {
   kickoff?: string;
   updatedAt: string;
 };
-type Call = { id?: string; name: string; args: any; isError?: boolean; resultText?: string };
+type Call = { id?: string; name: string; args: any; isError?: boolean; resultText?: string; details?: any };
 
 const TYPE = "agent-skills-goal";
 const DONE = "GOAL DONE";
@@ -28,50 +28,53 @@ const MAX_CONTINUES = 30;
 const MAX_IDLE = 3;
 // 每次开启一个新 id：连续两次 /goal 落在同一毫秒时，审计窗口仍只含本次目标的调用
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const PASS = "GOAL REVIEW PASS";
+const reviewContract = `最后一次代码编辑后单独派独立复核（Pi：subagent({ agent: "verification-reviewer", task, async: false })；T3：delegate_task(role="review")，完成通知到后读一次 task_status）。要求 Reviewer 仅在通过时于报告末行单独写 ${PASS}。`;
 const PROTOCOL = [
   `续跑协议：本轮结束后若目标未完成，扩展会自动发消息让你继续，直到你在最后单独一行写 \`${DONE}\`。`,
-  '声明完成前按项目标准档完成验证与独立复核（Pi：subagent({ agent: "verification-reviewer", task, async: false })）。',
+  reviewContract,
   "需要长时间等待时用 later / bg_run 排好唤醒再结束本轮，不要 sleep 或轮询；撞到硬边界就写明阻塞并结束，不要空转。",
 ].join("\n");
 
-// 工具结果按 toolCallId 归到调用上；调用只有拿到 isError === false 的结果时才算成功
-// （Pi 1.7 的 agent core 成功时显式写 isError: false；没有结果——模型输出调用后以错误结束、工具没执行——或出错的调用一律不算）。
+// Pi 1.7 成功时显式返回 false；工具没执行或返回错误都不算。
 const succeeded = (call: Call) => call.isError === false;
 const callOf = (part: any): Call => ({ id: part.id, name: part.name, args: part.arguments ?? {} });
-function withResults(calls: Call[], entries: any[]): Call[] {
-  const results = new Map<string, { isError?: boolean; resultText?: string }>();
-  for (const entry of entries) {
-    const message = entry?.message;
-    if (entry?.type !== "message" || message?.role !== "toolResult" || !message.toolCallId) continue;
-    results.set(message.toolCallId, {
-      isError: message.isError === true,
-      resultText: (message.content ?? []).map((part: any) => (part.type === "text" ? part.text : "")).join(""),
-    });
-  }
-  return calls.map((call) => ({ ...call, ...(call.id ? results.get(call.id) : {}) }));
+// 调用 ID 只在当前助手批次内有效。供应商可能在下一批重用同一个 ID。
+function callBatches(entries: any[]): Call[][] {
+  let batch: Call[] = [];
+  return entries.map(entry => {
+    if (entry.type !== "message") return [];
+    const m = entry.message;
+    if (m.role === "assistant") {
+      batch = m.content.filter((p: any) => p.type === "toolCall").map(callOf);
+      return batch;
+    }
+    if (m.role === "user") batch = [];
+    if (m.role === "toolResult") {
+      const call = batch.find(c => c.id === m.toolCallId && c.name === m.toolName);
+      if (call) {
+        call.isError = m.isError;
+        call.details = m.details;
+        call.resultText = m.content?.find((p: any) => p.type === "text")?.text;
+      }
+    }
+    return [];
+  });
 }
 
-// 本轮 = 最近一条用户消息之后：整轮的工具调用（按消息时间与 content 顺序，带各自结果）与最后一条助手消息的完整文本、停止原因。
-function lastTurn(entries: any[]): { calls: Call[]; text: string; stopReason?: string } {
-  const turn: any[] = [];
-  let text = "";
-  let stopReason: string | undefined;
-  let sawLast = false;
-  for (const entry of entries.slice().reverse()) {
-    if (entry.type !== "message") continue;
-    const message = entry.message;
-    if (message.role === "user") break;
-    turn.push(entry);
-    if (message.role !== "assistant" || sawLast) continue;
-    sawLast = true;
-    stopReason = message.stopReason;
-    for (const part of message.content ?? []) if (part.type === "text") text += part.text ?? "";
-  }
-  const calls = turn
-    .reverse()
-    .filter((entry) => entry.message.role === "assistant")
-    .flatMap((entry) => (entry.message.content ?? []).filter((part: any) => part.type === "toolCall").map(callOf));
-  return { calls: withResults(calls, turn), text, stopReason };
+// 独立的三条边界：Pi 子代理等本目标内各自的完成通知；普通排程只看本用户轮；
+// 最新助手答复不能沿用唤醒通知前的 DONE。重启或手动 resume 不等待旧进程的通知。
+function lastTurn(entries: any[], batches: Call[][], waitFrom: number) {
+  const isUser = (e: any) => e.type === "message" && e.message.role === "user";
+  const notice = (e: any) => e.type === "custom_message" && e.customType === "subagent-notify";
+  const completed = new Set(entries.slice(waitFrom).filter(notice).flatMap(e => (e.details?.runs ?? []).map((r: any) => r.runId)));
+  const piWaiting = batches.slice(waitFrom).some(batch => batch.some(c => c.name === "subagent" && !c.args.action &&
+    succeeded(c) && c.details?.asyncId && !completed.has(c.details.asyncId)));
+  const turn = Math.max(waitFrom, entries.findLastIndex(isUser) + 1);
+  const latest = Math.max(turn, entries.findLastIndex(notice) + 1);
+  const last = entries.slice(latest).findLast(e => e.type === "message" && e.message.role === "assistant")?.message;
+  const text = (last?.content ?? []).filter((p: any) => p.type === "text").map((p: any) => p.text).join("");
+  return { waiting: piWaiting || schedulesWake(batches.slice(turn).flat()), acted: batches.slice(latest).some(b => b.length), text, stopReason: last?.stopReason };
 }
 
 // 本轮结束时是否还有有效排程：出错的调用不算；成功的 cancel(all) 清空，成功的 cancel(id) 撤销对应那条。
@@ -96,38 +99,38 @@ function schedulesWake(calls: Call[]): boolean {
       if (args.notifyOnCompletion !== false && args.triggerOnCompletion !== false) wake = true;
       continue;
     }
-    if (name.endsWith("delegate_task") && args.mode !== "wait") wake = true;
+    if (name.endsWith("delegate_task")) {
+      const task = t3Result(call);
+      if (task?.workState === "working" || task?.workState === "waiting_for_children") wake = true;
+    }
   }
   return wake || scheduled.size > 0;
 }
 
-// 首条目标消息之后、助手调用过且没出错的工具：改过代码的 DONE 必须带独立复核记录。
-// 窗口从首条目标消息（以 <goal> 开头的用户消息）算起，忙时登记前后的旧轮调用不计入。
-function audit(entries: any[], id: string): { codeEdits: number; reviews: number } {
-  const armedAt = entries.findIndex((entry) => entry.type === "custom" && entry.customType === TYPE && entry.data?.id === id);
-  const start = entries.findIndex(
-    (entry, i) =>
-      i > armedAt && entry.type === "message" && entry.message?.role === "user" && String(entry.message.content?.[0]?.text ?? "").startsWith("<goal>"),
-  );
-  const window = start < 0 ? [] : entries.slice(start);
-  const calls = withResults(
-    window.flatMap((entry) =>
-      entry.type === "message" && entry.message?.role === "assistant"
-        ? (entry.message.content ?? []).filter((part: any) => part.type === "toolCall").map(callOf)
-        : [],
-    ),
-    window,
-  );
-  const count = { codeEdits: 0, reviews: 0 };
-  for (const call of calls) {
-    // 改动没拿到结果也按改过算（宁可多复核一次）；复核必须明确成功
-    if ((call.name === "edit" || call.name === "write") && !/\.md$/i.test(String(call.args.path ?? ""))) count.codeEdits++;
-    if (!succeeded(call)) continue;
-    if ((call.name === "subagent" && call.args.agent === "verification-reviewer") || (call.name.endsWith("delegate_task") && call.args.role === "review")) {
-      count.reviews++;
+function t3Result(call: Call) {
+  try { return JSON.parse(call.resultText ?? ""); } catch { return null; }
+}
+
+// 同一助手消息的工具可以并发，编辑与复核同批不能证明复核看到了最终版本。
+function audit(batches: Call[][]) {
+  const lastEdit = batches.findLastIndex(batch => batch.some(c =>
+    (c.name === "edit" || c.name === "write") && !/\.md$/i.test(String(c.args.path ?? ""))));
+  let passed = false;
+  let reviewTask: string | undefined;
+  for (const call of batches.slice(lastEdit + 1).flat()) {
+    if (call.name === "subagent" && !call.args.action && call.args.agent === "verification-reviewer") {
+      reviewTask = undefined;
+      const child = call.details?.results?.[0];
+      passed = succeeded(call) && child?.agent === "verification-reviewer" && child.exitCode === 0 && lastLine(child.finalOutput ?? "") === PASS;
+    } else if ((call.name.endsWith("delegate_task") && call.args.role === "review") ||
+        (call.name.endsWith("task_status") && reviewTask && call.args.taskId === reviewTask)) {
+      const result = succeeded(call) && t3Result(call);
+      if (call.name.endsWith("delegate_task")) reviewTask = result?.taskId;
+      passed = !!reviewTask && result?.taskId === reviewTask && result.status === "completed" &&
+        result.workState === "result_available" && lastLine(result.summary ?? "") === PASS;
     }
   }
-  return count;
+  return { changed: lastEdit >= 0, passed };
 }
 
 const lastLine = (text: string) => text.trim().split("\n").at(-1)?.trim() ?? "";
@@ -141,6 +144,7 @@ function readGoal(entries: any[]): Goal | null {
 
 export default function goal(pi: ExtensionAPI) {
   let goal: Goal | null = null;
+  let waitFrom = 0; // 当前进程、当前分支的显式重新开始点
   let ui: any;
 
   const render = () => {
@@ -212,6 +216,7 @@ export default function goal(pi: ExtensionAPI) {
       }
       if (arg === "resume") {
         if (!current) return notify("没有可恢复的目标；用 /goal <目标> 重新开启", "warning");
+        waitFrom = ctx.sessionManager.getBranch().length;
         const resumed = save({ ...current, status: "active", continues: 0, idle: 0, reason: undefined });
         if (!ctx.isIdle()) return;
         if (resumed.kickoff === undefined) return continueRun(resumed, nudge(resumed), 0);
@@ -256,26 +261,30 @@ export default function goal(pi: ExtensionAPI) {
     const entries: any[] = ctx.sessionManager?.getBranch?.() ?? [];
     if (event.aborted) return pause(current, "中止", "goal 已暂停：本轮被中止。/goal resume 继续，/goal stop 结束");
 
-    const turn = lastTurn(entries);
+    const armed = entries.findIndex(e => e.type === "custom" && e.customType === TYPE && e.data?.id === current.id);
+    const kickoff = entries.findIndex((e, i) => i > armed && e.type === "message" && e.message.role === "user" &&
+      String(e.message.content?.[0]?.text ?? "").startsWith("<goal>"));
+    if (kickoff < 0) return;
+    const window = entries.slice(kickoff);
+    const batches = callBatches(window);
+    const turn = lastTurn(window, batches, Math.max(0, waitFrom - kickoff));
     if (turn.stopReason === "error") return pause(current, "出错", "goal 已暂停：本轮以错误结束（重试已用尽）。/goal resume 继续");
-    if (schedulesWake(turn.calls)) return save({ ...current, status: "waiting", idle: 0 });
+    if (turn.waiting) return save({ ...current, status: "waiting", idle: 0 });
 
-    const { codeEdits, reviews } = audit(entries, current.id);
     if (lastLine(turn.text) === DONE) {
-      if (codeEdits > 0 && reviews === 0) {
+      const { changed, passed } = audit(batches);
+      if (changed && !passed) {
         return continueRun(
           current,
-          `[goal 续跑 ${current.continues + 1}/${MAX_CONTINUES}] 收到 ${DONE}，但本次目标期间改过代码且没有独立复核记录：` +
-            '先按 verification skill 调用 subagent({ agent: "verification-reviewer", task, async: false })（T3 下也可 delegate_task(role="review")），' +
-            `处理其结论后再在最后一行写 ${DONE}；角色不可用就如实披露后结束。`,
+          `[goal 续跑 ${current.continues + 1}/${MAX_CONTINUES}] 收到 ${DONE}，但最后一次代码编辑后没有独立复核通过记录。${reviewContract} 处理发现后再复核。`,
           0,
         );
       }
       save({ ...current, status: "done" });
-      return notify(`goal 完成：续跑 ${current.continues} 轮，${codeEdits === 0 ? "无代码改动" : "已独立复核"}`, "info");
+      return notify(`goal 完成：续跑 ${current.continues} 轮，${changed ? "已独立复核" : "无代码改动"}`, "info");
     }
 
-    const idle = turn.calls.length === 0 ? current.idle + 1 : 0;
+    const idle = turn.acted ? 0 : current.idle + 1;
     if (idle >= MAX_IDLE) {
       return pause(current, `连续 ${idle} 轮无动作`, `goal 已暂停：连续 ${idle} 轮没有工具调用。/goal resume 继续，/goal done 结束`);
     }
@@ -285,7 +294,9 @@ export default function goal(pi: ExtensionAPI) {
   // 计时器随进程消亡：会话启动时读到 waiting，说明等的那次唤醒已经丢了，改为本轮结束后直接续跑。
   const restore = (ctx: any) => {
     ui = ctx.ui;
-    const stored = readGoal(ctx.sessionManager?.getBranch?.() ?? []);
+    const branch = ctx.sessionManager?.getBranch?.() ?? [];
+    waitFrom = branch.length;
+    const stored = readGoal(branch);
     goal = stored;
     if (stored?.status === "waiting") {
       goal = save({ ...stored, status: "active", reason: "唤醒随进程重启丢失" });

@@ -869,8 +869,8 @@ OpenCode setup 单独询问是否刷新 Magic Context，默认 Y；v2 兼容基�
 | `/goal done` | 不经 `GOAL DONE` 协议手动结束 |
 
 - 止损：连续 3 轮没有工具调用、被中止（Esc／T3 Stop）、本轮出错都暂停；一次开启最多续跑 30 轮
-- 完成协议：目标期间改过代码（`edit`／`write` 非 `.md`）的 `GOAL DONE` 必须带 `subagent(agent="verification-reviewer")` 或 `delegate_task(role="review")` 记录，否则只换来一次“先复核”的续跑
-- 本轮排了 `later`／`bg_run`／`bg_delegate`／异步 `delegate_task` 时不续跑，等唤醒开下一轮；唤醒随 Pi 进程消亡（T3 Code 空闲 30 分钟回收 Pi），重启后 `waiting` 复位为 `active`
+- 自动完成：最后一次 `edit`／`write` 非 `.md` 之后单独派 Reviewer，只有通过才在其报告末行写 `GOAL REVIEW PASS`。Pi 读前台 `verification-reviewer` 的最终输出；T3 读 `role="review"` 的完成结果，异步完成通知后用 `task_status` 读取。派单回执、与编辑并行的复核、主代理自述均不放行。
+- 本轮有 `later`、可唤醒的后台任务、已启动的 Pi 后台子代理或运行中的 T3 委派时不续跑，等唤醒开下一轮；唤醒随 Pi 进程消亡（T3 Code 空闲 30 分钟回收 Pi），重启后 `waiting` 复位为 `active`
 - 状态存在会话分支的 custom entry（`agent-skills-goal`）里，`/resume` 后恢复；T3 Code 下每次续跑是一个新的 run
 
 ### 手工配置与开发
