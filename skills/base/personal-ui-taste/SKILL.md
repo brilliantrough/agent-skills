@@ -2,7 +2,7 @@
 name: personal-ui-taste
 description: "个人 UI 设计伙伴：从内容与任务推导布局、叙事、交互和动效，主动推荐比现有模板更好的形式，并以有范围的用户偏好校准。Use when designing, building, polishing or reviewing this user's frontend UI, dashboards, charts, forms, admin panels, reports or product pages; following 我的品味/个人审美, asking 做得更好看/更直观/去AI味, or exploring layouts, visual storytelling and motion. Not for backend-only work."
 metadata:
-  version: "5.3.1"
+  version: "5.3.2"
   updated: "2026-12-04"
 ---
 
@@ -20,7 +20,9 @@ metadata:
    - **落后陈旧底座**：遇到裸 HTML＋散乱手写 CSS、多套新旧 token 叠加、控件形态与交互残缺 → **禁止顺着旧丑风格在末尾叠补丁**。进入界面美化、改版或新增页面前，先指出底座缺陷并给出二选一方案由用户拍板：优先迁入现代 UI 原语框架重建；受构建约束不能引框架时，原位清空散乱旧样式并重建单一语义 token 与控件原语（仅修非界面 bug 或改单个文案时不动整站）。
 3. **查偏好**：[preferences.md](references/preferences.md) 里适用范围的 T 规则，和 [scenarios/](scenarios/) 里对应场景的细节卡；与外部规则冲突时按 [overrides.md](references/overrides.md) 的优先级。（本次要用的规则已列出）
 4. **选 skill**：按 [router.md](references/router.md) 选这一阶段的外部 skill，读它当前的 `SKILL.md`；再读 [overrides.md](references/overrides.md) 里对应 skill 的覆盖条款。（列出的外部规则里，标清了哪些在本任务不适用）
-5. **定方向、选底座与多主题**：内容与任务决定形式。新建或重构默认优先采用现代 UI 原语底座（React 配 Radix/Base UI + shadcn/ui + Tailwind v4 + Lucide；Vue 配 Reka UI / shadcn-vue；无构建单页也遵循同一套语义 CSS 变量阶梯与键盘无障碍契约）；用**单一语义 token 层**支持快速多主题切换（通常内置 2–3 套克制现代主题，如极简锌灰、轻材质分层、暖石克制，并配明暗双模式）。方向未定的新页给三个骨架不同的方向并附推荐，细节先对照 [measured/](references/measured/README.md) 里量过的参照。（方向、底座与主题清单已明）
+5. **定方向、选底座与多主题**：内容与任务决定形式；方向未定的新页给三个骨架不同的方向并附推荐，细节先对照 [measured/](references/measured/README.md)。（方向、底座与主题清单已明）
+   - **默认技术栈**：应用与看板默认 `Vite + React + TS + Tailwind v4 + shadcn/ui（Radix / Base UI）+ Lucide` 纯客户端 SPA（图表优先 `ECharts`，请求用 `TanStack Query`，复杂表格配 `TanStack Table`；无 SEO 需求不上 Next.js/SSR；Vue 用 `Vite + Reka UI / shadcn-vue`；无构建单页遵循同等语义变量与无障碍契约）。
+   - **多主题**：用**单一语义 token 层**支持快速多主题切换（通常内置 2–3 套克制现代主题，如极简锌灰、轻材质分层、暖石克制，并配明暗双模式）。
 6. **先做样条再铺开**：把标签、筛选或输入、表格行、行内按钮、下拉这五类控件按方向直接在目标项目和真实数据密度里做成真实样子给用户看；认可后再铺到各页。（五控件样条已给用户看过）
 7. **实现与查行为**：按第 2 步底座判决落地——现代原语项目复用其组件与语义 token；陈旧底座按用户拍板的升级方案整块替换重构，不留新旧双套样式冲突；用 `web-design-guidelines` 查行为契约。（它报出的每一项都已修，或写明保留的理由；跑过的回归另记，不用检测器代替）
 8. **挑刺**：按 [checklist.md](references/checklist.md) 在真实浏览器里按桌面默认 `1920×1080`（工具按当前环境/项目就地取用）看图，先设计判断再检测，修最伤的三处，再看一轮。截图前先确认数据和状态真的渲染出来（长名称、悬停、选中）。（逐屏截图看过两套主题，发现已记录）

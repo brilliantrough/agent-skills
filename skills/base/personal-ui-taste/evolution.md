@@ -56,6 +56,13 @@
 
 > 以下条目是**历史证据**，不是现行规范。旧条目里的数值、材质写法与拨盘基线可能已被后续版本取代；冲突时以 [preferences.md](references/preferences.md)（规则）、[overrides.md](references/overrides.md)（覆盖条款）与 [router.md](references/router.md)（分工）为准。保留日志是为了说明“为什么变成现在这样”与跨机器合并，不用于拄写法。
 
+### 2026-12-04 · 锁定看板与应用默认 Vite 纯客户端 SPA 技术栈 · v5.3.2
+
+- 状态：Confirmed（用户确认在服务看板与科研数据界面中默认采用 Vite SPA 栈，优先对 Agent 友好与出图稳定性，无 SEO/SSR 需求不上 Next.js/Nuxt）
+- 规则：就地更新 T25
+- 变化与原因：旧版只约定 React + Radix/Base UI + shadcn/ui + Tailwind，未显式排除 SSR 框架默认倾向。本轮在流程与 T25 锁定 `Vite + React + TypeScript + Tailwind v4 + shadcn/ui + Lucide`、图表优先 `ECharts`、请求优先 `TanStack Query`（复杂表格配 `TanStack Table`），减少 `'use client'` 与 Hydration 类框架报错损耗
+- 参考：[SKILL.md](SKILL.md)、[preferences.md](references/preferences.md)、[router.md](references/router.md)、[README.md](README.md)
+
 ### 2026-12-04 · 桌面验收视口 1920×1080 与就地轻量浏览器取用 · v5.3.1
 
 - 状态：Confirmed（用户明确说明在 4K 显示器 200% 缩放下日常等效 1080P，要求不再默认按 1440 验收；浏览器核验工具按项目/当前机器现场按需安装，不预装进套件）

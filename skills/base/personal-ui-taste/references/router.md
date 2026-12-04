@@ -15,7 +15,7 @@
 | 阶段 | 操作台 | 营销页 | 方向探索 |
 | --- | --- | --- | --- |
 | 定方向 | `interface-design`，经项目里的设计文件接入（结构见 [project-design-file.md](project-design-file.md)）；T19–T24 | `frontend-design`，再 `design-taste-frontend`（`full`） | `huashu-design`（`full`）三稿，或 `prototype`（`full`）围绕一个局部决策出三到五个变体 |
-| 实现 | 现代原语底座优先（Radix/Base UI + shadcn/ui + Tailwind v4，或同生态现代组件，单语义 token 支持多主题切换；组件选型可用 `pick-ui-library`）；陈旧裸 HTML 先按 `SKILL.md` 第 2 步与 [overrides.md](overrides.md) 评估升级替换 | `design-taste-frontend`（`full`）的体系与起点 | 按选定的方向走操作台或营销页那列 |
+| 实现 | 默认 `Vite + React + TS + Radix/Base UI + shadcn/ui + Tailwind v4 + Lucide`（图表优先 `ECharts`、请求用 `TanStack Query`，无 SEO 需求不上 Next.js/SSR；Vue 用 `Vite + Reka UI / shadcn-vue`），单语义 token 支持多主题切换；组件选型可用 `pick-ui-library`；陈旧裸 HTML 先按 `SKILL.md` 第 2 步与 [overrides.md](overrides.md) 评估升级替换 | `design-taste-frontend`（`full`）的体系与起点 | 按选定的方向走操作台或营销页那列 |
 | 查行为 | `web-design-guidelines` | 同左 | 同左 |
 | 挑刺打磨 | `impeccable`：critique → polish → typeset / layout / colorize（若本机另装 `unslop` 可配合轻打磨） | `impeccable`、`design-taste-frontend`（`full`）的 gate | `huashu-design`（`full`）逐屏打磨 |
 | 动效 | `emil-design-eng` 定取舍，`animate` 写，`review-animations`（`full`）审 | 同左 | 同左 |
