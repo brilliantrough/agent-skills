@@ -73,7 +73,7 @@ def make_source(tmp):
     for skill in ("verification", "consolidator"):
         (repo / "skills/base" / skill).mkdir()
         (repo / "skills/base" / skill / "SKILL.md").write_text(f"{skill}\n", encoding="utf-8")
-    for skill in ("deepseek-efficiency", "unslop-changes", "t3-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
+    for skill in ("deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
         shutil.copytree(ROOT / "skills/base" / skill, repo / "skills/base" / skill)
     (repo / "templates/pi").mkdir(parents=True)
     (repo / "templates/pi/settings.json").write_text('{"demo": true}\n', encoding="utf-8")
@@ -597,7 +597,7 @@ def main():
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "codeload" not in proc.stdout and "tarball" not in proc.stdout, proc.stdout
         assert (sync_home / ".agents/skills/demo/SKILL.md").read_text() == "demo skill\n"
-        for skill in ("deepseek-efficiency", "unslop-changes", "t3-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
+        for skill in ("deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
             assert (sync_home / f".agents/skills/{skill}/SKILL.md").read_bytes() == (ROOT / f"skills/base/{skill}/SKILL.md").read_bytes()
         t3_skill = (sync_home / ".agents/skills/t3-plan-execute/SKILL.md").read_text(encoding="utf-8")
         t3_header = t3_skill.split("---", 2)[1]

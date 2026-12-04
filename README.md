@@ -36,7 +36,7 @@
 
 表格里的共用能力都由脚本在开头统一选择并透传，宿主特有部分留在各自的 `*-setup.sh`。规范块写进各宿主的用户级文件（OpenCode `~/.config/opencode/AGENTS.md`、Pi `~/.pi/agent/AGENTS.md`、DSH `$DSH_HOME/AGENTS.md`、Codex `~/.codex/AGENTS.md`，Claude Code 为 `CLAUDE.md`），每个账号装一次、所有项目共用；项目自己的 `AGENTS.md` 不再被改写，项目规则仍写在仓库里。
 
-[快速安装](#快速安装) · [Skills](#skills本仓-53-个) · [首次部署](#首次部署只需要网关--6-个-key) · [Windows](#windowsgit-bash) · [Codex](#codex-插件配置best-effort) · [Pi](#pi-配置) · [DSH](dsh/README.md) · [OpenCode](#opencode-安装与迁移) · [更新](#更新) · [贡献](CONTRIBUTING.md)
+[快速安装](#快速安装) · [Skills](#skills本仓-54-个) · [首次部署](#首次部署只需要网关--6-个-key) · [Windows](#windowsgit-bash) · [Codex](#codex-插件配置best-effort) · [Pi](#pi-配置) · [DSH](dsh/README.md) · [OpenCode](#opencode-安装与迁移) · [更新](#更新) · [贡献](CONTRIBUTING.md)
 
 ## 快速安装
 
@@ -162,9 +162,9 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-skills/main/pi-setup.sh)"
 ```
 
-## Skills（本仓 53 个）
+## Skills（本仓 54 个）
 
-五组共 53 个，默认 base 33 个；科研／算法研究 10 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择档位（默认 `core`），Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
+五组共 54 个，默认 base 34 个；科研／算法研究 10 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择档位（默认 `core`），Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
 
 ### 工程技能
 
@@ -282,6 +282,7 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 | [`goal-run`](skills/base/goal-run/SKILL.md) | 高密度对齐后拉满预算无人值守跑通全任务 | 只读发散调研→统一对齐需求与验证基座→落盘并先校准 M0→一键全速跑通全里程碑（支持原生 `/goal` 与 `t3-plan-execute`） |
 | [`goal-explore`](skills/base/goal-explore/SKILL.md) | 方法论已知但瓶颈未知的多轮探索与无人值守调优 | 只读摸底并挂载领域方法论→Grilling 敲定决策树与自治边界→落盘《探索策略蓝图》→M0 门禁后逐轮观察／鉴别／Keep 或 Revert 直到收敛 |
 | [`t3-plan-execute`](skills/base/t3-plan-execute/SKILL.md) | T3 Code 的 Antigravity 主会话双核协作 | Gemini 规划并用原生只读子代理审结构、品味与观感；获授权后委派 OpenCode（默认 GPT）落地与功能复核 |
+| [`orca-plan-execute`](skills/base/orca-plan-execute/SKILL.md) | Orca 会话的双核协作 | 主会话定方案并审结构、品味与观感；获授权后经 Orca 自带编排派另一 Agent 落地与功能复核，命令与恢复随上游指南 |
 
 按不确定性、耦合、风险与交接需求选择，不按字数分档：
 
