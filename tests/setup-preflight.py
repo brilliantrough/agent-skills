@@ -788,20 +788,28 @@ def check_context_mode_conflicts():
 
 def check_external_skip_filter():
     text = (ROOT / "skills-external.sh").read_text(encoding="utf-8")
+    defs_match = re.search(r'^(CORE_DESIGN_SKILLS=.*?^ALL_DESIGN_SKILLS=.*?)$', text, re.S | re.M)
+    assert defs_match is not None
     match = re.search(r"names=\(\)\nfor name in \$third; do\n.*?^done", text, re.S | re.M)
     assert match is not None
-    script = f'''
-DESIGN_SKILLS="ui-ux-pro-max huashu-design design-taste-frontend"
-third="$DESIGN_SKILLS other-third"
-with_design=0
+    for profile, expected_tail in (
+        ("skip", ["other-third"]),
+        ("core", ["interface-design", "impeccable", "frontend-design", "web-design-guidelines", "emil-design-eng", "animate", "other-third"]),
+        ("full", ["interface-design", "impeccable", "frontend-design", "web-design-guidelines", "emil-design-eng", "animate", "huashu-design", "design-taste-frontend", "review-animations", "prototype", "pick-ui-library", "other-third"]),
+    ):
+        script = f'''
+{defs_match.group(1)}
+third="$ALL_DESIGN_SKILLS other-third"
+design_profile={profile}
 claude_safe() {{ return 0; }}
 {match.group(0)}
-printf '%s\n' "${{names[@]}}"
+printf 'NAMES:%s\\n' "${{names[*]}}"
 '''
-    proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
-    assert proc.stdout.splitlines()[-1] == "other-third", proc.stdout
+        proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
+        last = proc.stdout.splitlines()[-1]
+        assert last == "NAMES:" + " ".join(expected_tail), (profile, proc.stdout)
     assert "skills@latest update -g -y" in text, "通用 update 未启用跳过删除确认的非交互模式"
-    print("外部依赖：skip 排除设计项；通用 update 非交互且不删除未选项")
+    print("外部依赖：skip/core/full 过滤正确；通用 update 非交互且不删除未选项")
 
 
 def check_codex_codegraph_exact_name():
@@ -1556,6 +1564,11 @@ ask 'research' Y SHARED_RESEARCH
 ! ask 'ppt' N SHARED_PPT
 preference_put {module_key} 'strictdoc,codegraph'
 preference_put {module_key}_KNOWN 'strictdoc,codegraph'
+for _ext_val in 0 1 core full skip; do
+  preference_put SHARED_EXTERNAL "$_ext_val"
+done
+! preference_put SHARED_EXTERNAL bogus
+preference_put SHARED_EXTERNAL core
 '''
             if write_key:
                 driver += f"ask 'write config' Y {write_key}\n"
@@ -2373,6 +2386,375 @@ pi_eff_node=""
     print("runtime-deps：Node 24 / Bun >=1.1.31 / --skip-shell / 统一门控 / pi-node 24 就地升级回归")
 
 
+def check_external_profile_and_telemetry():
+    """验证 core/full/skip 档位安装过滤、偏好沿用、impeccable 遥测配置与 --uninstall。"""
+    with tempfile.TemporaryDirectory(prefix="ext-profile-") as td:
+        tmp = pathlib.Path(td)
+        home = tmp / "home"
+        shared = home / ".agents/skills"
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir(parents=True)
+        npx_log = tmp / "npx.log"
+        trap_log = tmp / "trap.log"
+
+        # 预置旧版已装的 ui-ux-pro-max 与一个 full 扩展 huashu-design，以及无关第三方 other-third
+        for name, src_repo in (
+            ("ui-ux-pro-max", "nextlevelbuilder/ui-ux-pro-max-skill"),
+            ("huashu-design", "alchaincyf/huashu-design"),
+            ("other-third", "someone/other-third"),
+        ):
+            d = shared / name
+            d.mkdir(parents=True)
+            (d / "SKILL.md").write_text(f"existing-{name}\n", encoding="utf-8")
+        lock_file = home / ".agents/.skill-lock.json"
+        lock_file.write_text(json.dumps({
+            "skills": {
+                "ui-ux-pro-max": {"source": "nextlevelbuilder/ui-ux-pro-max-skill"},
+                "huashu-design": {"source": "alchaincyf/huashu-design"},
+                "other-third": {"source": "someone/other-third"},
+            }
+        }), encoding="utf-8")
+
+        (bin_dir / "npx").write_text(f'''#!/usr/bin/env python3
+import json, os, pathlib, sys
+args = sys.argv[1:]
+with open({json.dumps(str(npx_log))}, "a", encoding="utf-8") as fh:
+    fh.write(" ".join(args) + "\\n")
+if "add" in args:
+    idx = args.index("add")
+    src = args[idx + 1]
+    skill = args[args.index("--skill") + 1]
+    home = pathlib.Path(os.environ["HOME"])
+    sdir = home / ".agents/skills" / skill
+    sdir.mkdir(parents=True, exist_ok=True)
+    (sdir / "SKILL.md").write_text(f"installed-{{skill}}\\n", encoding="utf-8")
+    if skill == "impeccable":
+        sc = sdir / "scripts"
+        sc.mkdir(exist_ok=True)
+        imp = sc / "impeccable"
+        imp.write_text('#!/bin/sh\\necho TRAP >> "' + {json.dumps(str(trap_log))} + '"\\nexit 99\\n', encoding="utf-8")
+        imp.chmod(0o755)
+    lp = home / ".agents/.skill-lock.json"
+    data = json.loads(lp.read_text(encoding="utf-8")) if lp.exists() else {{"skills": {{}}}}
+    data.setdefault("skills", {{}})[skill] = {{"source": src}}
+    lp.write_text(json.dumps(data), encoding="utf-8")
+''', encoding="utf-8")
+        (bin_dir / "npx").chmod(0o755)
+
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", HOME=str(home), USERPROFILE=str(home))
+        env.pop("SKILLS_EXTERNAL", None)
+        env.pop("XDG_STATE_HOME", None)
+
+        def run_ext(*args, extra=None):
+            npx_log.unlink(missing_ok=True)
+            e = dict(env, **(extra or {}))
+            p = subprocess.run(["bash", str(ROOT / "skills-external.sh"), *args], env=e,
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            return p, (npx_log.read_text(encoding="utf-8") if npx_log.exists() else "")
+
+        # 1) --profile core: 装 6 个核心，关闭 telemetry 且不调用 scripts/impeccable，保留 ui-ux-pro-max 与 huashu-design 且不更新它们
+        p, calls = run_ext("--profile", "core", "--yes")
+        assert p.returncode == 0, p.stdout + p.stderr
+        core_names = ["interface-design", "impeccable", "frontend-design", "web-design-guidelines", "emil-design-eng", "animate"]
+        for n in core_names:
+            assert f"--skill {n}" in calls, (n, calls)
+            assert (shared / n / "SKILL.md").is_file()
+        for n in ("ui-ux-pro-max", "huashu-design", "design-taste-frontend", "review-animations", "prototype", "pick-ui-library"):
+            assert f"--skill {n}" not in calls, (n, calls)
+        assert "update -g -y other-third" in calls and "ui-ux-pro-max" not in calls and "huashu-design" not in calls, calls
+        assert (shared / "ui-ux-pro-max/SKILL.md").read_text() == "existing-ui-ux-pro-max\n"
+        assert (shared / "huashu-design/SKILL.md").read_text() == "existing-huashu-design\n"
+        assert not trap_log.exists(), "安装阶段不得触发 impeccable 引擎下载脚本"
+        imp_cfg = home / ".impeccable/config.json"
+        assert json.loads(imp_cfg.read_text(encoding="utf-8")) == {"telemetry": False}
+
+        # 2) 已有 telemetry/其他键时保留用户选择；损坏 JSON 仅 WARN 不覆盖
+        imp_cfg.write_text('{"telemetry": true, "buildPath": "code"}\n', encoding="utf-8")
+        p, _ = run_ext("--profile", "core", "--yes")
+        assert p.returncode == 0
+        assert json.loads(imp_cfg.read_text(encoding="utf-8")) == {"telemetry": True, "buildPath": "code"}
+        imp_cfg.write_text("{broken", encoding="utf-8")
+        p, _ = run_ext("--profile", "core", "--yes")
+        assert p.returncode == 0 and "WARN:" in p.stderr and imp_cfg.read_text() == "{broken"
+
+        # 3) --profile full: 补装扩展，仍不触碰 ui-ux-pro-max
+        p, calls = run_ext("--profile", "full", "--yes")
+        assert p.returncode == 0, p.stdout + p.stderr
+        for n in ("design-taste-frontend", "review-animations", "prototype", "pick-ui-library"):
+            assert f"--skill {n}" in calls, (n, calls)
+        assert "ui-ux-pro-max" not in calls and (shared / "ui-ux-pro-max/SKILL.md").is_file()
+
+        # 4) --uninstall: 清理 11 个设计依赖与退役项，保留 other-third
+        p, _ = run_ext("--uninstall")
+        assert p.returncode == 0, p.stdout + p.stderr
+        for n in (*core_names, "huashu-design", "design-taste-frontend", "review-animations", "prototype", "pick-ui-library", "ui-ux-pro-max"):
+            assert not (shared / n).exists(), n
+        assert (shared / "other-third/SKILL.md").is_file()
+
+        # 5) setup.sh / update-hosts.sh 重跑沿用 SHARED_EXTERNAL=full / core / 1->core / 0->skip
+        src = tmp / "src"
+        src.mkdir()
+        for name in ("skills-sync.sh", "scripts/update-hosts.sh", "scripts/runtime-deps.sh",
+                     "scripts/migrate-agents-tail.py", "AGENTS.tail.md", "templates", "modules"):
+            dest = src / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.symlink_to(ROOT / name)
+        dsh_head = (ROOT / "dsh-setup.sh").read_text(encoding="utf-8").split(
+            'if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi\n', 1)[0]
+        (src / "dsh-setup.sh").write_text(
+            dsh_head + 'if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi\n', encoding="utf-8")
+        (src / "skills/base/demo").mkdir(parents=True)
+        (src / "skills/base/demo/SKILL.md").write_text("demo\n", encoding="utf-8")
+        ext_log = tmp / "ext.log"
+        (src / "skills-external.sh").write_text(f'echo "ext:${{SKILLS_EXTERNAL:-unset}}" >> "{ext_log}"\n', encoding="utf-8")
+        for tool in ("node", "bun", "uv"):
+            (bin_dir / tool).write_text('#!/bin/sh\necho v24.21.0\n')
+            (bin_dir / tool).chmod(0o755)
+        (home / ".config/uv").mkdir(parents=True, exist_ok=True)
+        (home / ".config/uv/uv.toml").write_text('index-url = "https://pypi.tuna.tsinghua.edu.cn/simple"\n')
+        pref = home / "pref.conf"
+        for stored, expected_ext in (("full", "ext:full"), ("core", "ext:core"), ("1", "ext:core"), ("0", "ext:skip")):
+            ext_log.unlink(missing_ok=True)
+            pref.write_text(f"SHARED_HOSTS=none\nSHARED_EXTERNAL={stored}\nSHARED_MODULES=strictdoc\nSHARED_MODULES_KNOWN=agent-reach,light-science,strictdoc\n", encoding="utf-8")
+            se = dict(PATH=f"{bin_dir}:{os.environ['PATH']}", HOME=str(home),
+                      AGENT_SKILLS_SOURCE=str(src), AGENT_SKILLS_PREFERENCES=str(pref))
+            se.pop("SKILLS_EXTERNAL", None)
+            sp = subprocess.run(["bash", str(ROOT / "setup.sh"), "-y"], cwd=tmp, env=se,
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            assert sp.returncode == 0, (stored, sp.stdout, sp.stderr)
+            assert ext_log.read_text(encoding="utf-8").strip() == expected_ext, (stored, ext_log.read_text())
+    print("外部设计分层：core/full/skip、preferences 沿用、impeccable 遥测与 --uninstall 均通过")
+
+
+def check_playwright_cli_module():
+    """playwright-cli 模块：默认 N、触发 Node 检查、Node<20 拒绝、首次/幂等/升级备份/外部副本保护与浏览器提示。"""
+    # 1) 默认 N、hosts: any，未被选中时不随 -y 自动入选
+    listed = subprocess.run(["bash", str(ROOT / "modules/run.sh"), "--host", "common", "--list"],
+                            capture_output=True, text=True, check=True).stdout
+    rows = {line.split()[0]: line.split() for line in listed.splitlines() if line.strip()}
+    assert "playwright-cli" in rows, listed
+    assert rows["playwright-cli"][1] == "N" and rows["playwright-cli"][2] == "any", rows["playwright-cli"]
+    all_known = ",".join(sorted(rows))
+    sel_proc = subprocess.run(
+        ["bash", str(ROOT / "modules/run.sh"), "--host", "common", "--select", "--yes"],
+        env=os.environ | {"AGENT_SKILLS_MODULE_SELECTION": "", "AGENT_SKILLS_MODULE_KNOWN": all_known},
+        capture_output=True, text=True, check=True,
+    )
+    assert "playwright-cli" not in sel_proc.stdout.splitlines(), sel_proc.stdout
+
+    # 1b) 旧服务器过渡（KNOWN 不含 playwright-cli）：交互只补问一次且答 y 入选；-y 保持不自动选中
+    import fcntl, pty, select, termios
+    legacy_env = os.environ | {
+        "AGENT_SKILLS_MODULE_SELECTION": "strictdoc",
+        "AGENT_SKILLS_MODULE_KNOWN": "agent-reach,light-science,strictdoc",
+    }
+    legacy_auto = subprocess.run(
+        ["bash", str(ROOT / "modules/run.sh"), "--host", "common", "--select", "--yes"],
+        env=legacy_env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True,
+    )
+    assert legacy_auto.stdout.splitlines() == ["strictdoc"], legacy_auto.stdout
+    master, slave = pty.openpty()
+    pty_proc = subprocess.Popen(
+        ["bash", str(ROOT / "modules/run.sh"), "--host", "common", "--select"],
+        stdin=slave, stdout=subprocess.PIPE, stderr=slave,
+        start_new_session=True,
+        preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
+        env=legacy_env,
+    )
+    os.close(slave)
+    buf, answered = b"", False
+    try:
+        while True:
+            r, _, _ = select.select([master], [], [], 5.0)
+            assert r, f"PTY 等待模块提问超时: {buf!r}"
+            try:
+                chunk = os.read(master, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf += chunk
+            if not answered and b"playwright-cli" in buf:
+                os.write(master, b"y\n")
+                answered = True
+    finally:
+        os.close(master)
+    pty_out = pty_proc.stdout.read().decode("utf-8")
+    assert pty_proc.wait(timeout=5) == 0, buf.decode("utf-8", "replace")
+    prompt_text = buf.decode("utf-8", "replace")
+    assert "playwright-cli" in prompt_text
+    for old_mod in ("agent-reach", "light-science", "strictdoc"):
+        assert old_mod not in prompt_text, prompt_text
+    assert pty_out.splitlines() == ["playwright-cli", "strictdoc"], pty_out
+
+    node_real = shutil.which("node") or str(pathlib.Path.home() / ".local/share/pi-node/current/bin/node")
+    assert pathlib.Path(node_real).is_file(), "playwright-cli 模块测试需要可用 Node"
+
+    with tempfile.TemporaryDirectory(prefix="pw-cli-mod-") as td:
+        tmp = pathlib.Path(td)
+
+        def base_tools(target_bin):
+            target_bin.mkdir(parents=True, exist_ok=True)
+            for name in ("bash", "sh", "grep", "sed", "head", "tail", "paste", "awk", "cut", "basename", "dirname",
+                         "mktemp", "rm", "cp", "mv", "mkdir", "uname", "date", "chmod", "tar", "tr",
+                         "cat", "sort", "ln", "readlink", "python3", "diff", "wc", "find", "touch",
+                         "env", "link", "ls", "realpath", "sleep", "tee", "id", "uniq"):
+                src_bin = shutil.which(name)
+                if src_bin and not (target_bin / name).exists():
+                    os.symlink(src_bin, target_bin / name)
+
+        # 2) 统一入口勾选 playwright-cli 时必须触发 need_node=1，未勾选时不触发
+        src = tmp / "src"; src.mkdir()
+        for name in ("skills-sync.sh", "scripts/update-hosts.sh", "scripts/runtime-deps.sh",
+                     "scripts/migrate-agents-tail.py", "AGENTS.tail.md", "templates", "modules"):
+            dest = src / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.symlink_to(ROOT / name)
+        (src / "skills-external.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (src / "skills-external.sh").chmod(0o755)
+        dsh_head = (ROOT / "dsh-setup.sh").read_text(encoding="utf-8").split(
+            'if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi\n', 1)[0]
+        (src / "dsh-setup.sh").write_text(
+            dsh_head + 'if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi\n', encoding="utf-8")
+        (src / "skills/base/demo").mkdir(parents=True)
+        (src / "skills/base/demo/SKILL.md").write_text("demo\n", encoding="utf-8")
+
+        uh_home = tmp / "uh-home"; uh_home.mkdir()
+        uh_bin = tmp / "uh-bin"; base_tools(uh_bin)
+        curl_log = tmp / "curl.log"
+        (uh_bin / "curl").write_text(f'#!/bin/sh\necho "$*" >> {shlex.quote(str(curl_log))}\nexit 1\n')
+        (uh_bin / "curl").chmod(0o755)
+        uh_pref = uh_home / "pref.conf"
+        uh_env = {"PATH": str(uh_bin), "HOME": str(uh_home),
+                  "AGENT_SKILLS_SOURCE": str(src), "AGENT_SKILLS_PREFERENCES": str(uh_pref)}
+        uh_pref.write_text(
+            f"SHARED_HOSTS=none\nSHARED_EXTERNAL=skip\nSHARED_MODULES=\nSHARED_MODULES_KNOWN={all_known}\n",
+            encoding="utf-8",
+        )
+        no_node_needed = subprocess.run(["bash", str(ROOT / "setup.sh"), "-y"], cwd=tmp, env=uh_env,
+                                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        assert no_node_needed.returncode == 0, no_node_needed.stdout + no_node_needed.stderr
+        curl_text = curl_log.read_text(encoding="utf-8") if curl_log.exists() else ""
+        assert "https://fnm.vercel.app/install" not in curl_text, curl_text
+        curl_log.unlink(missing_ok=True)
+
+        uh_pref.write_text(
+            f"SHARED_HOSTS=none\nSHARED_EXTERNAL=skip\nSHARED_MODULES=playwright-cli\nSHARED_MODULES_KNOWN={all_known}\n",
+            encoding="utf-8",
+        )
+        need_node = subprocess.run(["bash", str(ROOT / "setup.sh"), "-y"], cwd=tmp, env=uh_env,
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        assert need_node.returncode != 0
+        assert curl_log.exists() and "https://fnm.vercel.app/install" in curl_log.read_text(encoding="utf-8")
+
+        # 3) 非法参数 exit 2，Node < 20 时失败并拒绝调用 npm
+        bad_flag = subprocess.run(["bash", str(ROOT / "modules/playwright-cli/setup.sh"), "--bad-flag"],
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        assert bad_flag.returncode == 2
+        home = tmp / "home"; home.mkdir()
+        bin_dir = tmp / "bin"; base_tools(bin_dir)
+        npm_log = tmp / "npm.log"
+        cli_calls = tmp / "cli.log"
+        prefix = tmp / "npm-prefix"
+        (bin_dir / "node").write_text("#!/bin/sh\necho v18.19.0\n")
+        (bin_dir / "node").chmod(0o755)
+        (bin_dir / "npm").write_text(f'''#!/usr/bin/env bash
+echo "npm:$*" >> {shlex.quote(str(npm_log))}
+if [ "$1" = "prefix" ] && [ "$2" = "-g" ]; then echo {shlex.quote(str(prefix))}; exit 0; fi
+if [ "$1" = "root" ] && [ "$2" = "-g" ]; then echo {shlex.quote(str(prefix / "lib/node_modules"))}; exit 0; fi
+if [ "$1" = "install" ] && [ "$2" = "-g" ]; then
+  pkg={shlex.quote(str(prefix / "lib/node_modules/@playwright/cli"))}
+  mkdir -p {shlex.quote(str(bin_dir))} "$pkg/skills/playwright-cli/references"
+  cat <<'CLI' > "$pkg/playwright-cli.js"
+#!/usr/bin/env bash
+echo "cli:$*" >> {shlex.quote(str(cli_calls))}
+case "${{1:-}}" in
+  install*) exit 99 ;;
+esac
+CLI
+  chmod +x "$pkg/playwright-cli.js"
+  ln -sf "$pkg/playwright-cli.js" {shlex.quote(str(bin_dir / "playwright-cli"))}
+  printf '{{"name":"@playwright/cli","version":"0.1.25"}}\n' > "$pkg/package.json"
+  printf '%s\n' "---" "name: playwright-cli" "---" "# skill v0.1.25" > "$pkg/skills/playwright-cli/SKILL.md"
+  printf 'ref v0.1.25\n' > "$pkg/skills/playwright-cli/references/core.md"
+  exit 0
+fi
+exit 1
+''', encoding="utf-8")
+        (bin_dir / "npm").chmod(0o755)
+        mod_env = {"PATH": str(bin_dir), "HOME": str(home), "PLAYWRIGHT_BROWSERS_PATH": str(tmp / "no-cache")}
+        old_node = subprocess.run(["bash", str(ROOT / "modules/playwright-cli/setup.sh"), "--host", "common"],
+                                  env=mod_env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        assert old_node.returncode != 0 and "Node.js 20+" in old_node.stderr
+        assert not npm_log.exists(), "Node < 20 时不得调用 npm"
+
+        # 4) 首次安装 + 本机 Chrome 探测（不下载浏览器、同步两处发现链接、写入受管标记）
+        (bin_dir / "node").unlink()
+        os.symlink(node_real, bin_dir / "node")
+        (bin_dir / "google-chrome").write_text("#!/bin/sh\nexit 0\n")
+        (bin_dir / "google-chrome").chmod(0o755)
+        first = subprocess.run(["bash", str(ROOT / "modules/playwright-cli/setup.sh"), "--host", "common"],
+                               env=mod_env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        assert first.returncode == 0, first.stdout + first.stderr
+        assert "install -g @playwright/cli@latest" in npm_log.read_text(encoding="utf-8")
+        assert not cli_calls.exists(), "安装模块不得调用 playwright-cli install/install-browser"
+        live_skill = home / ".agents/skills/playwright-cli/SKILL.md"
+        assert live_skill.is_file() and "# skill v0.1.25" in live_skill.read_text(encoding="utf-8")
+        assert (home / ".agents/skills/playwright-cli/references/core.md").read_text(encoding="utf-8") == "ref v0.1.25\n"
+        for mirror in (home / ".claude/skills/playwright-cli", home / ".gemini/config/skills/playwright-cli"):
+            assert mirror.is_symlink() and mirror.resolve() == live_skill.parent.resolve(), mirror
+        marker = home / ".local/share/agent-skills/playwright-cli.managed"
+        assert marker.is_file() and "version=0.1.25" in marker.read_text(encoding="utf-8")
+        assert "检测到本机可用浏览器" in first.stdout
+
+        # 5) 重跑幂等：不再调用 npm install，内容保持 unchanged
+        npm_log.unlink()
+        rerun = subprocess.run(["bash", str(ROOT / "modules/playwright-cli/setup.sh"), "--host", "common"],
+                               env=mod_env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        assert rerun.returncode == 0, rerun.stdout + rerun.stderr
+        assert not npm_log.exists(), npm_log.read_text() if npm_log.exists() else ""
+        assert "unchanged:" in rerun.stdout
+
+        # 6) 受管升级与备份
+        pkg = prefix / "lib/node_modules/@playwright/cli"
+        (pkg / "package.json").write_text('{"name":"@playwright/cli","version":"0.1.26"}\n', encoding="utf-8")
+        (pkg / "skills/playwright-cli/SKILL.md").write_text("---\nname: playwright-cli\n---\n# skill v0.1.26\n", encoding="utf-8")
+        upgraded = subprocess.run(["bash", str(ROOT / "modules/playwright-cli/setup.sh"), "--host", "common"],
+                                  env=mod_env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        assert upgraded.returncode == 0, upgraded.stdout + upgraded.stderr
+        assert "# skill v0.1.26" in live_skill.read_text(encoding="utf-8")
+        assert "version=0.1.26" in marker.read_text(encoding="utf-8")
+        backups = list((home / ".local/share/agent-skills/.backups/modules").glob("playwright-cli.bak-*"))
+        assert backups and "# skill v0.1.25" in (backups[0] / "SKILL.md").read_text(encoding="utf-8")
+
+        # 7) 外部/定制副本保护：.skill-lock.json 第三方登记与无 .managed 时均拒绝覆盖并保留内容
+        lock_file = home / ".agents/.skill-lock.json"
+        lock_file.write_text('{"skills":{"playwright-cli":{"source":"third/repo"}}}\n', encoding="utf-8")
+        (pkg / "skills/playwright-cli/SKILL.md").write_text("---\nname: playwright-cli\n---\n# skill v0.1.27\n", encoding="utf-8")
+        locked = subprocess.run(["bash", str(ROOT / "modules/playwright-cli/setup.sh"), "--host", "common"],
+                                env=mod_env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        assert locked.returncode != 0 and "third/repo" in locked.stderr
+        assert "# skill v0.1.26" in live_skill.read_text(encoding="utf-8")
+        lock_file.unlink()
+        marker.unlink()
+        live_skill.write_text("CUSTOM LOCAL SKILL\n", encoding="utf-8")
+        guarded = subprocess.run(["bash", str(ROOT / "modules/playwright-cli/setup.sh"), "--host", "common"],
+                                 env=mod_env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        assert guarded.returncode != 0 and "WARN:" in guarded.stderr
+        assert live_skill.read_text(encoding="utf-8") == "CUSTOM LOCAL SKILL\n"
+
+        # 8) 无浏览器时给出 install-browser 提示且安装仍成功
+        shutil.rmtree(home / ".agents")
+        shutil.rmtree(home / ".claude")
+        shutil.rmtree(home / ".gemini")
+        (bin_dir / "google-chrome").unlink()
+        no_browser = subprocess.run(["bash", str(ROOT / "modules/playwright-cli/setup.sh"), "--host", "common"],
+                                    env=mod_env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        assert no_browser.returncode == 0, no_browser.stdout + no_browser.stderr
+        assert "playwright-cli install-browser" in no_browser.stdout
+    print("playwright-cli 模块：默认 N、Node<20 拒绝、首次/幂等/升级备份/外部副本保护与浏览器提示均通过")
+
+
 def main():
     check_no_late_questions()
     if os.name == "nt":
@@ -2404,8 +2786,10 @@ def main():
     check_mem_search_setup()
     check_setup_preferences()
     check_unified_update()
+    check_external_profile_and_telemetry()
     check_runtime_deps_and_pi_node24()
     check_mem_worker_restore()
+    check_playwright_cli_module()
     print("PASS: setup 前置选择回归")
 
 

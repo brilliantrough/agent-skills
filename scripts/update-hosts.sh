@@ -55,8 +55,31 @@ for group in research accel kb ppt; do
   if ask "同步可选 Skill 组 $group？" N "$key"; then groups+=("$group"); fi
 done
 case "${SKILLS_EXTERNAL:-}" in
-  install|skip) ;;
-  *) if ask '更新外部设计 Skill？' Y SHARED_EXTERNAL; then SKILLS_EXTERNAL=install; else SKILLS_EXTERNAL=skip; fi ;;
+  '')
+    saved_ext="$(preference_get SHARED_EXTERNAL || true)"
+    case "$saved_ext" in
+      1) saved_ext=core ;;
+      0) saved_ext=skip ;;
+      core|full|skip) ;;
+      *) saved_ext='' ;;
+    esac
+    if [ "${PREF_REUSE:-0}" = 1 ] && [ "${CHOOSE:-0}" != 1 ]; then
+      SKILLS_EXTERNAL="${saved_ext:-core}"
+    elif [ "${YES:-0}" = 1 ] || ! have_tty; then
+      SKILLS_EXTERNAL="${saved_ext:-core}"
+    else
+      read -r -p "外部设计 Skill 档位？core 核心 6 个 / full 含营销与原型扩展 11 个 / skip 跳过 [${saved_ext:-core}]: " ext_ans </dev/tty || exit 1
+      case "${ext_ans:-${saved_ext:-core}}" in
+        core|CORE|[Yy]) SKILLS_EXTERNAL=core ;;
+        full|FULL) SKILLS_EXTERNAL=full ;;
+        skip|SKIP|[Nn]) SKILLS_EXTERNAL=skip ;;
+        *) echo "ERROR: 无效档位 ${ext_ans}（可选 core / full / skip）" >&2; exit 2 ;;
+      esac
+    fi
+    preference_put SHARED_EXTERNAL "$SKILLS_EXTERNAL" ;;
+  install|core) SKILLS_EXTERNAL=core ;;
+  full|skip) ;;
+  *) echo "ERROR: 无效 SKILLS_EXTERNAL=${SKILLS_EXTERNAL}（可选 core / full / skip / install）" >&2; exit 2 ;;
 esac
 mod="$root/modules/run.sh"
 known="$(bash "$mod" --host common --list | awk '{print $1}' | paste -sd, -)"
@@ -84,10 +107,10 @@ for h in ${hosts[@]+"${hosts[@]}"}; do
     antigravity) need_node=1 ;;
   esac
 done
-[ "$SKILLS_EXTERNAL" != install ] || need_node=1
+[ "$SKILLS_EXTERNAL" = skip ] || need_node=1
 case " ${groups[*]} " in *' ppt '*) need_node=1 ;; esac
 case ",$shared_modules," in
-  *,light-science,*) need_node=1 ;;
+  *,light-science,*|*,playwright-cli,*) need_node=1 ;;
 esac
 case ",$shared_modules," in
   *,strictdoc,*) need_uv=1 ;;

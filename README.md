@@ -31,6 +31,7 @@
 |---|---|---|---|---|
 | skills 基础组 + `research`/`accel`/`kb`/`ppt` 可选组 | ✓ | ✓ | ✓ | ✓ |
 | `agent-reach` 只读检索 CLI（前置选择，默认 N） | ✓ | ✓ | ✓ | ✓ |
+| [`playwright-cli`](modules/playwright-cli/README.md) 浏览器交互与视觉核验（前置选择，默认 N） | ✓ | ✓ | ✓ | ✓ |
 | 记忆规范块写进本宿主用户级指令（开头选择，默认 Y） | ✓ | ✓ | ✓ | ✓ |
 
 表格里的共用能力都由脚本在开头统一选择并透传，宿主特有部分留在各自的 `*-setup.sh`。规范块写进各宿主的用户级文件（OpenCode `~/.config/opencode/AGENTS.md`、Pi `~/.pi/agent/AGENTS.md`、DSH `$DSH_HOME/AGENTS.md`、Codex `~/.codex/AGENTS.md`，Claude Code 为 `CLAUDE.md`），每个账号装一次、所有项目共用；项目自己的 `AGENTS.md` 不再被改写，项目规则仍写在仓库里。
@@ -101,7 +102,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 bash -c "$(curl -fsSL --connect-timeout 8 -m 60 https://raw.githubusercontent.com/brilliantrough/agent-skills/main/skills-sync.sh)" -- base
 ```
 
-`base` 安装基础组；`base research` 追加科研组；`all` 或无参数安装五组，含 PPT 组及其独立 Python 依赖。也可把 `research`、`accel`、`kb`、`ppt` 作为额外参数传给 `skills-sync.sh`。所有组都默认补装三个外部设计 skill，并更新符合条件的已登记第三方；只有选中 `ppt` 才补装 `ppt-master` 并准备独立环境。Light-Science 文献／数据图另走默认 N 的[可选模块](modules/light-science/README.md)，选 research 不自动安装它们。需要 curl、git、Node/npx；安装位置 `~/.agents/skills/`，重开会话生效。
+`base` 安装基础组；`base research` 追加科研组；`all` 或无参数安装五组，含 PPT 组及其独立 Python 依赖。也可把 `research`、`accel`、`kb`、`ppt` 作为额外参数传给 `skills-sync.sh`。所有组都默认按所选档位补装外部设计 skill（`core` 6 个默认 / `full` 11 个 / `skip` 跳过），并更新符合条件的已登记第三方；只有选中 `ppt` 才补装 `ppt-master` 并准备独立环境。Light-Science 文献／数据图另走默认 N 的[可选模块](modules/light-science/README.md)，选 research 不自动安装它们。需要 curl、git、Node/npx；安装位置 `~/.agents/skills/`，重开会话生效。
 
 **Codex（best effort）**
 
@@ -163,7 +164,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 
 ## Skills（本仓 53 个）
 
-五组共 53 个，默认 base 33 个；科研／算法研究 10 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择、默认安装，Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
+五组共 53 个，默认 base 33 个；科研／算法研究 10 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择档位（默认 `core`），Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
 
 ### 工程技能
 
@@ -310,7 +311,7 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 
 | Skill | 用途 |
 |---|---|
-| `personal-ui-taste` | 内容驱动的设计伙伴：主动推荐结构/叙事/交互，编排外部设计方法，以有范围的个人反馈校准 |
+| `personal-ui-taste` | 分工路由与个人审美校准：十步流程，按界面类型与阶段调用外部设计 skill 并覆盖不适用的默认规则 |
 
 ### 科研与算法性能（research 组）
 
@@ -435,7 +436,7 @@ HTML 分支：
 | 已提炼的工程 skill | 方法随本仓维护，无执行依赖 |
 | 记忆 skill | Magic Context、claude-mem、`docs/` StrictDoc；缺一层仍可用其余层 |
 | 工作流 / 技术写作 | 无硬依赖 |
-| personal-ui-taste | 四个外部设计 skill；默认安装，按任务读取，缺失时说明降级 |
+| personal-ui-taste | 外部设计 skill（`core` 6 个默认 / `full` 11 个按需 / `skip`）；本地只留品味、分工路由、覆盖条款、参照实测与挑刺速查 |
 | research skill | PyTorch与实验执行方法；kernel-knowledge按需自行安装/阅读，Atrex等引擎仅在目标环境已就绪时使用 |
 | nju-ppt（仅ppt组） | 外部 `hugohe3/ppt-master`＋`chuspeeism/dashi-ppt-skill`（固定0.4.14）；Python 3.10+独立venv＋Node 20+独立缓存，不把第三方源码纳入本仓 |
 
@@ -444,16 +445,23 @@ HTML 分支：
 
 ### 外部设计依赖
 
-| 仓库 | 精确安装名 | 分工 |
-|---|---|---|
-| [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | `ui-ux-pro-max` | 页面结构、产品模式、UX、图表、动效与风格检索 |
-| [alchaincyf/huashu-design](https://github.com/alchaincyf/huashu-design) | `huashu-design` | 高保真、构图/叙事、动画与视觉 QA |
-| [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) | `design-taste-frontend` | 新页面视觉方法、已有页面改造审查（上游已合并 `redesign-existing-projects`） |
+按 `core`（默认 6 个）+ `full`（按需补齐另外 5 个）+ `skip` 分层选择，记住本机偏好；此前默认的 `ui-ux-pro-max` 与较重且重叠的 `unslop` 不自动安装：
 
-- **分发**：四个 setup → [skills-sync.sh](skills-sync.sh) → [skills-external.sh](skills-external.sh)。精确名字补缺，再由 `npx skills@latest update -g <第三方名字>` 更新；不使用整库 `--all`，不把本仓条目交给 npx。
-- **归属**：本仓维护工作流、个人偏好与验证过的适配经验；外部维护完整目录、配方、脚本与资源。新增能力先考虑引用依赖，重复验证后再提炼差异，不逐版拷贝上游。
+| 档位 | 仓库 | 精确安装名 | 分工 |
+|---|---|---|---|
+| `core` | [Dammyjay93/interface-design](https://github.com/Dammyjay93/interface-design) | `interface-design` | 操作台/管理台/设置页定方向与 `system.md` |
+| `core` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | `impeccable` | 诊断、挑刺、打磨、排版/色彩/布局与检测器（装后自动写入 `~/.impeccable/config.json` 关闭遥测） |
+| `core` | [anthropics/skills](https://github.com/anthropics/skills) | `frontend-design` | 新页面/阅读页通用视觉方向起点 |
+| `core` | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | `web-design-guidelines` | 发布前源码行为与无障碍契约检查 |
+| `core` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | `emil-design-eng`、`animate` | 交互细节取舍与动效编写 |
+| `full` | [alchaincyf/huashu-design](https://github.com/alchaincyf/huashu-design) | `huashu-design` | 中文高保真原型、三稿探索、幻灯片与逐屏 QA |
+| `full` | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) | `design-taste-frontend` | 营销官网/落地页体系与浏览器 gate |
+| `full` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | `review-animations`、`prototype`、`pick-ui-library` | 专项动效评审、局部多变体原型、组件库选型 |
+
+- **分发**：四个 setup／`setup.sh` → [skills-sync.sh](skills-sync.sh) → [skills-external.sh](skills-external.sh)。精确名字补缺，再由 `npx skills@latest update -g <第三方名字>` 更新；`core` 模式下跳过 `full` 扩展更新，切换档位或移出默认不卸载已有本地副本。不使用整库 `--all`，不把本仓条目交给 npx。
+- **归属**：本仓维护品味规则、分工路由、覆盖条款、参照实测与挑刺速查；外部维护完整目录、配方、脚本与资源。新增能力先考虑引用依赖，不逐版拷贝上游。
 - **更新**：第三方副本由上游管理，直接修改可能被覆盖；个人改动回到本仓 skill。同名本地/其他源不自动接管，保留并告警。
-- **使用**：安装后按任务读取实际入口/参考；安装 skill 不自动装浏览器/Python 包/GSAP，也不启用上游 hooks。分工和缺失处理见 [外部设计能力](skills/base/personal-ui-taste/references/external-skills.md)。
+- **使用**：安装后按任务读取实际入口/参考；安装 skill 不自动装浏览器/Python 包/GSAP，也不启用上游 hooks。`impeccable` 检测器首次运行且缺可用引擎时会按需联网下载二进制到 `~/.impeccable/bin/`。分工和冲突覆盖条款见 [外部设计分工](skills/base/personal-ui-taste/references/router.md)。
 
 ### 独立领域资源：kernel-knowledge
 
@@ -595,7 +603,7 @@ PS：上游 `install.ps1` / winget 面向零前提用户；本项目约定 Git B
 | 本地记忆插件 | 注册 `claude-mem@claude-mem-local`，自带 MCP、skills、hooks |
 | Ponytail | 官方 `ponytail@ponytail`；Node 须在启动 Codex 的 PATH 中 |
 | CodeGraph | 由 `modules/codegraph` 处理：缺则装 CLI，以 `codex mcp add` 注册；保留现有 `mcp_servers.codegraph`，各项目运行 `codegraph init` |
-| skills | 共用同步器刷新 base（漂移先备份），补装四个外部设计 skill、更新已登记第三方 |
+| skills | 共用同步器刷新 base（漂移先备份），按档位补装外部设计 skill（默认 `core`）、更新已登记第三方 |
 | Magic Context / notify | 不安装；不动原生压缩；缺 `ctx_*` 的记忆技能仅 best effort |
 
 ### 配置与共享资产安全
@@ -1189,11 +1197,12 @@ npm 缺失包在 OpenCode 启动时自动安装；已有包不会因重启自动
 
 选中 OpenCode、Pi 且同意写配置时，统一入口更新两个原生角色的默认模型：`general` 用 `codex-newapi/gpt-6.2-sol`，`explore` 用 `codex-newapi/gpt-6.1-terra`。OpenCode 只迁移这两个角色的旧默认模型值；Pi 只迁移与旧套件定义一致的角色文件。其它本机选择、项目级覆盖和主会话模型不由这项迁移改动。`--hosts none` 只同步公共项，`--plugins-only` 不更新角色。
 
-第三方由共用同步器末尾的 `skills-external.sh` 处理：先询问是否安装三个设计依赖（默认Y；`--uninstall` 清理，`SKILLS_EXTERNAL=skip` 跳过设计依赖），选中ppt仍补装 `hugohe3/ppt-master`，再按锁表更新已登记第三方。同时排除本仓来源、已合并的 `redesign-existing-projects` 与 `skills/{base,research,accel,kb,ppt}` 下的名字，避免本仓skill误交给npx更新。Dashi 与 Light-Science 两个精选入口沿用固定基线，不参加套件通用更新；Light-Science 由可选模块或其底层脚本单独补装。
+第三方由共用同步器末尾的 `skills-external.sh` 处理：按 `--profile core|full` 或 `SKILLS_EXTERNAL=core|full|skip`（兼容旧值 `install`→`core`）处理设计依赖（默认 `core` 6 个；`--uninstall` 清理，`ui-ux-pro-max` 已移出默认且不自动更新），装好 `impeccable` 后写 `~/.impeccable/config.json` 关闭匿名遥测；选中 `ppt` 仍补装 `hugohe3/ppt-master`，再按锁表更新已登记第三方。同时排除本仓来源、已合并的 `redesign-existing-projects` 与 `skills/{base,research,accel,kb,ppt}` 下的名字，避免本仓 skill 误交给 npx 更新。Dashi 与 Light-Science 两个精选入口沿用固定基线，不参加套件通用更新；Light-Science 由可选模块或其底层脚本单独补装。
 
 ```bash
-bash skills-external.sh   # 在克隆的套件根单独补装/更新第三方，不动本仓 skill 或插件配置
-bash skills-external.sh --ppt  # 另补缺ppt-master；不代替ppt组和独立Python环境准备
+bash skills-external.sh                   # 交互选择 core/full/skip 并更新已登记第三方
+bash skills-external.sh --profile full -y # 补齐完整 11 个外部设计 skill
+bash skills-external.sh --ppt             # 另补缺 ppt-master；不代替 ppt 组和独立 Python 环境准备
 ```
 
 `npx skills update` 本身只更新已登记项，不补装缺项或上游新增 skill；依赖补装仍需精确的 `add --skill`。

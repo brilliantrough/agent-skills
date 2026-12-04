@@ -57,6 +57,7 @@ modules/<名>/
 | `codegraph` | Y | pi,opencode,codex | 代码知识图谱 CLI + MCP 注册；Pi 的条目由配置模板提供。OpenCode 配置根同 setup（`OPENCODE_CONFIG_DIR` > `$XDG_CONFIG_HOME/opencode` > `~/.config/opencode`）；同时识别旧式 `mcp.codegraph` 与 `mcp.servers.codegraph`，JSON／JSONC 中已有 remote／带 `url` 的条目均保留；JSONC 需要变更时先由根 setup 归一化；不写配置的计划只装 CLI |
 | `agent-reach` | N | any | 官方只读检索 CLI + 无头浏览器；安装器来自 base 组的 `agent-reach-install` skill |
 | [`light-science`](light-science/README.md) | N | any | 需 research 组；固定版 literature-search／light-chart，不装整包或 Python／R 环境；含非商业许可资源 |
+| [`playwright-cli`](playwright-cli/README.md) | N | any | Microsoft `@playwright/cli` 与包内官方 skill（需 Node 20+）；默认复用本机浏览器，不装 MCP 或自动下浏览器 |
 
 ## 迁移节奏
 

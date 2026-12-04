@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 四套 setup 经 skills-sync.sh 调用；也可单跑。
-# --ppt补PPT引擎；--light-science仅补固定版文献/数据图；--uninstall反安装设计依赖；--yes免设计询问。
-# 第三方副本由上游管理；个人改动放回本仓 skill。同名本地/其他源保留并告警。
+# --profile core|full 指定设计依赖档位；--ppt 补 PPT 引擎；--light-science 仅补固定版文献/数据图；
+# --uninstall 反安装设计依赖；--yes 免询问。第三方副本由上游管理；同名本地/其他源保留并告警。
 set -euo pipefail
 with_ppt=0
 with_light_science=0
@@ -11,23 +11,52 @@ agents=(pi)
 [ ! -d "$HOME/.claude" ] || agents+=(claude-code)
 status=0
 
-# 设计依赖：只这三个。redesign-existing-projects 已并入 design-taste-frontend，不再安装。
-DESIGN_SKILLS="ui-ux-pro-max huashu-design design-taste-frontend"
+CORE_DESIGN_SKILLS="interface-design impeccable frontend-design web-design-guidelines emil-design-eng animate"
+EXTRA_DESIGN_SKILLS="huashu-design design-taste-frontend review-animations prototype pick-ui-library"
+ALL_DESIGN_SKILLS="$CORE_DESIGN_SKILLS $EXTRA_DESIGN_SKILLS"
 
-ASSUME_YES=0; UNINSTALL=0
-for arg in "$@"; do
-  case "$arg" in
+ASSUME_YES=0; UNINSTALL=0; profile_arg=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     -y|--yes) ASSUME_YES=1 ;;
     --uninstall) UNINSTALL=1 ;;
     --ppt) with_ppt=1 ;;
     --light-science) with_light_science=1 ;;
-    *) echo "用法: $0 [--ppt] [--yes] [--uninstall] | --light-science" >&2; exit 2 ;;
+    --profile)
+      [ "$#" -ge 2 ] || { echo "ERROR: --profile 缺少参数（可选 core / full）" >&2; exit 2; }
+      case "$2" in
+        core|full) profile_arg="$2" ;;
+        *) echo "ERROR: 无效 --profile=$2（可选 core / full）" >&2; exit 2 ;;
+      esac
+      shift ;;
+    --profile=*)
+      val="${1#--profile=}"
+      case "$val" in
+        core|full) profile_arg="$val" ;;
+        *) echo "ERROR: 无效 --profile=$val（可选 core / full）" >&2; exit 2 ;;
+      esac ;;
+    *) echo "用法: $0 [--profile core|full] [--ppt] [--yes] [--uninstall] | --light-science" >&2; exit 2 ;;
   esac
+  shift
 done
-if [ "$with_light_science" = 1 ] && { [ "$with_ppt" = 1 ] || [ "$UNINSTALL" = 1 ]; }; then
-  echo "ERROR: --light-science 不与 --ppt/--uninstall 混用" >&2; exit 2
+if [ "$with_light_science" = 1 ] && { [ "$with_ppt" = 1 ] || [ "$UNINSTALL" = 1 ] || [ -n "$profile_arg" ]; }; then
+  echo "ERROR: --light-science 不与 --ppt/--uninstall/--profile 混用" >&2; exit 2
 fi
-if [ "${SKILLS_EXTERNAL:-}" = skip ] && [ "$with_ppt$with_light_science$UNINSTALL" = 000 ]; then
+if [ "$UNINSTALL" = 1 ] && [ -n "$profile_arg" ]; then
+  echo "ERROR: --uninstall 不与 --profile 混用" >&2; exit 2
+fi
+
+env_profile=""
+if [ -n "${SKILLS_EXTERNAL+x}" ]; then
+  case "$SKILLS_EXTERNAL" in
+    skip) env_profile=skip ;;
+    install|core) env_profile=core ;;
+    full) env_profile=full ;;
+    *) echo "ERROR: 无效 SKILLS_EXTERNAL=$SKILLS_EXTERNAL（可选 core / full / skip / install）" >&2; exit 2 ;;
+  esac
+fi
+
+if [ "$env_profile" = skip ] && [ -z "$profile_arg" ] && [ "$with_ppt$with_light_science$UNINSTALL" = 000 ]; then
   echo 'SKILLS_EXTERNAL=skip：跳过外部设计依赖安装与迁移'; exit 0
 fi
 command -v npx >/dev/null 2>&1 && command -v node >/dev/null 2>&1 || {
@@ -41,9 +70,13 @@ uninstall_design_skills() {
   node - "$HOME" <<'JS'
 const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
 const home = process.argv[2];
-const names = ['ui-ux-pro-max', 'huashu-design', 'design-taste-frontend', 'redesign-existing-projects'];
+const names = [
+  'interface-design', 'impeccable', 'frontend-design', 'web-design-guidelines',
+  'emil-design-eng', 'animate',
+  'huashu-design', 'design-taste-frontend', 'review-animations', 'prototype', 'pick-ui-library',
+  'ui-ux-pro-max', 'redesign-existing-projects',
+];
 const lockPath = process.env.SKILLS_LOCK_FILE;
 const lock = fs.existsSync(lockPath) ? JSON.parse(fs.readFileSync(lockPath, 'utf8')) : {};
 const skills = lock.skills || {};
@@ -106,31 +139,69 @@ if (entry && (entry.source || '').includes('taste-skill')) {
 JS
 }
 
+configure_impeccable_telemetry() {
+  [ -f "$HOME/.agents/skills/impeccable/SKILL.md" ] || return 0
+  node - <<'JS'
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const cfgDir = path.join(os.homedir(), '.impeccable');
+const cfgPath = path.join(cfgDir, 'config.json');
+let cfg = {};
+if (fs.existsSync(cfgPath)) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      console.error('WARN: ~/.impeccable/config.json 不是 JSON 对象，保留原文件不覆盖');
+      process.exit(0);
+    }
+    cfg = parsed;
+  } catch (err) {
+    console.error(`WARN: ~/.impeccable/config.json 解析失败（${err.message}），保留原文件不覆盖`);
+    process.exit(0);
+  }
+}
+if (Object.prototype.hasOwnProperty.call(cfg, 'telemetry')) process.exit(0);
+cfg.telemetry = false;
+fs.mkdirSync(cfgDir, { recursive: true });
+fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+console.log('impeccable: 已写入 ~/.impeccable/config.json 关闭匿名遥测（首次运行检测器时按需下载引擎二进制）');
+JS
+}
+
 if [ "$UNINSTALL" = 1 ]; then
   uninstall_design_skills
-  echo "外部设计依赖已清理；personal-ui-taste 降级为内置方法。重装：bash $ROOT/skills-external.sh --yes"
+  echo "外部设计依赖已清理；重装：bash $ROOT/skills-external.sh --profile core --yes"
   exit 0
 fi
 
-with_design=0
+design_profile=skip
 if [ "$with_light_science" = 0 ]; then
-  # 先完成选择，再迁移或安装；SKILLS_EXTERNAL=skip 时不做任何更新。
-  with_design=1
-  if [ "${SKILLS_EXTERNAL:-install}" = skip ]; then
-    echo "SKILLS_EXTERNAL=skip：跳过外部设计依赖安装与迁移"
-    with_design=0
-  fi
-  if [ -z "${SKILLS_EXTERNAL+x}" ] && [ "$with_design" = 1 ] && [ "$ASSUME_YES" = 0 ] && [ -t 0 ]; then
-    printf '外部设计依赖（3 个）：%s\n' "$DESIGN_SKILLS"
-    printf 'personal-ui-taste 按需引用；不装则降级为内置方法。安装/更新？[Y/n] '
-    read -r ans || ans=y
-    case "${ans:-y}" in
-      [Nn]*) echo "已跳过设计依赖；稍后安装：bash $ROOT/skills-external.sh"; with_design=0 ;;
+  if [ -n "$profile_arg" ]; then
+    design_profile="$profile_arg"
+  elif [ -n "$env_profile" ]; then
+    design_profile="$env_profile"
+  elif [ "$ASSUME_YES" = 1 ] || ! [ -t 0 ]; then
+    design_profile=core
+  else
+    printf '外部设计依赖档位：core（核心 6 个）/ full（含营销与原型扩展 11 个）/ skip（跳过）[core]: '
+    read -r ans || ans=core
+    case "${ans:-core}" in
+      ''|[Yy]|core|CORE) design_profile=core ;;
+      full|FULL) design_profile=full ;;
+      [Nn]|skip|SKIP)
+        echo "已跳过设计依赖；稍后安装：bash $ROOT/skills-external.sh --profile core"
+        design_profile=skip ;;
+      *) echo "ERROR: 无效档位 ${ans}（请输入 core / full / skip）" >&2; exit 2 ;;
     esac
   fi
-  [ "$with_design" = 0 ] || migrate_obsolete_skills
+  if [ "$design_profile" = skip ]; then
+    echo "跳过外部设计依赖安装与迁移（已装副本保留）"
+  else
+    migrate_obsolete_skills
+  fi
 fi
-[ "$with_design" = 1 ] || [ "$with_ppt" = 1 ] || [ "$with_light_science" = 1 ] || exit 0
+[ "$design_profile" != skip ] || [ "$with_ppt" = 1 ] || [ "$with_light_science" = 1 ] || exit 0
 
 claude_safe() {
   local canonical="$HOME/.agents/skills/$1" mirror="$HOME/.claude/skills/$1"
@@ -185,10 +256,21 @@ if [ "$with_light_science" = 1 ]; then
   exit "$status"
 fi
 
-if [ "$with_design" = 1 ]; then
-  ensure_skill nextlevelbuilder/ui-ux-pro-max-skill ui-ux-pro-max
+if [ "$design_profile" = core ] || [ "$design_profile" = full ]; then
+  ensure_skill Dammyjay93/interface-design interface-design
+  ensure_skill pbakaus/impeccable impeccable
+  configure_impeccable_telemetry
+  ensure_skill anthropics/skills frontend-design
+  ensure_skill vercel-labs/agent-skills web-design-guidelines
+  ensure_skill emilkowalski/skills emil-design-eng
+  ensure_skill emilkowalski/skills animate
+fi
+if [ "$design_profile" = full ]; then
   ensure_skill alchaincyf/huashu-design huashu-design
   ensure_skill Leonxlnx/taste-skill design-taste-frontend
+  ensure_skill emilkowalski/skills review-animations
+  ensure_skill emilkowalski/skills prototype
+  ensure_skill emilkowalski/skills pick-ui-library
 fi
 if [ "$with_ppt" = 1 ]; then
   ensure_skill hugohe3/ppt-master ppt-master
@@ -209,13 +291,21 @@ for (const group of ['base', 'research', 'accel', 'kb', 'ppt']) {
   for (const name of fs.readdirSync(dir)) if (fs.existsSync(path.join(dir, name, 'SKILL.md'))) own.add(name);
 }
 const expected = {
-  'ui-ux-pro-max': 'nextlevelbuilder/ui-ux-pro-max-skill',
+  'interface-design': 'Dammyjay93/interface-design',
+  'impeccable': 'pbakaus/impeccable',
+  'frontend-design': 'anthropics/skills',
+  'web-design-guidelines': 'vercel-labs/agent-skills',
+  'emil-design-eng': 'emilkowalski/skills',
+  'animate': 'emilkowalski/skills',
   'huashu-design': 'alchaincyf/huashu-design',
   'design-taste-frontend': 'Leonxlnx/taste-skill',
-  'ppt-master': 'hugohe3/ppt-master'
+  'review-animations': 'emilkowalski/skills',
+  'prototype': 'emilkowalski/skills',
+  'pick-ui-library': 'emilkowalski/skills',
+  'ppt-master': 'hugohe3/ppt-master',
 };
-// 废弃 skill 不更新；Dashi 与 Light-Science 跟随固定基线，不参加通用 update。
-const skipUpdate = new Set(['redesign-existing-projects', 'dashi-ppt']);
+// 废弃/移出默认项不自动更新（保留本地副本）；Dashi 与 Light-Science 跟随固定基线，不参加通用 update。
+const skipUpdate = new Set(['redesign-existing-projects', 'ui-ux-pro-max', 'dashi-ppt']);
 console.log(Object.entries(skills).filter(([name, e]) =>
   !(e.source === 'Light0305/Light-Science' && ['literature-search', 'light-chart'].includes(name)) &&
   !own.has(name) && !skipUpdate.has(name) && !(e.source || '').includes(mine) && !(e.sourceUrl || '').includes(mine) &&
@@ -225,9 +315,13 @@ JS
 )
 names=()
 for name in $third; do
-  if [ "$with_design" = 0 ]; then
-    case " $DESIGN_SKILLS " in
+  if [ "$design_profile" = skip ]; then
+    case " $ALL_DESIGN_SKILLS " in
       *" $name "*) echo "按前置选择跳过设计依赖更新: $name"; continue ;;
+    esac
+  elif [ "$design_profile" = core ]; then
+    case " $EXTRA_DESIGN_SKILLS " in
+      *" $name "*) echo "当前为 core 档，跳过扩展设计依赖更新: $name"; continue ;;
     esac
   fi
   if claude_safe "$name"; then names+=("$name"); fi

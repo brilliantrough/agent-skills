@@ -54,7 +54,55 @@
 
 ## 已确认记录
 
-> 以下条目是**历史证据**，不是现行规范。旧条目里的数值、材质写法与拨盘基线可能已被后续版本取代；冲突时以 [preferences.md](references/preferences.md)（规则）、[material.md](references/material.md)（材质）与 [motion.md](references/motion.md)（交互）为准。保留日志是为了说明“为什么变成现在这样”与跨机器合并，不用于拄写法。
+> 以下条目是**历史证据**，不是现行规范。旧条目里的数值、材质写法与拨盘基线可能已被后续版本取代；冲突时以 [preferences.md](references/preferences.md)（规则）、[overrides.md](references/overrides.md)（覆盖条款）与 [router.md](references/router.md)（分工）为准。保留日志是为了说明“为什么变成现在这样”与跨机器合并，不用于拄写法。
+
+### 2026-12-04 · 桌面验收视口 1920×1080 与就地轻量浏览器取用 · v5.3.1
+
+- 状态：Confirmed（用户明确说明在 4K 显示器 200% 缩放下日常等效 1080P，要求不再默认按 1440 验收；浏览器核验工具按项目/当前机器现场按需安装，不预装进套件）
+- 规则：新增 T29
+- 变化与原因：旧文档未约定桌面截图视口（容易按 1440 验收导致实际观看比例脱节）及缺交互态截图工具时的处理。本轮将桌面默认验收视口明确为 `1920×1080` 并兼顾窄屏；套件安装包不预设重型浏览器依赖，需要交互态截图时按环境就地复用或现场安装轻量 CLI（复用系统 Chrome）
+- 参考：[SKILL.md](SKILL.md)、[checklist.md](references/checklist.md)、[preferences.md](references/preferences.md)、[patterns.md](patterns.md)
+
+### 2026-12-04 · 现代原语底座、多主题切换、审美主体性与动效校准 · v5.3.0
+
+- 状态：Confirmed（用户基于 6 套交互式现代基准对比页确认：采纳现代原语底座、支持多主题切换、保持对陈旧裸 HTML 的审美主体性并主动提议替换、放松主按钮至纯色扁平/品牌蓝/轻高光并存、确认约 `0.7×` 动效节奏）；展示页与海报候选色系（瑞士红黑、建筑刊物）记为 Candidate（T28）
+- 规则：就地更新 T16（允许纯色扁平与品牌蓝主按钮，不再排斥纯色按钮）；新增 T25–T28
+- 变化与原因：旧版 T16 排斥纯色扁平主按钮且兜底起点仍保留 `#f7f8fa` 冷灰，易与 Linear / Vercel / T3 Code 现代基线冲突；旧 `SKILL.md` 缺少针对裸 HTML＋散乱手写 CSS 的升级闸门，导致 Agent 盲从旧丑样式叠补丁。本轮写入现代原语底座优先、单语义 token 多主题切换，并在 `overrides.md` 明确“保留现有风格”仅限现代原语底座
+- 参考：[SKILL.md](SKILL.md)、[preferences.md](references/preferences.md)、[overrides.md](references/overrides.md)、[router.md](references/router.md)
+
+### 2026-12-03 · 移除旧模板资产与外部依赖分层 · v5.2.0
+
+- 状态：Confirmed（用户决定删除本地旧模板与皮肤资产，将外部依赖分为 `core` + `full` + `skip`，移出较重的 `ui-ux-pro-max` 与 `unslop` 默认安装，保留 35 条挑刺速查，安装 `impeccable` 时自动关闭匿名遥测）
+- 变化：删除 `themes/`（10 份）与 `assets/ui-lab/`（演示页与字体包）；将原 `themes/README.md` 的反感清单并入 `references/preferences.md`；`references/router.md` 标明 `core`（6 个默认）与 `full`（+5 个按需扩展）及移出默认项；`SKILL.md` 第 6 步改为直接在目标项目真实数据密度下制作五控件样条
+- 脱敏与清理：将 v5.0 / v5.1 记录中的项目专有名词、服务器路径与主机名泛化，清理历史记录中指向已删目录的失效链接
+- 参考：[router.md](references/router.md)、[preferences.md](references/preferences.md)、[checklist.md](references/checklist.md)
+
+### 2026-12-03 · 明亮管理台配色：锌灰方向 · v5.1.0
+
+- 状态：Confirmed（方向，Scoped：只对某明暗双主题紧凑管理台当前的明亮主题）；具体色值是 Candidate。用户原话：“我比较喜欢这里的锌灰，可以按照这个来进行优化。”
+- 范围：该紧凑管理台的明亮主题；不推广到其他紧凑管理台；深色模式不变
+- 做法：先用示例数据出三个方向的真实样条（现状、锌灰、石板、墨色），拼成一张对照图让用户选；锌灰参考 T3 Code 实测值调配（见 [measured/t3-code.md](references/measured/t3-code.md)），行线和状态色是本例自己定的
+- 教训：对比度要按实际底色算。两轮独立复核各抓到一处漏测——筛选框占位文字压在标签底上、悬停行上的绿色状态标签压在状态底加行底上，首版都低于 4.5:1；调深弱文字和成功色后通过
+- 落地：该管理台明亮主题的 token 块；回归断言加在它现有的界面冒烟检查里
+
+### 2026-12-03 · v5：分工表、覆盖条款、挑刺清单与项目设计文件 · v5.0.0
+
+- 状态：Confirmed（用户 2026-12-03 决定：方法交给外部 skill，本 skill 只记品味、分工、覆盖条款和细节；不做「外部缺失」时的替代方案；套件安装清单由主工作副本统一合入）
+- 依据：同日调研 18 个开源仓库和 3 个已安装副本，经四轮独立事实核对
+- 变化：`SKILL.md` 改为十步流程；新增 `references/router.md`（分工表，并入原 external-skills.md 的安装说明）、`references/overrides.md`（对外部 skill 的覆盖条款）、`references/checklist.md`（35 条挑刺清单）、`references/project-design-file.md`（项目 DESIGN.md 结构）；design-philosophy、style-menu、material、motion、visual-craft 不再从入口引用
+- 试验与决定：试用 frontend-design、interface-design、impeccable、web-design-guidelines、unslop 与 Emil 的五个 skill；随后确定删除 v4 的自造方法论五份（design-philosophy、style-menu、material、motion、visual-craft）
+- 参考：[router.md](references/router.md)、[overrides.md](references/overrides.md)、[checklist.md](references/checklist.md)
+
+### 2026-12-03 · 紧凑管理后台：T3 Code / Orca 风格、胶囊标签与下拉 · v4.2.0
+
+- 状态：Confirmed（T19–T24 均为用户原话里的要求；形状、排版与操作布局获认可：“起码元素块的形状排版、界面的操作排版，都已经比较好了”）；下拉动效是用户提议的可试方向；S05 里标注“本例做法”的是 Candidate；这一版的明亮模式配色 Open
+- 场景与操作：新增 S05；新增 T19–T24；症状索引补充并拆分；控件起点补三条指向；T18 就地注明紧凑管理台的例外
+- 范围：T19 的参考系适用于全部界面；T20–T24 只适用于同类紧凑管理台（表格、标签、筛选、弹窗、下拉），本例是明暗双主题
+- 证据（用户原话短摘）：字体——“我看字体好像是 Inter”“你就正常的用 geist 之类的字体”“这个 Mono 版本的不好看”；形状与字号——“把它们的边角调成圆形”“调小 1px 2px 左右我觉得比较合适”“我不喜欢一个元素框里面，字体太大把元素框基本占满了”；操作——“孤零零的汉字放在那里，没有看起来想要的按钮字样”“删除的按钮这个最好放在更多下面”，六点拖动柄“很丑陋”；表格——“设置成横向的表格信息栏目多一点”；下拉——“非常的单调”“突然就莫名其妙的块很大起来了”“元素排布就非常的优雅，交互逻辑很清晰好看”；参考系——六轮界面反馈里三轮、加上本次总结共四次点名 T3 Code 与 Orca，并提到 New API
+- 过程教训：第一版把数据文字做成等宽字体，重犯了 T02 早已否决的“代码块感”；裸文字操作和点阵拖动柄是第 2 轮的新反馈。可见的会话记录里没有打开过 preferences.md，只读取了本 skill 的字体素材。处理：做界面前先加载本 skill 并读对应场景；参考系先做成真实控件再铺到各页
+- 认可边界：胶囊两端全圆与线条强弱分级，Inter 用于界面文字、Geist Sans 用于数据文字的分工，焦点环减淡，命中片段加重，120ms 展开动效，深色下的配色语义，侧栏三组分法，都是 Agent 提出并实现的方案；用户看后未再提出异议，也未逐项认可，只记在 S05 的“本例做法”。下拉动效来自用户第 5 轮“是否可以放些下拉框的动态效果”的提议，记为可试方向，120ms 展开是 Agent 选的落点。这一版的明亮模式配色明确未认可
+- 变化与原因：T18 的“系统字体栈优先”“胶囊只给一次性强动作”在紧凑管理台有例外（T20、T21），其他场景不变；新增参考系、字体、框与分隔线、操作控件、表格、下拉六条规则
+- 参考：[S05](scenarios/admin-console.md)、[preferences.md](references/preferences.md)
 
 ### 2026-10-27 · 外部设计依赖收细到三个，改为询问式安装 · v4.1.0
 
@@ -102,7 +150,7 @@
 - 外部方法：`taste-skill` 的 `tells.md` 是带日期的陈词表，其第三波明确点名“奶油米色 + 陶土”是 2026 最可辨认的生成外观；`huashu-design` 的 `apple-gallery-showcase.md` 亦自述“暖米白+陶土正是 2026 AI 默认外观第一条”。两者均只借方法，不搬其禁令
 - 规则：新增 T16 材质与按钮、T17 现代感与交互密度、T18 苹果式排版；新开“已陈旧”清单，把奶油+陶土、bento 当苹果风、满页玻璃、紫渐变降为局部参考
 - 判定：三拨盘加第四档 `MATERIAL`，浅色工作台基线改为 3/3/6/5；“材质档不等于越高越高级”
-- 变化：新增 [material.md](references/material.md)（四层配方、海拔阶梯、锃亮按钮状态矩阵、磨砂剂量、塑料感诊断、取样式验收）；重写 [motion.md](references/motion.md)（状态矩阵、按下 90–120ms、四档曲线与弹簧、`@starting-style`/scroll-driven/View Transitions、性能与降级）；新增主题 [cupertino](themes/cupertino.md) 与可运行 [cupertino.css](assets/ui-lab/themes/cupertino.css)，已注册进 ui-lab 主题表
+- 变化：新增 material.md（已删除）（四层配方、海拔阶梯、锃亮按钮状态矩阵、磨砂剂量、塑料感诊断、取样式验收）；重写 motion.md（已删除）（状态矩阵、按下 90–120ms、四档曲线与弹簧、`@starting-style`/scroll-driven/View Transitions、性能与降级）；新增主题 cupertino（已移除）与可运行 cupertino.css（已移除）
 - 旧内容处理：`paper-cream` 不删除——它来自用户当初指定 Claude 文档站观感，属已确认的局部场景；改为“仅限阅读向 + 标注陈旧 + 不再作高级感默认”。`bento` 保留布局手法定位，撤销“苹果风”表述。`aurora-glass` 保留但限浮起层并降量
 - 边界：锃亮只给一屏一个主操作，不做满页渐变；不复制 macOS 窗口控件；材质配方已经计算样式实测（5 层阴影、`.5px` 环、按下换内影），但**整体观感未获用户目验**，不写成 Confirmed
 
@@ -217,32 +265,32 @@
 
 - 状态：Confirmed（用户对比实验后的整体美术方向验收）。
 - 证据：用户构建对照实验——以 skill 全部工作元素为内容，将 Anthropic frontend-design、UI/UX Pro Max、Bencium 三个外部 skill 的风格制成 8 份同构对比页（含旧基线对照），逐页目验后反馈："大多数都比 baseline 好看"、"字体都比 baseline 好看"、"卡片都比较舒适"；并明确指出旧 skill"更多强调内容如何呈现，没有关于风格美观上的调整"，要求把美术风格补进 skill。
-- 场景与操作：新增 [themes/](themes/README.md) 风格层（README + 6 主题），与内容呈现层（本文件骨架 + scenarios/）分层；SKILL.md 视觉落地基线修订（字体管控、亮蓝 accent、灰蒙卡片），T08 补充灯带亮度要求，新增「美术风格层」一节。
+- 场景与操作：新增 themes/（已移除）风格层（README + 6 主题），与内容呈现层（本文件骨架 + scenarios/）分层；SKILL.md 视觉落地基线修订（字体管控、亮蓝 accent、灰蒙卡片），T08 补充灯带亮度要求，新增「美术风格层」一节。
 - 验收结论（逐主题）：modern-saas 状态灯带全场最佳（"颜色很亮，很鲜艳"）设为灯带标杆与工作型界面默认主题；bespoke/bento/swiss 挑不出毛病；aurora-glass 多色渐变背景被否决（"看着别扭"），去渐变留玻璃后认可；soft-ui "太亮刺眼"，降亮后复验待定；layered 按钮被否决（无边界纯阴影），不单独成主题，四级海拔阴影降为可借技法。
 - 变化与原因：从"只有内容组织规则、美术无管控"到"骨架/皮肤分层"——结构按场景定，皮肤按 themes/ 索引选；反感清单（渐变背景、刺眼高亮、无边界按钮、灰蒙无字体管控）适用于一切新设计。
-- 范围：认可的是这批主题在对比页中的美术处理；单个主题落到真实项目后的细节仍需用户目验，不推定全部组件细节已确认。对比实验室留在开发机 `agent-skills/.ui-style-lab`（本地忽略不分发），可移植记录以 themes/ 各 md 的 tokens 为准。
+- 范围：认可的是这批主题在对比页中的美术处理；单个主题落到真实项目后的细节仍需用户目验，不推定全部组件细节已确认。可移植记录曾保存在 themes/ 各 md 中（v5.2 已移除，反感清单并入 preferences.md）。
 
 ### 2026-10-04 · 开工询问分寸（grilling）· v1.16.0
 
 - 状态：Confirmed（用户明确要求的行为约束）。
 - 证据：用户要求"添加一个询问环节……让用户来选择使用哪一个风格，选项里面说明一下每个风格的特点"，并指出开工前的简单合理询问与 quick-do/steady-do/plan-brief 的 grilling 理念一致；同时明确分寸——"网页这里不用过度繁杂的询问……用户指明的网页改动一般都比较具体，在比较明确的情况下不进行询问也是正常可以的，避免不必要的复杂度"，要求把该行为约束固化进 skill。
-- 场景与操作：SKILL.md 工作方式新增「询问分寸」表——平地起高楼问内容基本面 + 风格选择，明确改动不问直接做，中间态只问一个；themes/README.md 用法改为新页面开工先询问，并新增「风格选择询问模板」（六主题一句特点 + 倾向场景，modern-saas 默认推荐）。
+- 场景与操作：SKILL.md 工作方式新增「询问分寸」表——平地起高楼问内容基本面 + 风格选择，明确改动不问直接做，中间态只问一个；themes/README.md（已移除）用法改为新页面开工先询问，并新增「风格选择询问模板」（六主题一句特点 + 倾向场景，modern-saas 默认推荐）。
 - 变化与原因：从"沉默自动选皮肤"到"新页面先问一次"，避免风格选错后返工；同时守住不过度询问、不打断明确任务的分寸。
 
 ### 2026-10-04 · 主题落地方式：token 化、默认单主题、切换器三情形 · v1.17.0
 
 - 状态：Confirmed（用户认可 Agent 论证后的结论）。
 - 证据：用户问"做成主题模板 + 页面内切换，Agent 工作量会几何倍增大吗"；Agent 用对比实验室实证（一份 shell.js 结构 + base.css 契约 + 8 份各约 150 行的主题 CSS）说明：token 架构下代码边际成本很低，但验收成本随主题数线性增长，且为多主题兼容而设计会稀释单主题调校。用户确认"添加这个"。
-- 场景与操作：themes/README.md 新增「落地方式与切换器」——主题一律 token 化落地；默认只落地所选一套不挂切换器；仅选择期对比、多用户页面、明暗双主题三种情形做运行时切换器；开工询问不为此加问题。SKILL.md 美术风格层加对应指针。
+- 场景与操作：themes/README.md（已移除）新增「落地方式与切换器」——主题一律 token 化落地；默认只落地所选一套不挂切换器；仅选择期对比、多用户页面、明暗双主题三种情形做运行时切换器；开工询问不为此加问题。SKILL.md 美术风格层加对应指针。
 - 变化与原因：防止 Agent 以后每个页面都默认挂主题切换器（仪式大于价值），同时保住"换皮肤永远便宜"的架构前提。
 
 ### 2026-10-04 · 纳入 shadcn 风格与六个参考源，收窄亮蓝约束 · v1.18.0
 
 - 状态：Confirmed（参考方向、主题共存与选择方式）；新主题的具体 tokens、字体配对及组件实现尚未逐项目验。
 - 证据：用户明确“亮蓝只是我的其中一个品味”，看到 shadcn “更喜欢这种设计”，要求“绝对要纳入进来”“可以放在询问选项里面”；认可六个仓库，并希望已有主题吸收其特色。早期粗略描述不能限制后来更明确的参考。
-- 范围：新增 [shadcn-neutral](themes/shadcn-neutral.md)正式主题方向；新页面询问时优先推荐，已有主题并存，已有产品继续沿用选定风格。
+- 范围：新增 shadcn-neutral（已移除）正式主题方向；新页面询问时优先推荐，已有主题并存，已有产品继续沿用选定风格。
 - 规则修订：收窄 v1.15.0 的跨主题亮蓝/辉光要求和 v1.16.0 的固定 modern-saas 推荐；T01 强调色随主题，T08 保留鲜明可辨的状态信号，动效按主题选择。灰蒙旧基线的否决不扩大为否决中性灰；纯阴影按钮问题不扩大为禁用清楚的 ghost/文字按钮。
-- 吸收路径：[visual-craft.md](references/visual-craft.md)记录 shadcn 组件状态与比例、Radix 用途色阶、Stats 摘要层级、Simple Icons 品牌识别、Fontsource 字体交付、Markdown Badges 紧凑标签；themes/README 为各主题列出精修落点。
+- 吸收路径：visual-craft.md（已删除）记录 shadcn 组件状态与比例、Radix 用途色阶、Stats 摘要层级、Simple Icons 品牌识别、Fontsource 字体交付、Markdown Badges 紧凑标签；themes/README（已移除）为各主题列出精修落点。
 - 实现分寸：优先复用技术栈，按实际需求采用成熟组件与素材；不一概拒绝新增依赖，也不因认可参考源就整套安装。骨架可按更好的操作路径演进，本轮以视觉做法为重点。
 - 证据边界：用户明确喜欢的外部视觉参考可直接进入正式选择；Agent 自选数值与未展示实现不能写成用户已验收。此次更新为 skill 规则与参考指南，未声称完成新的页面对比实验。
 
@@ -250,7 +298,7 @@
 
 - 状态：Confirmed（用户要求补充具体 artifacts 并更新实验室）；新版各主题具体呈现为 Candidate，待本轮目验
 - 证据：用户质疑仅有文字能否稳定复现组件细节，要求在本地放 artifacts，并更新 UI lab 查看效果
-- 范围：[assets/ui-lab/](assets/ui-lab/README.md) 成为唯一维护源；七套主题、旧基线及阴影技法对照，默认 shadcn-neutral
+- 范围：assets/ui-lab/（已移除）成为唯一维护源；七套主题、旧基线及阴影技法对照，默认 shadcn-neutral
 - 复用入口：组件 → CSS/JS 索引、主题 tokens、离线字体、品牌与操作图标；来源和许可随目录保存。Agent 按需读具体实现，再适配现有项目
 - 中文与数字：主题栈中文回退改为 Noto Sans SC（思源黑体）优先、系统字体兜底；实验室随页携带其变量切片（101 份 unicode-range 字集，按需下载）。拉丁与数字仍由 Inter/Nunito/IBM Plex 携带；Apple 苹方为系统专有不可随包，保留在回退链
 - 示例交互：搜索与节点/数据集筛选、曲线焦点与锁定、队列排序、新建演示记录、详情与 CSV 导出；数据为演示内容，不承诺后端或持久化
@@ -270,7 +318,7 @@
 - 状态：Confirmed（用户对四项方案选择的确认）；文档与实现待用户目验
 - 证据：用户指出“当前这些其实把框架定的过于死板了……从设计哲学的角度思考可以进行怎样的 UI 设计”，并要求调研三个第三方仓库（ui-ux-pro-max-skill、huashu-design、taste-skill）与 code.claude.com/docs 的观感，指定用米色做一套主题。Agent 克隆三个仓库并读其 SKILL.md 与关键 references；用真实 Chrome 抓 code.claude.com/docs 的 computed style 得线上实测值（canvas #faf9f5 / 米面 #f5f4ed / 线 #e8e6dc / 正文 #141413 / 次文 #73726c / 陶土 #c96442 / 辅助蓝 #1b67b2，标题衬线 + 正文无衬线，正文测宽 689px）
 - 决策：混合落地——数据类整装引用（`npx skills add` 装 `ui-ux-pro-max` 与 `huashu-design`），与我们的审查层重叠最大的 taste-skill 只提取判定逻辑；personal-ui-taste 单体进化、内部分层；米色主题按 Claude 原味（含衬线标题）做；动效与视觉 QA 脚本放第二波
-- 变更：新增 [references/design-philosophy.md](references/design-philosophy.md)（六步顺序、三拨盘、真系统 vs 审美方向、反 AI 味清单、八维审查协议、与外部 skill 的分工）与 [references/style-menu.md](references/style-menu.md)（三个方向的出法、色彩推导三步、四种骨架、十六种风格条目）；新增 paper-cream 主题（CSS + 文档 + 随包思源宋体变量切片 ×101）；新增 [assets/ui-lab/structures.html](assets/ui-lab/structures.html) 结构菜单页（同内容 × 四骨架 × 可叠主题）；SKILL.md 加入“先定决策，再选皮肤”一节与外部 skill 引用
+- 变更：新增 references/design-philosophy.md（已删除）（六步顺序、三拨盘、真系统 vs 审美方向、反 AI 味清单、八维审查协议、与外部 skill 的分工）与 references/style-menu.md（已删除）（三个方向的出法、色彩推导三步、四种骨架、十六种风格条目）；新增 paper-cream 主题（CSS + 文档 + 随包思源宋体变量切片 ×101）；新增 assets/ui-lab/structures.html（已移除）结构菜单页（同内容 × 四骨架 × 可叠主题）；SKILL.md 加入“先定决策，再选皮肤”一节与外部 skill 引用
 - 变化与原因：此前 skill 只有场景规则与皮肤库，缺“该做成什么样”的判定层，导致默认落到侧栏+卡片+曲线的单一形式；反 AI 味与审查清单过去散在 themes/README 的“反感清单”里，覆盖面不够
 - 边界：思源宋体使 ui-lab 字体体积由 4.8MB 增至 11MB；结构菜单是新增演示页，不替换现有实验室；外部 skill 的规则与本 skill 冲突时以本 skill 为准（记在分工表里）
 
@@ -280,7 +328,7 @@
 - 证据：用户说 Modern SaaS“全是黑的”，样板还没有 shadcn 的简洁、优雅、现代感；要求用 taste-skill 审查，并追问动效在哪里体现
 - 审查：按 taste-skill 的 redesign 审查维度检查源码与真实截图；主 skill 自限于落地页/作品集，不把其中字体、纹理和破格排版指令照搬到数据工作台。新版大片黑底来自 `--side-bg` 被当全页底色，透明主区借到了导航色
 - 变化：区分画布/侧栏/主区角色；Modern SaaS 改浅色亮蓝，保留此前局部认可的鲜明灯带；shadcn/纸面/亮蓝的总览改开放式读数，删无数据意义的小波形；队列去逐行套框，同指标分类柱共用一色；纸面衬线仅用于展示标题
-- 交互：新增 [动效体验](assets/ui-lab/index.html#motion) 与 [动效口径](references/motion.md)，菜单/弹层 160ms、内容切换 180ms，减少动态效果时即时切换；结构页补实筛选、搜索、空态、完整详情与导出，窄屏可由表格选运行查看下方详情
+- 交互：新增 动效体验（assets/ui-lab/，已移除）与 动效口径（motion.md，已删除），菜单/弹层 160ms、内容切换 180ms，减少动态效果时即时切换；结构页补实筛选、搜索、空态、完整详情与导出，窄屏可由表格选运行查看下方详情
 - 规则：新增 T13；工作型拨盘基线收敛为 3/3/6；“反 AI 味”由僵硬禁令改为按任务审查，中性字体/平色/普通网格不因常见而被否决
 - 边界：本次仅产品短反馈，不补宣传片级编排或新增视觉 QA 工具；运行、截图与静态检查不代表用户已认可替代设计
 
@@ -306,7 +354,7 @@
 - 规则：新增 T15；主入口按目的读题、查证、推荐、设计、实证。旧 T01–T14、症状索引与控件数值移到 references/preferences.md 按需读取，保留真实反馈，不推广局部模板
 - 变化：四种工作骨架与本地主题降为样本；展示/阅读/比较可用章节、关键主图、同对象重排、差异高亮等。统一视觉语言不等于统一构图，3/3/6 不再是全部页面的默认值
 - 外部方法：ui-ux-pro-max 不只查颜色，也查 product/landing/ux/chart/gsap；taste-skill 提取正向模式词汇，huashu-design 提取内容立意、静态关键帧与构图节奏。不照搬强制三方向门或落地页禁令
-- 参考：[设计探索](assets/ui-lab/design-exploration.html)；中性/米色两表面，同演示数据，列表/流程切换、自然滚动过程联动、详情弹层。原生实现、不复制第三方代码、不重做已满意的业务样板
+- 参考：设计探索（assets/ui-lab/，已移除）；中性/米色两表面，同演示数据，列表/流程切换、自然滚动过程联动、详情弹层。原生实现、不复制第三方代码、不重做已满意的业务样板
 - 取代范围：v1.16/v1.18 的固定主题选择策略、v2.0 的“外部只取素材”和四骨架选择上限、v2.1 的全页低动效推断；历史记录保留，当前以 v3 主流程与适用反馈为准
 - 边界：主动建议不等于擅自扩大局部任务；技术/行为检查不代表新演示已获审美认可
 
@@ -314,7 +362,7 @@
 
 - 状态：Confirmed（用户授权默认安装四个设计 skill，并随 setup 跟随上游）
 - 证据：用户希望本套件维护工作流与提炼后的哲学，完整方法、目录/脚本/资产通过外部 skill 引用，不为融合而复制维护
-- 分工：本 skill 负责读题、适配与个人反馈；UI/UX Pro Max 负责检索，Huashu 负责高保真/叙事/QA；Taste 两个实际入口 design-taste-frontend、redesign-existing-projects 负责新建与改造。完整路由见 references/external-skills.md
+- 分工：本 skill 负责读题、适配与个人反馈；UI/UX Pro Max 负责检索，Huashu 负责高保真/叙事/QA；Taste 两个实际入口 design-taste-frontend、redesign-existing-projects 负责新建与改造。完整路由见 references/external-skills.md（v5 已并入 router.md）
 - 分发：三个 setup 共用 skills-sync.sh → skills-external.sh；精确名字补缺、锁表过滤本仓后更新第三方，不整库全装。同名本地/其他源保留并告警；第三方直接修改可能被覆盖，个人变化留在本 skill
 - 变化：不再以“重叠所以只提取 taste”作为安装限制，也不把临时克隆作为日常入口；稳定哲学可提炼，配方/资源/工具优先沿上游入口读取
 - 边界：保留已认可反馈与本地离线证据样板；不复制上游资源库、不为文字参考自动安装执行环境或 hooks；尚未读取/执行不冒称已调用或已验收

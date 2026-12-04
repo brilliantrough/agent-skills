@@ -58,11 +58,16 @@ if [ -z "${AGENTS_TAIL+x}" ]; then
   fi
 fi
 if [ -z "${SKILLS_EXTERNAL+x}" ]; then
-  SKILLS_EXTERNAL=install
+  SKILLS_EXTERNAL=core
   if [ "${ASSUME_YES:-0}" != 1 ] && { : </dev/tty; } 2>/dev/null; then
-    printf '安装/更新 3 个外部设计依赖? [Y/n] '
+    printf '外部设计依赖档位：core（核心 6 个）/ full（含营销与原型扩展 11 个）/ skip（跳过）[core]: '
     read -r sync_answer </dev/tty || sync_answer=""
-    case "${sync_answer:-Y}" in [Nn]*) SKILLS_EXTERNAL=skip ;; esac
+    case "${sync_answer:-core}" in
+      ''|[Yy]|core|CORE) SKILLS_EXTERNAL=core ;;
+      full|FULL) SKILLS_EXTERNAL=full ;;
+      [Nn]|skip|SKIP) SKILLS_EXTERNAL=skip ;;
+      *) echo "ERROR: 无效档位 ${sync_answer}（可选 core / full / skip）" >&2; exit 2 ;;
+    esac
   fi
 fi
 export AGENTS_TAIL SKILLS_EXTERNAL
@@ -311,7 +316,7 @@ for claude_role in consolidation-reviewer verification-reviewer; do
     fi
   fi
 done
-echo "== 外部 skills:设计依赖(询问后安装)、PPT引擎(按组) + 更新已登记第三方(不含本仓) =="
+echo "== 外部 skills:设计依赖(core/full/skip)、PPT引擎(按组) + 更新已登记第三方(不含本仓) =="
 status=0
 if [ "$with_ppt" = 1 ]; then
   bash "$source_root/skills-external.sh" --ppt || status=1

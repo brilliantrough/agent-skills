@@ -259,6 +259,7 @@ preference_put() {
   [[ "$key" =~ ^(SHARED|PI|OC|CODEX|DSH)_[A-Z0-9_]+$ ]] || return 1
   case " $PREF_KNOWN_KEYS " in *" $key "*) ;; *) return 1 ;; esac
   case "$key" in SHARED_HOSTS) [[ "$value" = all || "$value" = none || "$value" =~ ^(opencode|pi|dsh|codex|claude|antigravity)(,(opencode|pi|dsh|codex|claude|antigravity))*$ ]] || return 1 ;;
+    SHARED_EXTERNAL) [[ "$value" =~ ^(0|1|core|full|skip)$ ]] || return 1 ;;
     *_MODULES|*_MODULES_KNOWN) [[ "$value" =~ ^[a-z0-9_,-]*$ ]] || return 1 ;;
     *) [[ "$value" =~ ^[01]$ ]] || return 1 ;;
   esac
@@ -421,7 +422,7 @@ net_ok() { curl -fsSI --connect-timeout 5 -m 8 -o /dev/null https://github.com; 
 PLAN_PROXY=1; PLAN_UPGRADE=0; PLAN_PYTHON_UV=0; PLAN_BUN=0; PLAN_NODE=0; PLAN_PONYTAIL=0
 PLAN_MC_REFRESH=0; PLAN_WRITE_CFG=1; PLAN_FORCE_MANUAL=0; PLAN_CLAUDE_MEM=0
 PLAN_COMPACTION=0; PLAN_TUI_KEYS=0; PLAN_UV_INSTALL=0; PLAN_UV_UPGRADE=0; PLAN_UV_MIRROR=0
-PLAN_SKILLS_EXTERNAL=install; PLAN_AGENTS_TAIL=0; SKILL_GROUPS=(); MODULE_SELECTION=""; MODULE_RUN=""
+PLAN_SKILLS_EXTERNAL=core; PLAN_AGENTS_TAIL=0; SKILL_GROUPS=(); MODULE_SELECTION=""; MODULE_RUN=""
 # ---- 源码基准:模板、skills 与模块都从一棵本地源码树取,不再逐个下载 GitHub raw ----
 # 默认复用/更新受管 clone($XDG_DATA_HOME/agent-skills/source),与开发副本分开;
 # AGENT_SKILLS_SOURCE 显式指向已有工作树时只读使用(不 pull、不修改),便于候选安装。
@@ -981,10 +982,35 @@ collect_setup_plan() {
   ask "安装/更新 ppt 组(南大 HTML/PPTX、Dashi、ppt-master 与独立依赖;需 Node 20+、Python 3.10+)?" N SHARED_PPT && SKILL_GROUPS+=(ppt)
   case "${SKILLS_EXTERNAL:-}" in
     skip) PLAN_SKILLS_EXTERNAL=skip ;;
-    install) PLAN_SKILLS_EXTERNAL=install ;;
-    *) if ask "安装外部设计依赖（ui-ux-pro-max / huashu-design / design-taste-frontend）?" Y SHARED_EXTERNAL; then
-         PLAN_SKILLS_EXTERNAL=install
-       else PLAN_SKILLS_EXTERNAL=skip; fi ;;
+    install|core) PLAN_SKILLS_EXTERNAL=core ;;
+    full) PLAN_SKILLS_EXTERNAL=full ;;
+    '')
+      local _ext_saved="" _ext_ans=""
+      _ext_saved="$(preference_get SHARED_EXTERNAL || true)"
+      case "$_ext_saved" in
+        1) _ext_saved=core ;;
+        0) _ext_saved=skip ;;
+        core|full|skip) ;;
+        *) _ext_saved="" ;;
+      esac
+      if [ "${PREF_REUSE:-0}" = 1 ]; then
+        PLAN_SKILLS_EXTERNAL="${_ext_saved:-core}"
+      elif [ "${ASSUME_YES:-0}" = 1 ]; then
+        PLAN_SKILLS_EXTERNAL="${_ext_saved:-core}"
+      elif { exec 9</dev/tty; } 2>/dev/null; then
+        read -r -u 9 -p "外部设计依赖档位？core 核心 6 个 / full 含营销与原型扩展 11 个 / skip 跳过 [${_ext_saved:-core}]: " _ext_ans || _ext_ans=""
+        exec 9<&-
+        case "${_ext_ans:-${_ext_saved:-core}}" in
+          core|CORE|[Yy]) PLAN_SKILLS_EXTERNAL=core ;;
+          full|FULL) PLAN_SKILLS_EXTERNAL=full ;;
+          skip|SKIP|[Nn]) PLAN_SKILLS_EXTERNAL=skip ;;
+          *) echo "ERROR: 无效档位 ${_ext_ans}（可选 core / full / skip）" >&2; exit 2 ;;
+        esac
+      else
+        PLAN_SKILLS_EXTERNAL="${_ext_saved:-core}"
+      fi
+      preference_put SHARED_EXTERNAL "$PLAN_SKILLS_EXTERNAL" || true ;;
+    *) echo "ERROR: 无效 SKILLS_EXTERNAL=${SKILLS_EXTERNAL}（可选 core / full / skip / install）" >&2; exit 2 ;;
   esac
   fi
   case "${AGENTS_TAIL:-}" in

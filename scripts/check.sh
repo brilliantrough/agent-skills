@@ -41,6 +41,10 @@ for f in setup.sh scripts/update-hosts.sh scripts/runtime-deps.sh pi-setup.sh op
   [ -f "$f" ] || { err "缺文件 $f"; continue; }
   bash -n "$f" 2>/dev/null || err "bash -n 失败: $f"
 done
+for f in modules/*/setup.sh; do
+  [ -f "$f" ] || continue
+  bash -n "$f" 2>/dev/null || err "bash -n 失败: $f"
+done
 while IFS= read -r f; do
   python3 -m py_compile "$f" 2>/dev/null || err "py_compile 失败: $f"
 done < <(find skills scripts -name '*.py' -type f 2>/dev/null)

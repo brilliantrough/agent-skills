@@ -330,6 +330,7 @@ preference_put() {
   [[ "$key" =~ ^(SHARED|PI|OC|CODEX|DSH)_[A-Z0-9_]+$ ]] || return 1
   case " $PREF_KNOWN_KEYS " in *" $key "*) ;; *) return 1 ;; esac
   case "$key" in SHARED_HOSTS) [[ "$value" = all || "$value" = none || "$value" =~ ^(opencode|pi|dsh|codex|claude|antigravity)(,(opencode|pi|dsh|codex|claude|antigravity))*$ ]] || return 1 ;;
+    SHARED_EXTERNAL) [[ "$value" =~ ^(0|1|core|full|skip)$ ]] || return 1 ;;
     *_MODULES|*_MODULES_KNOWN) [[ "$value" =~ ^[a-z0-9_,-]*$ ]] || return 1 ;;
     *) [[ "$value" =~ ^[01]$ ]] || return 1 ;;
   esac
@@ -1383,8 +1384,10 @@ PY_MCP_VERSION
   #    宿主专用模式只写本宿主自己的用户级规则,这里不再询问或执行。
   PLAN_SKILL_RESEARCH=0; PLAN_SKILL_ACCEL=0; PLAN_SKILL_KB=0; PLAN_SKILL_PPT=0
   PLAN_SKILLS_EXTERNAL=1
+  PLAN_EXTERNAL_PROFILE=core
   if [ "${AGENT_SKILLS_HOST_ONLY:-0}" = 1 ]; then
     PLAN_SKILLS_EXTERNAL=0
+    PLAN_EXTERNAL_PROFILE=skip
   else
     ask "安装/更新 research 组(算法研究、实验、PyTorch 性能与 kernel;每次刷新·漂移自动备份)?" N SHARED_RESEARCH && PLAN_SKILL_RESEARCH=1
     ask "安装/更新 accel 组(算力平台模板;缺才装·本机特化不覆盖)?" N SHARED_ACCEL && PLAN_SKILL_ACCEL=1
@@ -1393,9 +1396,41 @@ PY_MCP_VERSION
 
     # 外部设计依赖；环境变量是已给出的前置答案，不覆盖
     case "${SKILLS_EXTERNAL:-}" in
-      skip) PLAN_SKILLS_EXTERNAL=0 ;;
-      install) ;;
-      *) ask "安装/更新 3 个外部设计依赖(ui-ux-pro-max/huashu-design/design-taste-frontend;不装则降级为内置方法)?" Y SHARED_EXTERNAL || PLAN_SKILLS_EXTERNAL=0 ;;
+      skip) PLAN_SKILLS_EXTERNAL=0; PLAN_EXTERNAL_PROFILE=skip ;;
+      install|core) PLAN_SKILLS_EXTERNAL=1; PLAN_EXTERNAL_PROFILE=core ;;
+      full) PLAN_SKILLS_EXTERNAL=1; PLAN_EXTERNAL_PROFILE=full ;;
+      '')
+        local _ext_saved="" _ext_ans=""
+        _ext_saved="$(preference_get SHARED_EXTERNAL || true)"
+        case "$_ext_saved" in
+          1) _ext_saved=core ;;
+          0) _ext_saved=skip ;;
+          core|full|skip) ;;
+          *) _ext_saved="" ;;
+        esac
+        if [ "${PREF_REUSE:-0}" = 1 ]; then
+          PLAN_EXTERNAL_PROFILE="${_ext_saved:-core}"
+        elif [ "${ASSUME_YES:-0}" = 1 ]; then
+          PLAN_EXTERNAL_PROFILE="${_ext_saved:-core}"
+        elif { exec 9</dev/tty; } 2>/dev/null; then
+          read -r -u 9 -p "外部设计依赖档位？core 核心 6 个 / full 含营销与原型扩展 11 个 / skip 跳过 [${_ext_saved:-core}]: " _ext_ans || _ext_ans=""
+          exec 9<&-
+          case "${_ext_ans:-${_ext_saved:-core}}" in
+            core|CORE|[Yy]) PLAN_EXTERNAL_PROFILE=core ;;
+            full|FULL) PLAN_EXTERNAL_PROFILE=full ;;
+            skip|SKIP|[Nn]) PLAN_EXTERNAL_PROFILE=skip ;;
+            *) echo "ERROR: 无效档位 ${_ext_ans}（可选 core / full / skip）" >&2; exit 2 ;;
+          esac
+        else
+          PLAN_EXTERNAL_PROFILE="${_ext_saved:-core}"
+        fi
+        if [ "$PLAN_EXTERNAL_PROFILE" = skip ]; then
+          PLAN_SKILLS_EXTERNAL=0
+        else
+          PLAN_SKILLS_EXTERNAL=1
+        fi
+        preference_put SHARED_EXTERNAL "$PLAN_EXTERNAL_PROFILE" || true ;;
+      *) echo "ERROR: 无效 SKILLS_EXTERNAL=${SKILLS_EXTERNAL}（可选 core / full / skip / install）" >&2; exit 2 ;;
     esac
   fi
   # 用户级 AGENTS 规则块:统一模式仍按 Pi 自己的偏好与路径单独写
@@ -2590,7 +2625,7 @@ else
     [ "${PLAN_SKILL_ACCEL:-0}" = 1 ] && SKILL_GROUPS+=(accel)
     [ "${PLAN_SKILL_KB:-0}" = 1 ] && SKILL_GROUPS+=(kb)
     [ "${PLAN_SKILL_PPT:-0}" = 1 ] && SKILL_GROUPS+=(ppt)
-    _ext="skip"; [ "${PLAN_SKILLS_EXTERNAL:-1}" = 1 ] && _ext="install"
+    _ext="skip"; [ "${PLAN_SKILLS_EXTERNAL:-1}" = 1 ] && _ext="${PLAN_EXTERNAL_PROFILE:-core}"
     _tail=0; [ "${PLAN_AGENTS_TAIL:-1}" = 1 ] && _tail=1
     # 旧缓存里的 skills-sync 仍写当前项目:委派前先确认它自己走用户级 helper,否则规则块不交给它。
     if [ "$_tail" = 1 ] && ! grep -q 'migrate-agents-tail.py' "$_ss"; then

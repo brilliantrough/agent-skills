@@ -295,6 +295,7 @@ preference_put() {
   [[ "$key" =~ ^(SHARED|PI|OC|CODEX|DSH)_[A-Z0-9_]+$ ]] || return 1
   case " $PREF_KNOWN_KEYS " in *" $key "*) ;; *) return 1 ;; esac
   case "$key" in SHARED_HOSTS) [[ "$value" = all || "$value" = none || "$value" =~ ^(opencode|pi|dsh|codex|claude|antigravity)(,(opencode|pi|dsh|codex|claude|antigravity))*$ ]] || return 1 ;;
+    SHARED_EXTERNAL) [[ "$value" =~ ^(0|1|core|full|skip)$ ]] || return 1 ;;
     *_MODULES|*_MODULES_KNOWN) [[ "$value" =~ ^[a-z0-9_,-]*$ ]] || return 1 ;;
     *) [[ "$value" =~ ^[01]$ ]] || return 1 ;;
   esac
@@ -579,7 +580,7 @@ PLAN_NODE=0; PLAN_BUN=0; PLAN_UV=0; PLAN_PYTHON_UV=0
 PLAN_MEM=0; PLAN_WRITE_CFG=0; PLAN_MEM_INSTALLER=0; PLAN_PLUGINS=0
 PLAN_HOOKS=0; PLAN_REVIEWER=0
 PLAN_SKILL_RESEARCH=0; PLAN_SKILL_ACCEL=0; PLAN_SKILL_KB=0; PLAN_SKILL_PPT=0
-PLAN_EXTERNAL_DESIGN=1; PLAN_AGENTS_TAIL=1; PLAN_MODULES=""; PLAN_MOD_PATH=""
+PLAN_EXTERNAL_DESIGN=1; PLAN_EXTERNAL_PROFILE=core; PLAN_AGENTS_TAIL=1; PLAN_MODULES=""; PLAN_MOD_PATH=""
 
 fetch_modules() { # 模块分发器直接从同一棵源码树取
   local m="$SOURCE_ROOT/modules/run.sh"
@@ -666,15 +667,48 @@ collect_setup_plan() {
   # 统一入口已在公共模式分发 Skill 组与外部设计依赖;这里只保留 Codex 自己的规则块。
   if [ "${AGENT_SKILLS_HOST_ONLY:-0}" = 1 ]; then
     PLAN_EXTERNAL_DESIGN=0
+    PLAN_EXTERNAL_PROFILE=skip
   else
   ask "安装/更新 research 组(算法研究、实验、PyTorch 性能与 kernel;每次刷新·漂移自动备份)?" N SHARED_RESEARCH && PLAN_SKILL_RESEARCH=1
   ask "安装/更新 accel 组(算力平台模板;缺才装·本机特化不覆盖)?" N SHARED_ACCEL && PLAN_SKILL_ACCEL=1
   ask "安装/更新 kb 组(公共算力知识;每次刷新)?" N SHARED_KB && PLAN_SKILL_KB=1
   ask "安装/更新 ppt 组(南大 HTML/PPTX、Dashi、ppt-master 与独立依赖;需 Node 20+、Python 3.10+)?" N SHARED_PPT && PLAN_SKILL_PPT=1
   case "${SKILLS_EXTERNAL:-}" in
-    skip) PLAN_EXTERNAL_DESIGN=0 ;;
-    install) ;;
-    *) ask '安装/更新外部设计依赖(ui-ux-pro-max、huashu-design、design-taste-frontend)?' Y SHARED_EXTERNAL || PLAN_EXTERNAL_DESIGN=0 ;;
+    skip) PLAN_EXTERNAL_DESIGN=0; PLAN_EXTERNAL_PROFILE=skip ;;
+    install|core) PLAN_EXTERNAL_DESIGN=1; PLAN_EXTERNAL_PROFILE=core ;;
+    full) PLAN_EXTERNAL_DESIGN=1; PLAN_EXTERNAL_PROFILE=full ;;
+    '')
+      local _ext_saved="" _ext_ans=""
+      _ext_saved="$(preference_get SHARED_EXTERNAL || true)"
+      case "$_ext_saved" in
+        1) _ext_saved=core ;;
+        0) _ext_saved=skip ;;
+        core|full|skip) ;;
+        *) _ext_saved="" ;;
+      esac
+      if [ "${PREF_REUSE:-0}" = 1 ]; then
+        PLAN_EXTERNAL_PROFILE="${_ext_saved:-core}"
+      elif [ "${ASSUME_YES:-0}" = 1 ]; then
+        PLAN_EXTERNAL_PROFILE="${_ext_saved:-core}"
+      elif { exec 9</dev/tty; } 2>/dev/null; then
+        read -r -u 9 -p "外部设计依赖档位？core 核心 6 个 / full 含营销与原型扩展 11 个 / skip 跳过 [${_ext_saved:-core}]: " _ext_ans || _ext_ans=""
+        exec 9<&-
+        case "${_ext_ans:-${_ext_saved:-core}}" in
+          core|CORE|[Yy]) PLAN_EXTERNAL_PROFILE=core ;;
+          full|FULL) PLAN_EXTERNAL_PROFILE=full ;;
+          skip|SKIP|[Nn]) PLAN_EXTERNAL_PROFILE=skip ;;
+          *) echo "ERROR: 无效档位 ${_ext_ans}（可选 core / full / skip）" >&2; exit 2 ;;
+        esac
+      else
+        PLAN_EXTERNAL_PROFILE="${_ext_saved:-core}"
+      fi
+      if [ "$PLAN_EXTERNAL_PROFILE" = skip ]; then
+        PLAN_EXTERNAL_DESIGN=0
+      else
+        PLAN_EXTERNAL_DESIGN=1
+      fi
+      preference_put SHARED_EXTERNAL "$PLAN_EXTERNAL_PROFILE" || true ;;
+    *) echo "ERROR: 无效 SKILLS_EXTERNAL=${SKILLS_EXTERNAL}（可选 core / full / skip / install）" >&2; exit 2 ;;
   esac
   fi
   case "${AGENTS_TAIL:-}" in
@@ -1210,7 +1244,7 @@ else
     [ "$PLAN_SKILL_PPT" = 1 ] && SKILL_GROUPS+=(ppt)
     AGENTS_TAIL="$PLAN_AGENTS_TAIL" \
     AGENTS_TAIL_HOST=codex CODEX_HOME="$CFG" \
-    SKILLS_EXTERNAL="$([ "$PLAN_EXTERNAL_DESIGN" = 1 ] && echo install || echo skip)" \
+    SKILLS_EXTERNAL="$([ "$PLAN_EXTERNAL_DESIGN" = 1 ] && echo "${PLAN_EXTERNAL_PROFILE:-core}" || echo skip)" \
       ASSUME_YES="${ASSUME_YES:-0}" AGENT_SKILLS_SOURCE="$SOURCE_ROOT" \
       bash "$_ss" "${SKILL_GROUPS[@]}" || warn 'skills 同步未完全成功'
   else

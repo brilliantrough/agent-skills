@@ -102,6 +102,7 @@ preference_put() {
   [[ "$key" =~ ^(SHARED|PI|OC|CODEX|DSH)_[A-Z0-9_]+$ ]] || return 1
   case " $PREF_KNOWN_KEYS " in *" $key "*) ;; *) return 1 ;; esac
   case "$key" in SHARED_HOSTS) [[ "$value" = all || "$value" = none || "$value" =~ ^(opencode|pi|dsh|codex|claude|antigravity)(,(opencode|pi|dsh|codex|claude|antigravity))*$ ]] || return 1 ;;
+    SHARED_EXTERNAL) [[ "$value" =~ ^(0|1|core|full|skip)$ ]] || return 1 ;;
     *_MODULES|*_MODULES_KNOWN) [[ "$value" =~ ^[a-z0-9_,-]*$ ]] || return 1 ;;
     *) [[ "$value" =~ ^[01]$ ]] || return 1 ;;
   esac
@@ -389,6 +390,7 @@ PLAN_NODE=0
 PLAN_SKILLS=""
 PLAN_AGENTS_TAIL=1
 PLAN_EXTERNAL_DESIGN=1
+PLAN_EXTERNAL_PROFILE=core
 PLAN_MODULES=""; PLAN_MOD_PATH=""
 PLAN_HOST_ONLY="${AGENT_SKILLS_HOST_ONLY:-0}"
 
@@ -657,6 +659,7 @@ collect_setup_plan() {
     if [[ "$host_only" = 1 ]]; then
       PLAN_SKILLS=""
       PLAN_EXTERNAL_DESIGN=0
+      PLAN_EXTERNAL_PROFILE=skip
     else
     PLAN_SKILLS=" base"
     ask '安装/更新 research 组（算法研究、实验、PyTorch 性能与 kernel；每次刷新·漂移自动备份）？' N SHARED_RESEARCH && PLAN_SKILLS+=" research"
@@ -664,9 +667,38 @@ collect_setup_plan() {
     ask '安装/更新 kb 组（公共算力知识；每次刷新）？' N SHARED_KB && PLAN_SKILLS+=" kb"
     ask '安装/更新 ppt 组（南大 HTML/PPTX、Dashi、ppt-master 与独立依赖；需 Node 20+、Python 3.10+）？' N SHARED_PPT && PLAN_SKILLS+=" ppt"
     case "${SKILLS_EXTERNAL:-}" in
-      skip) PLAN_EXTERNAL_DESIGN=0 ;;
-      install) ;;
-      *) ask '安装/更新外部设计依赖（ui-ux-pro-max、huashu-design、design-taste-frontend）？' Y SHARED_EXTERNAL || PLAN_EXTERNAL_DESIGN=0 ;;
+      skip) PLAN_EXTERNAL_DESIGN=0; PLAN_EXTERNAL_PROFILE=skip ;;
+      install|core) PLAN_EXTERNAL_DESIGN=1; PLAN_EXTERNAL_PROFILE=core ;;
+      full) PLAN_EXTERNAL_DESIGN=1; PLAN_EXTERNAL_PROFILE=full ;;
+      '')
+        local _ext_saved="" _ext_ans=""
+        _ext_saved="$(preference_get SHARED_EXTERNAL || true)"
+        case "$_ext_saved" in
+          1) _ext_saved=core ;;
+          0) _ext_saved=skip ;;
+          core|full|skip) ;;
+          *) _ext_saved="" ;;
+        esac
+        if [[ "${PREF_REUSE:-0}" = 1 ]]; then
+          PLAN_EXTERNAL_PROFILE="${_ext_saved:-core}"
+        elif [[ "${YES:-0}" = 1 ]] || ! have_tty; then
+          PLAN_EXTERNAL_PROFILE="${_ext_saved:-core}"
+        else
+          read -r -p "外部设计依赖档位？core 核心 6 个 / full 含营销与原型扩展 11 个 / skip 跳过 [${_ext_saved:-core}]: " _ext_ans </dev/tty || exit 1
+          case "${_ext_ans:-${_ext_saved:-core}}" in
+            core|CORE|[Yy]) PLAN_EXTERNAL_PROFILE=core ;;
+            full|FULL) PLAN_EXTERNAL_PROFILE=full ;;
+            skip|SKIP|[Nn]) PLAN_EXTERNAL_PROFILE=skip ;;
+            *) printf 'ERROR: 无效档位 %s（可选 core / full / skip）\n' "$_ext_ans" >&2; exit 2 ;;
+          esac
+        fi
+        if [[ "$PLAN_EXTERNAL_PROFILE" = skip ]]; then
+          PLAN_EXTERNAL_DESIGN=0
+        else
+          PLAN_EXTERNAL_DESIGN=1
+        fi
+        preference_put SHARED_EXTERNAL "$PLAN_EXTERNAL_PROFILE" || true ;;
+      *) printf 'ERROR: 无效 SKILLS_EXTERNAL=%s（可选 core / full / skip / install）\n' "$SKILLS_EXTERNAL" >&2; exit 2 ;;
     esac
     fi
     case "${AGENTS_TAIL:-}" in
@@ -787,7 +819,7 @@ if [[ -n "$PLAN_SKILLS" ]]; then
     PLAN_AGENTS_TAIL=0; tail_sync_failed=1
   fi
   AGENTS_TAIL="$PLAN_AGENTS_TAIL" AGENTS_TAIL_HOST=dsh DSH_HOME="$DSH_HOME_DIR" \
-    SKILLS_EXTERNAL="$([[ "$PLAN_EXTERNAL_DESIGN" = 1 ]] && echo install || echo skip)" \
+    SKILLS_EXTERNAL="$([[ "$PLAN_EXTERNAL_DESIGN" = 1 ]] && echo "${PLAN_EXTERNAL_PROFILE:-core}" || echo skip)" \
     ASSUME_YES="$YES" AGENT_SKILLS_SOURCE="$SOURCE_ROOT" \
     bash "$_dsh_ss" $PLAN_SKILLS || printf 'WARN: skills 同步未完全成功\n' >&2
 elif [[ "${PLAN_HOST_ONLY:-0}" = 1 && "$PLAN_AGENTS_TAIL" = 1 ]]; then
