@@ -640,6 +640,14 @@ def main():
             "verification-reviewer",
         ):
             assert token in ge_skill, token
+        for name, workflow in (("goal-run", gr_skill), ("goal-explore", ge_skill)):
+            handoff, execution = workflow.split("\n## 阶段 3：", 1)
+            handoff = handoff.partition("\n## 阶段 2：")[2]
+            assert "认可方案不等于启动" in handoff and f"`/goal {name} 按 " in handoff, name
+            assert "有就绪工作就直接执行" in execution and "已登记唤醒" in execution, name
+        assert "必做项标为阻塞" in gr_skill.partition("3. **按依赖处理阻塞**")[2].splitlines()[0]
+        assert "继续不受影响的授权分支" in ge_skill.partition("2. **Diagnose")[2].splitlines()[0]
+        assert "即使已有 `Keep` 也不启动" in ge_skill.partition("退出迭代环后，先检查是否还能验收：")[2]
         loop, exits = ge_skill.split("### 四类收口出口与交付标准", 1)
         assert "../trust-pyramid/SKILL.md" in loop.partition("## 阶段 2：")[0]
         assert "直接执行下一次探针" in loop.partition("### 核心迭代环")[2]
