@@ -72,7 +72,8 @@ function lastTurn(entries: any[], batches: Call[][], waitFrom: number) {
     succeeded(c) && c.details?.asyncId && !completed.has(c.details.asyncId)));
   const turn = Math.max(waitFrom, entries.findLastIndex(isUser) + 1);
   const latest = Math.max(turn, entries.findLastIndex(notice) + 1);
-  const last = entries.slice(latest).findLast(e => e.type === "message" && e.message.role === "assistant")?.message;
+  // 回执轮里的工具消息不是答复，最后一条答复只看真实的那一轮
+  const last = entries.slice(latest).findLast(e => e.type === "message" && e.message.role === "assistant" && !e.receipt)?.message;
   const text = (last?.content ?? []).filter((p: any) => p.type === "text").map((p: any) => p.text).join("");
   return { waiting: piWaiting || schedulesWake(batches.slice(turn).flat()), acted: batches.slice(latest).some(b => b.length), text, stopReason: last?.stopReason };
 }
@@ -105,6 +106,58 @@ function schedulesWake(calls: Call[]): boolean {
     }
   }
   return wake || scheduled.size > 0;
+}
+
+// later 在 rpc 模式注入的回执不是用户的实质输入：later-receipt 标记记下编号和全文，对应一条完全相同的
+// `[/later 回执 <编号>]` 用户消息。这条用户消息和 agent 的文字复述从判定里去掉；回执轮里的工具调用和结果
+// 原地保留并打上 receipt 标记，照常计入动作、等待、复核和中止，只是不会被当成最后一条答复。
+// from 之后去掉的回执数、保留的消息与通知数，以及这一轮最后一条消息是否是被去掉的回执消息或
+// 没调过工具时的文字复述，一并返回。
+function withoutReceipts(entries: any[], from: number) {
+  const out: any[] = [];
+  const receipts = new Map<string, string>(); // 编号 → 回执全文
+  let skipping = false; // 正处在回执轮里，直到下一条用户消息或 custom_message
+  let tooled = false; // 这一段回执轮里调过工具
+  let dropped = 0;
+  let kept = 0;
+  let lastDropped = false;
+  for (const [i, e] of entries.entries()) {
+    if (e.type === "custom" && e.customType === "later-receipt") {
+      if (typeof e.data?.id === "string" && typeof e.data.text === "string") receipts.set(e.data.id, e.data.text);
+      continue;
+    }
+    let keptEntry: any = e;
+    let removed = false; // 这一条被去掉：回执消息，或没调过工具时的文字复述
+    if (e.type === "message" && e.message.role === "user") {
+      const blocks = e.message.content ?? [];
+      const text = String(blocks[0]?.text ?? "");
+      const id = /^\[\/later 回执 ([a-z0-9]+)\]/.exec(text)?.[1];
+      // 一个编号只配一条回执：全文必须一致，而且只能有这一个文本块
+      skipping = blocks.length === 1 && blocks[0].type === "text" && id !== undefined && receipts.get(id) === text;
+      if (skipping) receipts.delete(id);
+      tooled = false;
+      keptEntry = skipping ? undefined : e;
+      removed = skipping;
+      if (removed && i >= from) dropped++;
+    } else if (skipping && e.type === "message" && e.message.role === "assistant") {
+      // 回执轮里的助手消息只留工具调用；复述的文字不算答复
+      const calls = (e.message.content ?? []).filter((b: any) => b.type === "toolCall");
+      keptEntry = calls.length ? { ...e, receipt: true, message: { ...e.message, content: calls } } : undefined;
+      if (calls.length) tooled = true;
+      removed = !calls.length && !tooled;
+    } else if (skipping && e.type === "custom_message") skipping = false;
+    if (!keptEntry) {
+      if (e.type !== "message") continue;
+      if (i >= from) lastDropped = removed;
+      continue;
+    }
+    // 本轮里回执之后又来了后台完成通知，说明被中止的是通知开出来的那一轮
+    if ((e.type === "message" || e.customType === "subagent-notify") && i >= from) lastDropped = false;
+    // 只有消息和后台完成通知算实质内容，压缩等会话元数据条目、别的扩展写的 custom_message 都不算
+    if (i >= from && (e.type === "message" || e.customType === "subagent-notify")) kept++;
+    out.push(keptEntry);
+  }
+  return { out, dropped, kept, lastDropped };
 }
 
 function t3Result(call: Call) {
@@ -145,6 +198,8 @@ function readGoal(entries: any[]): Goal | null {
 export default function goal(pi: ExtensionAPI) {
   let goal: Goal | null = null;
   let waitFrom = 0; // 当前进程、当前分支的显式重新开始点
+  let rawAt = 0; // 上一次结算时原始分支的长度
+  let resumePending = false; // 忙时执行 /goal resume：等当前这轮结算后再续跑
   let ui: any;
 
   const render = () => {
@@ -216,9 +271,9 @@ export default function goal(pi: ExtensionAPI) {
       }
       if (arg === "resume") {
         if (!current) return notify("没有可恢复的目标；用 /goal <目标> 重新开启", "warning");
-        waitFrom = ctx.sessionManager.getBranch().length;
+        waitFrom = withoutReceipts(ctx.sessionManager.getBranch(), 0).out.length;
         const resumed = save({ ...current, status: "active", continues: 0, idle: 0, reason: undefined });
-        if (!ctx.isIdle()) return;
+        if (!ctx.isIdle()) { resumePending = true; return; }
         if (resumed.kickoff === undefined) return continueRun(resumed, nudge(resumed), 0);
         save({ ...resumed, kickoff: undefined });
         return send(resumed.kickoff);
@@ -249,6 +304,13 @@ export default function goal(pi: ExtensionAPI) {
   }
 
   pi.on("agent_settled", async (event: { aborted: boolean }, ctx: any) => {
+    const raw: any[] = ctx.sessionManager?.getBranch?.() ?? [];
+    const { out: entries, dropped, kept, lastDropped } = withoutReceipts(raw, rawAt);
+    // 这一轮新增的只有回执，没有新的消息或通知：不判定、不续跑。
+    const receiptOnly = dropped > 0 && kept === 0;
+    rawAt = raw.length;
+    const resume = resumePending;
+    resumePending = false;
     if (!goal || (goal.status !== "active" && goal.status !== "waiting")) return;
     ui = ctx.ui;
     if (goal.kickoff !== undefined) {
@@ -256,10 +318,12 @@ export default function goal(pi: ExtensionAPI) {
       save({ ...goal, status: "active", kickoff: undefined });
       return send(pending);
     }
+    if (receiptOnly) return resume ? continueRun(goal, nudge(goal), 0) : undefined;
     // waiting 说明这一轮是唤醒开出来的，结果照常判定，之后按 active 处理
     const current: Goal = { ...goal, status: "active" };
-    const entries: any[] = ctx.sessionManager?.getBranch?.() ?? [];
-    if (event.aborted) return pause(current, "中止", "goal 已暂停：本轮被中止。/goal resume 继续，/goal stop 结束");
+    // 被中止的只是回执消息或它的复述时，真实那一轮已经正常结束，不按中止处理。
+    const restatementAborted = event.aborted && lastDropped;
+    if (event.aborted && !restatementAborted) return pause(current, "中止", "goal 已暂停：本轮被中止。/goal resume 继续，/goal stop 结束");
 
     const armed = entries.findIndex(e => e.type === "custom" && e.customType === TYPE && e.data?.id === current.id);
     const kickoff = entries.findIndex((e, i) => i > armed && e.type === "message" && e.message.role === "user" &&
@@ -295,7 +359,9 @@ export default function goal(pi: ExtensionAPI) {
   const restore = (ctx: any) => {
     ui = ctx.ui;
     const branch = ctx.sessionManager?.getBranch?.() ?? [];
-    waitFrom = branch.length;
+    waitFrom = withoutReceipts(branch, 0).out.length;
+    rawAt = branch.length;
+    resumePending = false;
     const stored = readGoal(branch);
     goal = stored;
     if (stored?.status === "waiting") {

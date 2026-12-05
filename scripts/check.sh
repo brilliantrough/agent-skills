@@ -503,6 +503,7 @@ if [ "$WITH_TESTS" = 1 ]; then
   t_case tests/ui-subagents.mjs "$why" node --experimental-strip-types tests/ui-subagents.mjs
   t_case tests/ui-sidebar.mjs "$why" node --experimental-strip-types tests/ui-sidebar.mjs
   t_case tests/pi-goal.mjs "$why" node --experimental-strip-types tests/pi-goal.mjs
+  t_case tests/pi-later.mjs "$why" node --experimental-strip-types tests/pi-later.mjs
   t_case tests/pi-subagents-agents.mjs "$why" node tests/pi-subagents-agents.mjs
   t_case tests/verification-agent.mjs "$why" node tests/verification-agent.mjs
 

@@ -145,7 +145,11 @@ Pi UI 同时服务终端日常开发（TUI）与 T3 Code（`pi --mode rpc`），
 
 ### Pi `/goal` 续跑条目
 
-`tests/pi-goal.mjs` 用假的 `ExtensionAPI` 驱动真实 `pi/extensions/goal.ts`，不发模型请求：`/goal` 开启时写状态并以首条消息挂 goal-run 正文；有工具调用就续跑，连续 3 轮无动作暂停，`/goal resume` 重新计数、`/goal stop` 后不再续跑；本轮排了 `later` 或拿到 Pi／T3 后台启动回执时不续跑，取消排程不算，会话重启后 `waiting` 复位为 `active`；改过代码的 `GOAL DONE` 要求最后一次编辑之后的独立通过结论，旧复核、否决或仅启动均不放行，只改 `.md` 不要求；被中止的一轮让 goal 暂停。隔离 Pi 1.7 RPC 另以本地脚本化模型和真实 pi-subagents 验过后台完成通知唤醒、前台 Reviewer 最终报告放行；未驱动 TUI 或真实供应商。
+`tests/pi-goal.mjs` 用假的 `ExtensionAPI` 驱动真实 `pi/extensions/goal.ts`，不发模型请求：`/goal` 开启时写状态并以首条消息挂 goal-run 正文；有工具调用就续跑，连续 3 轮无动作暂停，`/goal resume` 重新计数、`/goal stop` 后不再续跑；本轮排了 `later` 或拿到 Pi／T3 后台启动回执时不续跑，取消排程不算，会话重启后 `waiting` 复位为 `active`；改过代码的 `GOAL DONE` 要求最后一次编辑之后的独立通过结论，旧复核、否决或仅启动均不放行，只改 `.md` 不要求；被中止的一轮让 goal 暂停；rpc 模式下 `later` 注入的回执按标记的编号和全文认出（一个编号只配一条），用户消息和文字复述不参与判定，轮里带工具调用的助手条目原地保留并打标记、工具结果原样保留，照常计入动作、等待、复核和中止但不会被当成最后一条答复；只增回执的一轮不续跑，与真实一轮同次结算或之后才到的后台完成通知照常判定，编号或全文对不上的相似文本仍是真实输入。隔离 Pi 1.7 RPC 另以本地脚本化模型和真实 pi-subagents 验过后台完成通知唤醒、前台 Reviewer 最终报告放行；未驱动 TUI 或真实供应商。
+
+### `later` 定时自唤醒条目
+
+- `node --experimental-strip-types tests/pi-later.mjs`：用假的 `ExtensionAPI` 驱动真实 `pi/extensions/later.ts`，核对 `rpc` 模式（Orca 聊天丢弃 `notify`）下 `/later` 的回执改为 `sendUserMessage`（`deliverAs: followUp`）注入且不弹 `notify`，每条回执先写一条记下同编号和全文的 `later-receipt` 标记再注入 `[/later 回执 <编号>]` 消息，供 `goal.ts` 逐条认出；`tui` 模式与未提供 `mode` 时仍走 `notify`，`later` 工具不注入回执；不发模型请求。
 
 ## 功能复核与整理审查分开
 
