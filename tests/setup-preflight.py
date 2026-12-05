@@ -1130,7 +1130,9 @@ def check_multi_agent_auto_trigger():
     # 基线与交付都指向同一份领域清单，避免只在收尾列出未执行的建议。
     perf_axes = "references/checklist.md#1-优化方向与收口证据"
     opening, closing = perf_skill.split("## 6. 验收、回看与停止", 1)
-    assert perf_axes in opening.partition("\n## 0.")[0] and perf_axes in closing.partition("\n## ")[0]
+    entry = opening.partition("\n## 0.")[0]
+    assert perf_axes in entry and perf_axes in closing.partition("\n## ")[0]
+    assert "`trust-pyramid`" in entry and "前向一致但反向错" in entry and "整步没有净收益" in entry
     assert "## 1. 优化方向与收口证据" in (ROOT / "skills/research/pytorch-perf-tuning/references/checklist.md").read_text(encoding="utf-8")
     exec_chain = (ROOT / "skills/research/pytorch-perf-tuning/references/execution-chain.md").read_text(encoding="utf-8")
     assert "保留消费前有限值／正确性守卫" not in exec_chain and "只报错不修复的热路径体检" in exec_chain

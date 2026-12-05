@@ -640,6 +640,10 @@ def main():
             "verification-reviewer",
         ):
             assert token in ge_skill, token
+        loop, exits = ge_skill.split("### 四类收口出口与交付标准", 1)
+        assert "../trust-pyramid/SKILL.md" in loop.partition("## 阶段 2：")[0]
+        assert "直接执行下一次探针" in loop.partition("### 核心迭代环")[2]
+        assert "单枝三次回退不是全局熔断" in exits.partition("4. **触发熔断或越界上报**")[2].splitlines()[0]
         us_skill = (sync_home / ".agents/skills/unslop-changes/SKILL.md").read_text(encoding="utf-8")
         assert "热路径非语义诊断守卫" in us_skill and "默认删除" in us_skill
         ma_skill = (sync_home / ".agents/skills/multi-agent/SKILL.md").read_text(encoding="utf-8")
