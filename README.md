@@ -437,7 +437,7 @@ HTML 分支：
 | 已提炼的工程 skill | 方法随本仓维护，无执行依赖 |
 | 记忆 skill | Magic Context、claude-mem、`docs/` StrictDoc；缺一层仍可用其余层 |
 | 工作流 / 技术写作 | 无硬依赖 |
-| personal-ui-taste | 外部设计 skill（`core` 6 个默认 / `full` 11 个按需 / `skip`）；本地只留品味、分工路由、覆盖条款、参照实测与挑刺速查 |
+| personal-ui-taste | 外部设计 skill（`core` 6 个默认 / `full` 11 个按需 / `skip`）；本地只留品味、分工路由、模板选型、覆盖条款、参照实测与挑刺速查 |
 | research skill | PyTorch与实验执行方法；kernel-knowledge按需自行安装/阅读，Atrex等引擎仅在目标环境已就绪时使用 |
 | nju-ppt（仅ppt组） | 外部 `hugohe3/ppt-master`＋`chuspeeism/dashi-ppt-skill`（固定0.4.14）；Python 3.10+独立venv＋Node 20+独立缓存，不把第三方源码纳入本仓 |
 

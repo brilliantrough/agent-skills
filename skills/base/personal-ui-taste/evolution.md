@@ -56,6 +56,54 @@
 
 > 以下条目是**历史证据**，不是现行规范。旧条目里的数值、材质写法与拨盘基线可能已被后续版本取代；冲突时以 [preferences.md](references/preferences.md)（规则）、[overrides.md](references/overrides.md)（覆盖条款）与 [router.md](references/router.md)（分工）为准。保留日志是为了说明“为什么变成现在这样”与跨机器合并，不用于拄写法。
 
+### 2026-12-05 · 联动 trust-pyramid 与 verification：Playwright 品味硬断言与实图判观感分层 · v5.6.0
+
+- 状态：Confirmed（用户决定在 `personal-ui-taste` 中接入 `trust-pyramid` 质量升格与 `verification` 独立复核，利用 Playwright 检查亮色柔和色彩、按钮清晰度等客观底线）
+- 规则：就地更新 [checklist.md](references/checklist.md)、[SKILL.md](SKILL.md)、[router.md](references/router.md)、[README.md](README.md)
+- 证据：用户明确拍板把 Playwright 检查与 `trust-pyramid` / `verification` 联动流程写入 `personal-ui-taste`——用自动化断言检查颜色是否满足明亮柔和基线、按钮是否清晰可辨，再配合审查；同时保留对“硬断言全绿不等于审美通过”与按改动范围分层（不给小改叠重型 UI 测试架）的边界约定
+- 变化与原因：此前 `checklist.md` 与 `SKILL.md` 第 7–8 步只有“真实浏览器截图看两套主题 + `web-design-guidelines` 通用规则”，缺少面向个人偏好的 Playwright 自动硬断言、项目错两次按 `trust-pyramid` 升格规则、以及标准档前端改动交 `verification` 独立核对断言证据与 `1920×1080` 实图的闭环
+- 参考：[checklist.md](references/checklist.md)、[SKILL.md](SKILL.md)、[router.md](references/router.md)、[README.md](README.md)
+
+### 2026-12-05 · 确立“明亮柔和”亮色底盘与图标／状态／灯带／图表高亮配色配方 · v5.5.2
+
+- 状态：Confirmed（用户明确喜爱 Zenith Dashboard 的明亮柔和观感，要求将其底盘及高明度柔和彩色延伸到状态包裹元素、图标、uptime 灯带、堆叠柱状图与高亮色）
+- 规则：就地更新 T19、T26、表面／文本／边界起点表、状态标签条目、[templates.md](references/templates.md)、[SKILL.md](SKILL.md)、[README.md](README.md)
+- 证据：用户原话——“主要他足够的明亮，我喜欢 shadcn 和 studio admin 是因为他们简洁，但是相比 Zenith Dashboard 还不够明亮，这个面板我觉得明亮柔和”“直接补充进来吧……包括各种图标类的元素，比如显示状态的包裹元素、成功/失败的红色绿色、uptime 的灯带、堆叠柱状图的柱形颜色、高亮颜色……需要用到颜色来呈现的就尽量满足一下这个要求”；并实测 `zenith-django.dashboardpack.com`、`studio-admin.arhamkhnz.com`、`shadcn-admin.netlify.app` 亮色 `:root` CSS 变量——Zenith 与 Studio Admin 的中性灰阶实质一致（Zenith `--foreground: oklch(14.5% 0 0)` 即 `#0a0a0a`、`--primary: oklch(20.5% 0 0)` 即 `#171717`，侧栏 `98.5%` ≈ `#fafafa`），真正拉开明亮柔和观感的是 Zenith 的高明度彩色图表（珊瑚橙 `64.6%`/薄荷青 `60%`/暖琥珀 `82.8%`）与翠绿 `62%`/暖黄 `75%` 语义色（Studio Admin 默认 `--chart-1..5` 全为灰黑阶 `#d4d4d4`–`#262626`），以及零冷偏底盘（`shadcn-admin` 带 Slate 冷蓝灰底）
+- 变化与原因：此前只抽象说“干净中性基底 + 柔和淡彩”，未点出灰黑图表与冷灰底盘的根因；本轮将“明亮柔和”固化为具体 token 起点与边界——零冷偏纯白底盘 + 柔炭黑 `oklch(20.5%–21% 0 0)` / `#18181b`（避开纯黑 `#000`），图表/灯带/高亮块用高明度柔和彩色并禁全灰黑图表，同时明确区分图表浅填色与浅底 `≥4.5:1` 状态文字墨色
+- 参考：[preferences.md](references/preferences.md)、[templates.md](references/templates.md)、[SKILL.md](SKILL.md)、[README.md](README.md)
+
+### 2026-12-05 · 增补节点工作流画布与块级富文本两类垂直场景 · v5.5.1
+
+- 状态：Confirmed（用户决定补全两个空白垂直场景以丰富套件直查覆盖并封板）
+- 规则：更新 [templates.md](references/templates.md)、[SKILL.md](SKILL.md)、[preferences.md](references/preferences.md)、[README.md](README.md)
+- 证据：用户确认“按照这个稍微加一加吧，丰富一下我们这个 skill 套件的内容”
+- 变化与原因：在模板直查表从九类扩至十一类，补入 `React Flow UI`（节点流/工作流/Agent 编排画布，MIT + shadcn CLI）与 `Plate` / `BlockNote` / `Novel`（类 Notion 块级富文本编辑工作台），同质化后台模板（ReUI/Square/Bundui）不收入以维持低选型心智负担
+- 参考：[templates.md](references/templates.md)、[SKILL.md](SKILL.md)、[preferences.md](references/preferences.md)、[README.md](README.md)
+
+### 2026-12-05 · 扩充基于现代框架的九类场景模板直查目录与 T3 Code 同款 base-mira 配方 · v5.5.0
+
+- 状态：Confirmed（用户明确否定早期 UI Lab 静态模板，要求多收集流行、实用、基于现代框架的模板与组件库，按场景固化下来以最小化选型心智负担）
+- 规则：就地更新 T25、[SKILL.md](SKILL.md)、[router.md](references/router.md)、重构 [templates.md](references/templates.md)
+- 证据：用户指出“此前在 UI Lab 里面放过很多模板……那个模板我觉得就很烂”“多收集一些流行的、实用的、基于框架的模板吧，知道具体使用的时候该使用哪些模板就可以了，心智负担最小”；同时实测 `pingdotgg/t3code` 源码配置（`apps/web/components.json` 采用 `"style": "base-mira"`、`"rsc": false`、Base UI 底层及 `@coss` / `@spell` registry，`themePalette.ts` 内置 `Ocean`/`Ember`/`T3 Chat`/`Grove`/`Iris` 柔和主题）
+- 变化与原因：将 `references/templates.md` 扩充为九类桌面场景「1 默认首选 + 1–2 备选」直查目录（新增 `@coss`、`blocks.so`、`@kibo`、`openstatusHQ/data-table-filters`、`tablecn`、`prompt-kit`、`shadcndashboard`、`shadcnstore`、`shadcn-vue-admin`、`vue-vben-admin` 及 L3 `Kiranism`/`Tremor` 参照），并锁定 `base-mira` / `base-nova` 作为桌面工具与后台的初始化首选风格
+- 参考：[SKILL.md](SKILL.md)、[templates.md](references/templates.md)、[preferences.md](references/preferences.md)、[router.md](references/router.md)、[README.md](README.md)
+
+### 2026-12-05 · 澄清“无彩色”、淘汰“锌灰”默认口径，确立现代模板柔和淡彩多主题 · v5.4.1
+
+- 状态：Confirmed（用户明确澄清不排斥彩色、淘汰早期裸 HTML 筛选出的“锌灰”默认，要求直接采用现代开源模板的柔和淡彩色预设）
+- 规则：就地更新 T19、T21、T26、表面起点表、[templates.md](references/templates.md)、[admin-console.md](scenarios/admin-console.md)
+- 证据：用户原话——“虽然我比较喜欢这种黑白色调，但我并不排斥其他彩色，我的意思并不是把其他彩色全都屏蔽”“‘锌灰’其实不是我真的非常喜欢的颜色……已经可以淘汰掉，就按照我们这个模板里面的颜色来”“还是喜欢相对来说比较柔和、淡彩色的主题（比如偏淡红色、偏淡橙色、或者偏淡蓝色那种）”
+- 变化与原因：旧版“无彩色”“极简锌灰 / 轻材质 / 暖石”举例容易误导 Agent 只输出纯黑白灰且把历史项目选出的锌灰当默认值；本轮改为直接采用现代开源模板 / TweakCN 成熟色板，以干净中性基底 + 柔和淡彩单强调色主题为主（淡蓝、淡橙/暖橘、淡红/玫瑰）并列 1 套极简黑白可选（均配明暗双模式），S05 与 T21 的早期锌灰标为已淘汰历史方案
+- 参考：[SKILL.md](SKILL.md)、[templates.md](references/templates.md)、[preferences.md](references/preferences.md)、[admin-console.md](scenarios/admin-console.md)、[README.md](README.md)
+
+### 2026-12-05 · 同源模板/Block 分层起步、多页后台布局切换标配与桌面工位主视角 · v5.4.0
+
+- 状态：Confirmed（用户明确偏好 Zenith Dashboard、Studio Admin、shadcn-admin 等同源现代模板美学与结构，并逐项确认三项规则：默认 L1 按需拉块优先、多页后台标配外观与布局切换面板、日常主要在工位桌面端查看网页）
+- 规则：更新 T19、T25、T26、T29；新增 [templates.md](references/templates.md)
+- 证据：用户指出喜欢 `shadcn-admin`（Vite 同栈）、`studio-admin`（多主题预设与布局控制）和 `Zenith Dashboard`（无彩色高克制审美），并确认“1. 使用前者的方案（L1 按需拉块优先，复杂多页才 L2 裁剪）”“2. 作为标配，加上去体验更好（侧栏风格与内容宽度切换）”“3. 基本覆盖常用需求，基本都是在办公室的工位上使用电脑来进行工作”
+- 变化与原因：此前只有组件原语栈（T25），缺少页面骨架与 Block 选型层导致 Agent 仍从零手搓 App Shell 与工具栏；本轮补齐 L1→L2→L3 模板策略、六类场景地图与裁剪红线，将多页后台外观面板（主题预设 + 明暗 + 侧栏 `Inset`/`Floating` 与折叠 + 内容宽度）设为标配，并将桌面 `1920×1080` 设为绝对主设计重心与主验收视角（非移动项目不做手机专项与移动端逐屏截图）
+- 参考：[SKILL.md](SKILL.md)、[templates.md](references/templates.md)、[preferences.md](references/preferences.md)、[router.md](references/router.md)、[checklist.md](references/checklist.md)、[README.md](README.md)
+
 ### 2026-12-04 · 锁定看板与应用默认 Vite 纯客户端 SPA 技术栈 · v5.3.2
 
 - 状态：Confirmed（用户确认在服务看板与科研数据界面中默认采用 Vite SPA 栈，优先对 Agent 友好与出图稳定性，无 SEO/SSR 需求不上 Next.js/Nuxt）

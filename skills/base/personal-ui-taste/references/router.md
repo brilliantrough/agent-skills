@@ -15,13 +15,14 @@
 | 阶段 | 操作台 | 营销页 | 方向探索 |
 | --- | --- | --- | --- |
 | 定方向 | `interface-design`，经项目里的设计文件接入（结构见 [project-design-file.md](project-design-file.md)）；T19–T24 | `frontend-design`，再 `design-taste-frontend`（`full`） | `huashu-design`（`full`）三稿，或 `prototype`（`full`）围绕一个局部决策出三到五个变体 |
-| 实现 | 默认 `Vite + React + TS + Radix/Base UI + shadcn/ui + Tailwind v4 + Lucide`（图表优先 `ECharts`、请求用 `TanStack Query`，无 SEO 需求不上 Next.js/SSR；Vue 用 `Vite + Reka UI / shadcn-vue`），单语义 token 支持多主题切换；组件选型可用 `pick-ui-library`；陈旧裸 HTML 先按 `SKILL.md` 第 2 步与 [overrides.md](overrides.md) 评估升级替换 | `design-taste-frontend`（`full`）的体系与起点 | 按选定的方向走操作台或营销页那列 |
+| 实现 | 默认 `Vite + React + TS + Radix/Base UI + shadcn/ui + Tailwind v4 + Lucide`（图表优先 `ECharts`、请求用 `TanStack Query`，无 SEO 需求不上 Next.js/SSR；Vue 用 `Vite + Reka UI / shadcn-vue`）；初始化优先 `base-mira` / `base-nova`，骨架按场景直查 [templates.md](templates.md)（L1 拉块与 `@coss` / `blocks.so` 优先，复杂多页 L2 同栈裁剪），多页后台标配 T26 外观与布局切换面板；组件选型可用 `pick-ui-library`；陈旧裸 HTML 先按 `SKILL.md` 第 2 步与 [overrides.md](overrides.md) 评估升级替换 | 区块拼装可参考 [templates.md](templates.md)（Tailark / Launch UI 开源块），配合 `design-taste-frontend`（`full`）的体系与起点 | 按选定的方向走操作台或营销页那列 |
 | 查行为 | `web-design-guidelines` | 同左 | 同左 |
 | 挑刺打磨 | `impeccable`：critique → polish → typeset / layout / colorize（若本机另装 `unslop` 可配合轻打磨） | `impeccable`、`design-taste-frontend`（`full`）的 gate | `huashu-design`（`full`）逐屏打磨 |
 | 动效 | `emil-design-eng` 定取舍，`animate` 写，`review-animations`（`full`）审 | 同左 | 同左 |
 | 落盘 | 项目设计文件 | 同左 | 同左 |
+| 质量升格与复核 | 同类 UI 错两次按 [trust-pyramid](../../trust-pyramid/SKILL.md) 升格；标准档交 [verification](../../verification/SKILL.md) 独立核对 Playwright 断言证据与 `1920×1080` 实图 | 同左 | 定稿进工程实现后同左 |
 
-阅读类页面（文档、说明）：定方向用 `frontend-design`，其余阶段同操作台列。
+阅读类页面（文档、说明）：静态文档站优先 `VitePress` / `Fumadocs`（见 [templates.md](templates.md)）；单页报告定方向用 `frontend-design`，其余阶段同操作台列。
 
 若当前机器仅装 `core` 档而任务需要营销页体系或方向探索里的 `full` 档 skill，直接提示用户补装（`bash skills-external.sh --profile full` 或下方单装命令），不在本地拼凑替代方法论。用到哪个 skill，就先读 [overrides.md](overrides.md) 里它的覆盖条款。
 

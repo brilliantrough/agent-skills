@@ -2,8 +2,8 @@
 name: personal-ui-taste
 description: "个人 UI 设计伙伴：从内容与任务推导布局、叙事、交互和动效，主动推荐比现有模板更好的形式，并以有范围的用户偏好校准。Use when designing, building, polishing or reviewing this user's frontend UI, dashboards, charts, forms, admin panels, reports or product pages; following 我的品味/个人审美, asking 做得更好看/更直观/去AI味, or exploring layouts, visual storytelling and motion. Not for backend-only work."
 metadata:
-  version: "5.3.2"
-  updated: "2026-12-04"
+  version: "5.6.0"
+  updated: "2026-12-05"
 ---
 
 # Personal UI Taste · 分工与个人校准
@@ -20,12 +20,13 @@ metadata:
    - **落后陈旧底座**：遇到裸 HTML＋散乱手写 CSS、多套新旧 token 叠加、控件形态与交互残缺 → **禁止顺着旧丑风格在末尾叠补丁**。进入界面美化、改版或新增页面前，先指出底座缺陷并给出二选一方案由用户拍板：优先迁入现代 UI 原语框架重建；受构建约束不能引框架时，原位清空散乱旧样式并重建单一语义 token 与控件原语（仅修非界面 bug 或改单个文案时不动整站）。
 3. **查偏好**：[preferences.md](references/preferences.md) 里适用范围的 T 规则，和 [scenarios/](scenarios/) 里对应场景的细节卡；与外部规则冲突时按 [overrides.md](references/overrides.md) 的优先级。（本次要用的规则已列出）
 4. **选 skill**：按 [router.md](references/router.md) 选这一阶段的外部 skill，读它当前的 `SKILL.md`；再读 [overrides.md](references/overrides.md) 里对应 skill 的覆盖条款。（列出的外部规则里，标清了哪些在本任务不适用）
-5. **定方向、选底座与多主题**：内容与任务决定形式；方向未定的新页给三个骨架不同的方向并附推荐，细节先对照 [measured/](references/measured/README.md)。（方向、底座与主题清单已明）
+5. **定方向、选底座与骨架模板**：内容与任务决定形式；方向未定的新页给三个骨架不同的方向并附推荐，细节先对照 [measured/](references/measured/README.md)。（方向、底座、骨架与主题清单已明）
    - **默认技术栈**：应用与看板默认 `Vite + React + TS + Tailwind v4 + shadcn/ui（Radix / Base UI）+ Lucide` 纯客户端 SPA（图表优先 `ECharts`，请求用 `TanStack Query`，复杂表格配 `TanStack Table`；无 SEO 需求不上 Next.js/SSR；Vue 用 `Vite + Reka UI / shadcn-vue`；无构建单页遵循同等语义变量与无障碍契约）。
-   - **多主题**：用**单一语义 token 层**支持快速多主题切换（通常内置 2–3 套克制现代主题，如极简锌灰、轻材质分层、暖石克制，并配明暗双模式）。
+   - **同源模板与 Block**：新建或大改页面先按场景查 [templates.md](references/templates.md) 十一类直查表（每类直接给首选与备选）；初始化优先 `base-mira`（T3 Code 同款高密度桌面，Base UI）或 `base-nova`，默认 **L1（`npx shadcn@latest add` 与 `@coss` / `blocks.so` 按需拉块）**，复杂多页才走 **L2（同栈开源 Starter 首轮裁剪）**；科研/排查主体画布仍按业务推导。
+   - **多主题与布局切换**：用**单一语义 token 层**采用现代开源模板 / TweakCN 成熟配色预设（以干净中性基底＋柔和淡彩单强调色为主，如淡蓝、淡橙/暖橘、淡红/玫瑰，并列 1 套极简黑白可选，均配明暗双模式）；亮色保持明亮柔和（纯白零冷偏底盘＋柔炭黑避纯黑，图表/灯带/高亮用高明度柔和彩色、浅底状态文字保 ≥4.5:1、禁灰黑图表）；多页后台/工作台将轻量外观面板（主题预设、明暗、侧栏 `Inset`/`Floating` 与折叠、内容宽度）设为标配。
 6. **先做样条再铺开**：把标签、筛选或输入、表格行、行内按钮、下拉这五类控件按方向直接在目标项目和真实数据密度里做成真实样子给用户看；认可后再铺到各页。（五控件样条已给用户看过）
-7. **实现与查行为**：按第 2 步底座判决落地——现代原语项目复用其组件与语义 token；陈旧底座按用户拍板的升级方案整块替换重构，不留新旧双套样式冲突；用 `web-design-guidelines` 查行为契约。（它报出的每一项都已修，或写明保留的理由；跑过的回归另记，不用检测器代替）
-8. **挑刺**：按 [checklist.md](references/checklist.md) 在真实浏览器里按桌面默认 `1920×1080`（工具按当前环境/项目就地取用）看图，先设计判断再检测，修最伤的三处，再看一轮。截图前先确认数据和状态真的渲染出来（长名称、悬停、选中）。（逐屏截图看过两套主题，发现已记录）
+7. **实现与查行为**：按第 2 步底座判决落地——现代原语复用组件与语义 token，陈旧底座整块重构不留冲突样式；先跑 `web-design-guidelines`，新页/大改再跑 [checklist.md](references/checklist.md) 的 Playwright 硬断言并将 1–2 条高风险规则并入现有冒烟入口，同类错两次按 [trust-pyramid](../trust-pyramid/SKILL.md) 升格。（已修清或附理由，不用检测器代审）
+8. **挑刺与复核**：按 [checklist.md](references/checklist.md) 先保证 Playwright 硬断言全绿（零冷偏底盘/无纯黑、状态字 `≥4.5:1`、按钮清晰、主题/侧栏/宽度切换持久化、零横向溢出），再以桌面 `1920×1080` 实图看两套主题并抽查桌面窄窗（**硬断言全绿不等于审美通过**）；标准档交 [verification](../verification/SKILL.md) 独立复核断言证据与实图。（非移动项目不做手机专项）
 9. **落盘**：有新决定，或实现事实变了，就写回项目 `DESIGN.md`，每条带状态和理由；都没有就跳过。
 10. **回流**：用户明确说喜欢或不喜欢的地方，按 [evolution.md](evolution.md) 记为确认偏好；只有 Agent 自己觉得好的，至多记为候选；用户没有表态就不记；只针对某个项目的反馈，限该项目使用。
 
@@ -62,6 +63,7 @@ metadata:
 | 需要 | 入口 |
 | --- | --- |
 | 哪个阶段用哪个 skill，怎么安装 | [router.md](references/router.md) |
+| 各场景模板、CLI Block 选型与裁剪红线 | [templates.md](references/templates.md) |
 | 外部规则与用户偏好冲突 | [overrides.md](references/overrides.md) |
 | 收尾挑刺 | [checklist.md](references/checklist.md) |
 | 参照产品量过的 token | [measured/](references/measured/README.md) |

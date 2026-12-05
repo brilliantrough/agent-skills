@@ -2,6 +2,12 @@
 
 可迁移、持续演化的 UI 设计分工与个人偏好库：方法交给外部 skill，本 skill 决定每个阶段用谁、覆盖它不适用的规则，并用有范围的个人反馈校准。
 
+v5.6（2026-12-05）：联动 `trust-pyramid` 与 `verification`——建立“Playwright 硬断言先清客观违约，`1920×1080` 原图再审观感”的双层检验矩阵（按范围分层、不造重型框架，错两次升格、标准档独立复核）。
+
+v5.5（2026-12-05）：扩充 `references/templates.md` 为桌面场景开源框架模板与精品 Registry 直查目录（含 T3 Code 同款 `base-mira` + `@coss` 初始化配方，`blocks.so`、`@kibo`、`@diceui`、`openstatusHQ/data-table-filters`、`prompt-kit`、`shadcndashboard`、`shadcnstore`、`shadcn-vue-admin` 等），每类明确“1 默认首选 + 1–2 备选”以降低选型心智负担。v5.5.1 增补节点工作流画布（`React Flow UI`）与类 Notion 富文本编辑（`Plate` / `BlockNote` / `Novel`），共覆盖十一类桌面场景。v5.5.2 确立“明亮柔和”亮色配方（纯白零冷偏底盘 + 柔炭黑避纯黑，图表/灯带/高亮用高明度柔和彩色、浅底状态文字保 ≥4.5:1、禁灰黑图表）。
+
+v5.4（2026-12-05）：新增 `references/templates.md`，确立 L1（`npx shadcn@latest add` 按需拉块优先）→ L2（复杂多页 `satnaing/shadcn-admin` 同栈裁剪起步）→ L3（Studio Admin / Zenith 只取模式与参照，禁入 Bootstrap/jQuery 老模板）三档同源模板策略与六类场景映射；多页后台标配 T26 外观面板（主题预设、明暗、侧栏 `Inset`/`Floating` 与折叠、内容宽度）；T29 明确桌面工位 `1920×1080` 为绝对主视角（非移动项目不做手机专项与移动端逐屏截图）。v5.4.1 补充校准：消除“无彩色”误解、淘汰早期“锌灰”默认口径，多主题预设改以现代开源模板/TweakCN 柔和淡彩单强调色为主（淡蓝、淡橙/暖橘、淡红/玫瑰）并列极简黑白。
+
 v5.3（2026-12-04）：确立现代 UI 原语底座优先与单一语义 token 多主题切换（极简锌灰 / 轻材质 / 暖石）；设立陈旧裸 HTML 主动升级闸门与审美主体性覆盖条款；更新 T16（允许纯炭黑/纯蓝扁平主按钮）与 `0.7×` 动效节奏，清理老灰蒙蒙 `#f7f8fa` 兜底色值；v5.3.1 补充 `1920×1080` 桌面默认验收视口与按需就地轻量浏览器取用；v5.3.2 明确默认 `Vite + React + TS + shadcn/ui + ECharts + TanStack Query` 纯客户端 SPA 栈（无 SEO 需求不上 Next.js/SSR）。
 
 v5.2（2026-12-03）：删除旧 `themes/` 与 `assets/ui-lab/` 模板资产（反感清单并入 `preferences.md`），外部设计依赖拆分为 `core`（6 个默认）+ `full`（+5 个扩展）+ `skip`；`SKILL.md` 为十步流程，配套 `router.md`、`overrides.md`、`checklist.md`、`project-design-file.md` 与 S05「紧凑管理后台」。
@@ -50,10 +56,11 @@ scp -r ~/.agents/skills/personal-ui-taste USER@HOST:~/.agents/skills/
 
 ## 文件
 
-- [SKILL.md](SKILL.md)：十步流程——读题、判底座、查偏好、选 skill、定方向与多主题、五控件样条、实现、挑刺、落盘、回流。
-- [references/router.md](references/router.md)：按界面类型和阶段的分工表，区分 `core` / `full` 外部 skill 定位与安装命令。
+- [SKILL.md](SKILL.md)：十步流程——读题、判底座、查偏好、选 skill、定方向（含同源模板与多主题）、五控件样条、实现（含 Playwright 硬断言与错两次 `trust-pyramid` 升格）、挑刺与 `verification` 复核、落盘、回流。
+- [references/router.md](references/router.md)：按界面类型和阶段的分工表，区分 `core` / `full` 外部 skill 定位、安装命令与质量升格／独立复核路由。
+- [references/templates.md](references/templates.md)：十一类桌面场景开源框架模板与精品 Registry 直查表（含 T3 Code 同款 `base-mira` + `@coss` 配方与裁剪红线）。
 - [references/overrides.md](references/overrides.md)：外部 skill 的哪些规则在营销页之外不适用，以及三条通用口径。
-- [references/checklist.md](references/checklist.md)：收尾挑刺的 35 条清单、两张测试和修复顺序。
+- [references/checklist.md](references/checklist.md)：Playwright 品味硬断言与 `1920×1080` 审美双层检验矩阵、35 条清单、两张测试和修复顺序。
 - [references/project-design-file.md](references/project-design-file.md)：项目 `DESIGN.md` 的字段与用法。
 - [references/preferences.md](references/preferences.md)：T01–T29、反感清单、症状索引、已陈旧清单与工作控件起点。
 - [references/data-and-runtime.md](references/data-and-runtime.md)：分析界面的指标合并、快照采集、留存边界和运行恢复。
