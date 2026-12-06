@@ -1,4 +1,5 @@
 import legacy from "./legacy-tools.js";
+import later from "./later.js";
 import affinity from "./request-affinity.js";
 import context from "./context-rewrite.js";
 import image from "./image-gen.js";
@@ -10,7 +11,7 @@ export default {
     const cleanups = [];
     const cleanup = async () => { for (const stop of cleanups.reverse()) await stop?.(); };
     try {
-      for (const plugin of [legacy, affinity, context, image, agentBus]) cleanups.push(await plugin.setup(ctx));
+      for (const plugin of [legacy, later, affinity, context, image, agentBus]) cleanups.push(await plugin.setup(ctx));
       return cleanup;
     } catch (error) { await cleanup(); throw error; }
   },

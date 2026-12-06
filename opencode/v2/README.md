@@ -7,13 +7,14 @@
 | 文件 | 职责 |
 | --- | --- |
 | `index.js` | 注册 v2 服务端能力，并清理注册资源；Ponytail 由官方包原生加载 |
-| `legacy-tools.js` | 直接调用 context-mode v2 原生 `setup(ctx)`；仅转换 later 的旧工具与会话事件 |
+| `legacy-tools.js` | 直接调用 context-mode v2 原生 `setup(ctx)` |
+| `later.js` | 注册顶层直调 `later` 工具（`codemode: false`）；启用 `experimental.automation` 时持久化到当前会话，不可用时回退进程内定时器 |
 | `request-affinity.js` | 会话级缓存键、sticky session 请求头 |
 | `context-rewrite.js` | 近期纠错；复用 `context-rewrite/core.mjs` |
 | `image-gen.js` | `image_gen` 画图工具；复用 `image-gen/` 核心，图片以 data URI 的 file part 返回 |
 | `agent-bus.js` | `agent_list` 与 `agent_send`；通过会话收件箱向主 agent、子 agent 和同级 agent 发消息 |
-| `tui.js` | 目录包的 TUI 入口，转发到 `later-cli.js`，由 CLI 自动发现 |
-| `later-cli.js` | TUI 输入 `later 5h 检查结果`、`later list`、`later cancel all`，以及 `/later` |
+| `tui.js` | CLI 自动发现的 TUI 入口：在当前会话的右栏显示 Later 待发数、最近发送时间、消息摘要和最近操作；未使用时隐藏 |
+| `later-cli.js` | TUI 输入 `later 5h 检查结果`（支持 `5.5h`、`1h30m` 等）、`later list`、`later cancel <id|all>` 与 `/later`，与工具端共用 `later.js` 逻辑 |
 
 Magic Context 使用其自身的 v2 入口，兼容基线至少 **0.45**；本包须在它之后加载。setup 单独询问刷新、默认 N：确认后备份移走 latest 缓存并改回官方 npm 登记，下次启动下载；未确认只警告、保留现状并继续其他插件，不表示 Magic Context 已可用。setup 不访问共享库。notify 不包含在本包中，旧入口备份停用。上下文纠错复用 [acp-kernel](https://github.com/ranxianglei/acp-kernel) 0.0.101；部署须附带 `context-rewrite/ACP-KERNEL-LICENSE`，保留许可证及出处标注。
 
@@ -44,7 +45,7 @@ setup 将本套件旧入口移入 `$CFG/.agent-skills-backups/<时间戳>/`，�
 
 宿主升级前先停进程、备份，再升级二进制并运行 setup；会话数据库迁移由 OpenCode 正常启动完成。Magic Context 的共享库升级是另一项维护任务。
 
-输入框排程与 Agent 工具排程独立，分别查询／取消。本包的 TUI 定时器随 TUI 退出清除；Agent 工具定时器随服务端退出清除。关闭 TUI 不一定会停止 v2 后台服务。
+启用 `experimental.automation` 时，`later` 工具与 TUI 共用按会话隔离的持久化排程（以 `later:` 前缀区分，跨 TUI 退出、60 分钟目录空闲驱逐与服务重启保留）；禁用或不可用时退回进程内 `setTimeout` 独立排程，失败时输出日志不再静默吞错。OpenCode 上游边界仍适用：原生 `/goal` 不会仅因 `later` 排程暂停等待；`opencode acp` 在空闲时退订消息流且实时流不推 `user_message_chunk`，需触发 `loadSession` 重放才能在 ACP 前端看到完整注入历史。
 
 ## 输出与会话
 

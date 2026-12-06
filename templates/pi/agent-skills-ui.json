@@ -14,6 +14,10 @@
       "visible": true
     },
     {
+      "id": "agent-skills:later",
+      "visible": true
+    },
+    {
       "id": "subagents",
       "visible": true
     },

@@ -97,6 +97,8 @@ export default function (pi: ExtensionAPI) {
   let cache: ReturnType<typeof registerSidebarPanel> | undefined;
   let tasks: ReturnType<typeof registerSidebarPanel> | undefined;
   let packages: ReturnType<typeof registerSidebarPanel> | undefined;
+  let later: ReturnType<typeof registerSidebarPanel> | undefined;
+  let stopLater: (() => void) | undefined;
   let packagesTimer: ReturnType<typeof setTimeout> | undefined;
   function update(ctx: ExtensionContext) {
     if (ctx.mode !== "tui") return;
@@ -137,6 +139,12 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", (_event, ctx) => {
     cache?.dispose(); tasks?.dispose(); packages?.dispose();
     if (ctx.mode !== "tui") return;
+    stopLater = pi.events.on("agent-skills:later", (data) => {
+      const state = data as { count: number; rows: string[] };
+      const panel = { id: "agent-skills:later" as const, title: `Later · ${state.count} 条待发`, rows: state.rows };
+      if (later) later.update(panel);
+      else later = registerSidebarPanel(pi, panel);
+    });
     cache = registerSidebarPanel(pi, { id: "agent-skills:cache", title: "Cache", rows: [] });
     tasks = registerSidebarPanel(pi, { id: "agent-skills:todos", title: "Tasks", rows: [] });
     packages = registerSidebarPanel(pi, { id: "agent-skills:packages", title: "Plugins", rows: [] });
@@ -152,6 +160,7 @@ export default function (pi: ExtensionAPI) {
     if (packagesTimer) clearTimeout(packagesTimer);
     packagesTimer = undefined;
     cache?.dispose(); tasks?.dispose(); packages?.dispose();
-    cache = tasks = packages = undefined;
+    stopLater?.(); later?.dispose();
+    cache = tasks = packages = later = undefined;
   });
 }
