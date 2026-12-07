@@ -36,6 +36,7 @@ const elapsed = () => ((Date.now() - t0) / 1000).toFixed(1);
 const scripts = new Map(); // model -> [{tool}|{text}|{tool,argsFrom}]
 const rules = new Map(); // model -> (messages) => step，脚本用尽后按规则回复
 const requests = new Map(); // model -> [messages]
+const requestTools = new Map(); // model -> [string[]]
 const requestTimes = new Map(); // model -> [Date.now()]，与 requests 同序：用来判断等待类工具是否真的阻塞了
 const sse = (res, deltas, finish) => {
   res.writeHead(200, { "content-type": "text/event-stream" });
@@ -53,6 +54,9 @@ const server = createServer((req, res) => {
     const parsed = JSON.parse(body);
     const model = parsed.model;
     (requests.get(model) ?? requests.set(model, []).get(model)).push(parsed.messages);
+    (requestTools.get(model) ?? requestTools.set(model, []).get(model)).push(
+      Array.isArray(parsed.tools) ? parsed.tools.map((t) => t?.function?.name ?? t?.name).filter(Boolean) : [],
+    );
     (requestTimes.get(model) ?? requestTimes.set(model, []).get(model)).push(Date.now());
     // 规则计数按「模型 + 首条用户消息」分桶：两个子代理共用一个模型，各算各的
     const bucket = `${model}:${JSON.stringify(parsed.messages.find((m) => m.role === "user")?.content ?? "").slice(0, 60)}`;
@@ -315,6 +319,13 @@ try {
   // P3：两个后台子代理（深度 1）——child-one 向父 A 和兄弟 child-two 发消息；子代理模型先 sleep 保证进程存活
   rules.set("explore-child", (messages, n) => {
     const task = text(messages.find((m) => m.role === "user") ?? {});
+    if (/fg-probe/.test(task)) {
+      if (n === 0) return { tool: "agent_list", args: {} };
+      return { text: "fg-probe done" };
+    }
+    if (/fg-review/.test(task)) {
+      return { text: "fg-review done" };
+    }
     if (/child-one/.test(task)) {
       if (n === 0) return { tool: "bash", args: { command: "sleep 4" } };
       if (n === 1) return { tool: "agent_send", argsFrom: () => ({ to: "bus-a", text: "hello from child-one" }) };
@@ -461,6 +472,41 @@ try {
   const bobTools = drillReqs("BOB").flatMap((ms) => ms.filter((m) => m.role === "tool").map((m) => text(m)));
   check("P5：裁决广播唤醒两名等待中的成员（agent_wait 返回收到来信，随后请求里带 DECISION）", /收到来信/.test(aliceTools.find((x) => /收到来信|超时/.test(x)) ?? "") && /收到来信/.test(bobTools.find((x) => /收到来信|超时/.test(x)) ?? "") && drillReqs("ALICE").some((ms) => ms.some((m) => /DECISION primary · chosen: B/.test(text(m)))) && drillReqs("BOB").some((ms) => ms.some((m) => /DECISION primary · chosen: B/.test(text(m)))), `alice: ${(aliceTools.find((x) => /收到来信|超时/.test(x)) ?? "").slice(0, 60)} | bob: ${(bobTools.find((x) => /收到来信|超时/.test(x)) ?? "").slice(0, 60)}`);
   check("P5：两名成员在裁决后都完成", outcomeAlice?.state === "complete" && outcomeBob?.state === "complete", `alice=${outcomeAlice?.state} bob=${outcomeBob?.state}`);
+
+  // 前台子代理回归：explore(async:false) 满足严格 tools 列表不报 unavailable 且调 agent_list 立刻收到 async:true 指引；verification-reviewer(async:false) 不暴露 agent_* 工具
+  const fgMark = a.records.length;
+  scripts.set("mock-a", [{ tool: "subagent", args: { agent: "explore", task: "fg-probe: check foreground tools", async: false } }, { text: "fg-explore-parent-done" }]);
+  await turn(a, "fg-explore");
+  const fgExploreResult = uniqueResults({ records: a.records.slice(fgMark) }).at(-1) ?? "";
+  const fgProbeTools = (requests.get("explore-child") ?? [])
+    .filter((ms) => /fg-probe/.test(text(ms.find((m) => m.role === "user") ?? {})))
+    .flatMap((ms) => ms.filter((m) => m.role === "tool").map((m) => text(m)))
+    .join("\n");
+  check(
+    "P6：前台 explore (async:false) 不报 agent_* unavailable 且调 agent_list 立刻退回异步指引",
+    !/these child tools were unavailable/i.test(fgExploreResult) &&
+      /fg-probe done/.test(fgExploreResult) &&
+      /async: true/.test(fgProbeTools) &&
+      /前台子代理/.test(fgProbeTools),
+    JSON.stringify({ fgExploreResult: fgExploreResult.slice(0, 200), fgProbeTools: fgProbeTools.slice(0, 200) }),
+  );
+
+  const revMark = a.records.length;
+  scripts.set("mock-a", [{ tool: "subagent", args: { agent: "verification-reviewer", task: "fg-review: check tools filter", async: false } }, { text: "fg-rev-parent-done" }]);
+  await turn(a, "fg-review");
+  const fgReviewResult = uniqueResults({ records: a.records.slice(revMark) }).at(-1) ?? "";
+  const exploreReqsAll = requests.get("explore-child") ?? [];
+  const exploreToolListsAll = requestTools.get("explore-child") ?? [];
+  const revIdx = exploreReqsAll.findIndex((ms) => /fg-review/.test(text(ms.find((m) => m.role === "user") ?? {})));
+  const revExposedTools = revIdx >= 0 ? (exploreToolListsAll[revIdx] ?? []) : [];
+  check(
+    "P6：前台 verification-reviewer (async:false) 成功完成且不暴露 agent_* 工具",
+    revIdx >= 0 &&
+      /fg-review done/.test(fgReviewResult) &&
+      !revExposedTools.some((t) => /^agent_(list|send|wait)$/.test(t)),
+    JSON.stringify({ revIdx, fgReviewResult: fgReviewResult.slice(0, 200), revExposedTools }),
+  );
+
   if (process.env.PI_AGENT_BUS_DEBUG) {
     for (const ms of requests.get("explore-child") ?? []) {
       const tools = ms.filter((m) => m.role === "tool").map((m) => text(m).slice(0, 160).replace(/\n/g, " ⏎ "));
@@ -472,10 +518,17 @@ try {
   await sleep(1500);
 } finally {
   for (const s of sessions) s.child.kill();
+  const brokerPidFile = join(agentDir, "intercom", "broker.pid");
+  if (existsSync(brokerPidFile)) {
+    const pid = Number.parseInt(readFileSync(brokerPidFile, "utf8").trim(), 10);
+    if (Number.isSafeInteger(pid) && pid > 0) {
+      try { process.kill(pid); } catch {}
+    }
+  }
   server.close();
   await sleep(300);
-  rmSync(agentDir, { recursive: true, force: true });
-  rmSync(subagentsRoot, { recursive: true, force: true });
+  rmSync(agentDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  rmSync(subagentsRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 console.log(failures.length === 0 ? "\nPASS: 隔离宿主 agent-bus" : `\n${failures.length} FAILURES`);
 process.exit(failures.length === 0 ? 0 : 1);

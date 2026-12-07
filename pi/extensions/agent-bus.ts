@@ -7,6 +7,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { randomUUID } from "crypto";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const REGISTER = "intercom:extension-register";
 const READY = "intercom:extension-registry-ready";
@@ -16,6 +18,41 @@ const RATE_WINDOW = 60_000;
 const CHAIN_MAX = 6; // 同一来回回复链的最大跳数
 const TEXT_MAX = 8_000;
 const ACK_TIMEOUT = 3_000;
+const REQUIRED_CHILD_EXTENSIONS_SYMBOL = Symbol.for("pi-subagents.required-child-extensions.v1");
+const FOREGROUND_GUIDANCE =
+  "agent_* 仅用于独立进程的后台子代理（async: true）或不同会话间通信；" +
+  "当前为前台子代理（与父会话同进程），请直接返回结果给父会话，如需与同伴通信请让父会话以 async: true 启动。";
+
+function requiredChildExtensionRegistry(): {
+  version: 1;
+  bySession: Map<string, readonly { id: string; path: string }[]>;
+} | undefined {
+  const root = globalThis as Record<symbol, unknown>;
+  const existing = root[REQUIRED_CHILD_EXTENSIONS_SYMBOL];
+  if (existing === undefined) {
+    const created = { version: 1 as const, bySession: new Map<string, readonly { id: string; path: string }[]>() };
+    root[REQUIRED_CHILD_EXTENSIONS_SYMBOL] = created;
+    return created;
+  }
+  if (
+    existing &&
+    typeof existing === "object" &&
+    (existing as { version?: unknown }).version === 1 &&
+    (existing as { bySession?: unknown }).bySession instanceof Map
+  ) {
+    return existing as { version: 1; bySession: Map<string, readonly { id: string; path: string }[]> };
+  }
+  return undefined;
+}
+
+function canonicalSelfPath(): string {
+  const raw = fileURLToPath(import.meta.url);
+  try {
+    return realpathSync(raw);
+  } catch {
+    return raw;
+  }
+}
 
 type Identity = { version: 1; id: string; title: string; role: string; parent?: string; wantPeers?: true };
 type Session = { id: string; name?: string; status?: string; cwd?: string; model?: string; contextPct?: number; pid?: number };
@@ -47,9 +84,34 @@ const headerPrefix = (text: string) => text.slice(0, text.indexOf("\n\n") + 2); 
 
 export default function (pi: ExtensionAPI) {
   // pi-subagents 的后台子代理进程带 PI_SUBAGENT_CHILD=1 与 PI_SUBAGENT_PARENT_SESSION=<根会话 id>；agent 名在它起的会话名「<agent>: <task>」里，
-  // run id 在会话文件路径 …/<run id>/async-<run id>/… 里。前台子代理与父进程同进程，不在此列。
+  // run id 在会话文件路径 …/<run id>/async-<run id>/… 里。
   const isChild = process.env.PI_SUBAGENT_CHILD === "1";
+  let isForegroundChildSession = !isChild && process.env.PI_SUBAGENT_EXTENSION_BINDINGS !== undefined;
   const parentSession = process.env.PI_SUBAGENT_PARENT_SESSION || undefined;
+  const selfExtPath = canonicalSelfPath();
+  let registeredRequiredSessionId = "";
+  const syncRequiredChildExtension = (nextSessionId: string) => {
+    if (isChild || isForegroundChildSession) return;
+    const reg = requiredChildExtensionRegistry();
+    if (!reg) return;
+    if (registeredRequiredSessionId && registeredRequiredSessionId !== nextSessionId) {
+      const prev = reg.bySession.get(registeredRequiredSessionId);
+      if (prev) {
+        const rest = prev.filter((entry) => entry.id !== NAMESPACE);
+        if (rest.length > 0) reg.bySession.set(registeredRequiredSessionId, Object.freeze(rest));
+        else reg.bySession.delete(registeredRequiredSessionId);
+      }
+      registeredRequiredSessionId = "";
+    }
+    if (!nextSessionId) return;
+    const current = reg.bySession.get(nextSessionId) ?? [];
+    const rest = current.filter((entry) => entry.id !== NAMESPACE && entry.path !== selfExtPath);
+    reg.bySession.set(
+      nextSessionId,
+      Object.freeze([...rest, Object.freeze({ id: NAMESPACE, path: selfExtPath })]),
+    );
+    registeredRequiredSessionId = nextSessionId;
+  };
   let sessionId = "";
   let childAgent = "subagent";
   let mode = "";
@@ -224,14 +286,35 @@ export default function (pi: ExtensionAPI) {
       },
     });
   };
-  pi.events.on(READY, register);
+  pi.events.on(READY, () => {
+    if (!isForegroundChildSession) register();
+  });
   pi.on("session_start", async (_event: any, ctx: any) => {
     mode = String(ctx?.mode ?? "");
     sessionId = ctx?.sessionManager?.getSessionId?.() ?? "";
+    const reg = requiredChildExtensionRegistry();
+    // 前台子代理在父进程内以 print 模式启动（noExtensions: true），同进程已有父会话登记在 required-child-extensions；不连 broker 也不改父会话登记。
+    if (
+      !isChild &&
+      mode === "print" &&
+      !registeredRequiredSessionId &&
+      reg &&
+      reg.bySession.size > 0 &&
+      !reg.bySession.has(sessionId)
+    ) {
+      isForegroundChildSession = true;
+      return;
+    }
+    isForegroundChildSession = !isChild && process.env.PI_SUBAGENT_EXTENSION_BINDINGS !== undefined;
+    if (isForegroundChildSession) return;
     const file = String(ctx?.sessionManager?.getSessionFile?.() ?? "");
     const runId = /(?:^|\/)([0-9a-f-]{36})\/async-\1|async-([0-9a-f-]{36})/.exec(file);
     identity.id = isChild ? runId?.[1] ?? runId?.[2] ?? sessionId : sessionId;
+    syncRequiredChildExtension(sessionId);
     register();
+  });
+  pi.on("session_shutdown", async () => {
+    syncRequiredChildExtension("");
   });
 
   // 列表与发送前先向同伴要一轮身份（新加入或刚改名的伙伴靠这个跟上），给 200ms 收齐
@@ -282,13 +365,22 @@ export default function (pi: ExtensionAPI) {
     });
   };
 
+  const foregroundBlocked = () => ({
+    content: [{ type: "text" as const, text: FOREGROUND_GUIDANCE }],
+    isError: true,
+    details: { foregroundUnsupported: true },
+  });
+
   pi.registerTool({
     name: "agent_list",
     label: "agent_list (列出可通信的 agent)",
     description: "List the agents this session can message through the local broker: the primary session of every Pi process (including T3 Code threads) and background pi-subagents runs, each with id, title, role and parent. Foreground subagents share this process and are not listed.",
     promptSnippet: "List agents reachable through the local broker (agent_list)",
     parameters: Type.Object({}),
-    execute: async () => ({ content: [{ type: "text" as const, text: await rosterText() }], details: {} }),
+    execute: async () =>
+      isForegroundChildSession
+        ? foregroundBlocked()
+        : { content: [{ type: "text" as const, text: await rosterText() }], details: {} },
   });
 
   // 子代理侧等待原语：一个 run 结束就退出，之后的来信没人收；等同伴时用它占住本轮，来信在本工具返回后进入上下文
@@ -303,6 +395,7 @@ export default function (pi: ExtensionAPI) {
     promptSnippet: "Wait for the next agent message instead of ending the turn (agent_wait)",
     parameters: Type.Object({ timeout_s: Type.Optional(Type.Number({ minimum: 1, maximum: 200, description: "Max seconds to wait (default 60)" })) }),
     execute: async (_id: string, args: { timeout_s?: number }, signal?: AbortSignal, _onUpdate?: unknown, ctx?: { hasPendingMessages?: () => boolean }) => {
+      if (isForegroundChildSession) return foregroundBlocked();
       const seconds = Math.min(200, Math.max(1, Math.round(Number(args.timeout_s ?? 60))));
       const details: { messageId?: string; timedOut?: boolean; aborted?: boolean; pending?: boolean } = {};
       const done = (note: string) => ({ content: [{ type: "text" as const, text: note }], details });
@@ -363,6 +456,7 @@ export default function (pi: ExtensionAPI) {
       reply_to: Type.Optional(Type.String({ description: "Message-Id of the agent message being replied to (single line)" })),
     }),
     execute: async (_ctx: any, args: { to: string; text: string; mode?: "steer" | "queue"; reply_to?: string }) => {
+      if (isForegroundChildSession) return foregroundBlocked();
       const fail = (message: string) => ({ content: [{ type: "text" as const, text: `agent_send 失败：${message}` }], isError: true, details: {} });
       // 刚启动的子代理进程可能还没连上 broker：等最多 3 秒
       for (let i = 0; i < 30 && !connected; i++) await new Promise((r) => setTimeout(r, 100));
