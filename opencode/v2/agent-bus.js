@@ -12,15 +12,40 @@ const title = (session) => singleLine(session.title ?? "") || `primary@${session
 const role = (session, agent = session.agent) => session.parentID ? `subagent:${singleLine(agent ?? "") || "unknown"}` : "primary";
 const labels = (sessions) => sessions.map((session) => `• ${title(session)} (${session.id})`).join("\n");
 
-async function listSessions(session) {
-  const sessions = new Map();
-  let cursor;
-  do {
-    const page = await session.list({ archived: false, cursor });
-    for (const item of page.data) sessions.set(item.id, item);
-    cursor = page.cursor.next;
-  } while (cursor);
-  return sessions;
+const PAGE = 50;
+const isID = (value) => value.startsWith("ses_");
+async function getSession(session, id, subject = "会话") {
+  const item = await session.get({ sessionID: id }).catch(() => undefined);
+  if (!item || item.time?.archived != null) throw new Error(`${subject}不存在、已归档或暂不可访问`);
+  return item;
+}
+
+async function tree(session, from) {
+  let root = from;
+  const ancestors = new Set();
+  while (root.parentID) {
+    if (ancestors.has(root.id)) throw new Error("父级关系无法确认");
+    ancestors.add(root.id);
+    // Archiving a parent does not archive its children or remove their parentID.
+    root = await session.get({ sessionID: root.parentID }).catch(() => undefined);
+    if (!root) throw new Error("父级关系无法确认");
+  }
+  const nodes = new Map([[root.id, root]]);
+  const visible = () => [...nodes.values()].slice(0, PAGE).filter(item => item.time?.archived == null);
+  for (const node of nodes.values()) {
+    let cursor;
+    do {
+      const page = await session.list({ parentID: node.id, limit: PAGE, cursor })
+        .catch(() => { throw new Error("本树名单读取失败，请重试"); });
+      for (const child of page.data) {
+        if (child.parentID !== node.id) throw new Error("本树查询结果不一致");
+        nodes.set(child.id, child);
+        if (nodes.size > PAGE) return { rows: visible(), truncated: true };
+      }
+      cursor = page.cursor.next;
+    } while (cursor);
+  }
+  return { rows: visible(), truncated: false };
 }
 
 async function replyDepth(session, sessionID, replyTo) {
@@ -46,30 +71,47 @@ export default {
     const registration = await tool.transform((editor) => {
       editor.add({
         name: "agent_list",
-        description: "List the unarchived OpenCode sessions you can message, including primary agents and nested subagents, with their id, title, role, parent, status and model.",
-        input: { type: "object", additionalProperties: false },
+        description: "List teammates in this session tree. Copy to for a teammate, or use .. for your direct parent. For cross-tree discovery use scope=all; repeat scope and cursor to continue.",
+        input: { type: "object", properties: {
+          scope: { type: "string", enum: ["tree", "all"] },
+          cursor: { type: "string", description: "Next page cursor from scope=all" },
+        }, additionalProperties: false },
         options: TOOL_OPTIONS,
-        async execute(_, { sessionID, agent }) {
-          const sessions = await listSessions(session);
-          if (!sessions.has(sessionID)) sessions.set(sessionID, await session.get({ sessionID }));
-          const rows = Array.from(sessions.values(), (item) => {
-            const self = item.id === sessionID;
-            const status = (item.time?.busy ?? -Infinity) > (item.time?.idle ?? -Infinity) ? "busy" : "idle";
+        async execute({ scope = "tree", cursor }, { sessionID, agent }) {
+          const from = await getSession(session, sessionID);
+          let rows, truncated = false, next;
+          if (scope === "all") {
+            if (cursor !== undefined && (!cursor.startsWith("all:") || cursor.length === 4)) throw new Error("全域游标无效");
+            const page = await session.list({ archived: false, limit: PAGE, cursor: cursor?.slice(4) }).catch(() => { throw new Error("全域名单读取失败，请重新列出"); });
+            rows = page.data.filter(item => item.time?.archived == null);
+            next = page.cursor.next;
+          } else {
+            if (cursor !== undefined) throw new Error("游标仅用于显式全域名单");
+            ({ rows, truncated } = await tree(session, from));
+          }
+          const lines = rows.map(item => {
+            const self = item.id === sessionID, label = title(item);
+            const to = scope === "all" ? item.id : item.id === from.parentID ? ".."
+              : truncated || label === ".." || isID(label) || rows.filter(x => title(x).toLowerCase() === label.toLowerCase()).length !== 1 ? item.id : label;
+            const status = (item.time?.busy ?? -Infinity) > (item.time?.idle ?? -Infinity) ? "busy" : item.time?.idle != null ? "idle（上次运行已结束）" : "unknown";
             const model = item.model ? `${item.model.providerID}/${item.model.id}` : "?";
             const parent = item.parentID ? ` · parent: ${item.parentID}` : "";
-            return `• ${title(item)}${self ? " (self)" : ""}\n  id: ${item.id}\n  role: ${role(item, self ? agent : undefined)}${parent}\n  status: ${status} · model: ${model}`;
+            return `• ${label}${self ? " (self)" : ""}\n  id: ${item.id}${self ? "" : `\n  to: ${JSON.stringify(to)}`}\n  role: ${role(item, self ? agent : undefined)}${parent}\n  status: ${status} · model: ${model}`;
           });
-          return { content: rows.join("\n") };
+          if (next) lines.push(`cursor: all:${next}`);
+          if (truncated) lines.push("本树超过 50 个节点，仅显示前 50 项中的未归档会话；请用完整 ID 或显式列全域名单");
+          if (!truncated && !cursor && !next && !rows.some(x => x.id !== sessionID)) lines.push("没有其他可寻址的 agent");
+          return { content: lines.join("\n") || "已到名单末页" };
         },
       });
 
       editor.add({
         name: "agent_send",
-        description: "Send an agent message to another OpenCode session by its id (see agent_list) or title. Default steer: delivered before its next model step without stopping its current tool. Queue: delivered after its current work ends. Use for coordination; when replying, pass the incoming Message-Id as reply_to to limit the chain to six hops.",
+        description: "Send to your direct parent with .., or copy to from agent_list. Only full session IDs can cross trees. Default steer: delivered before its next model step without stopping its current tool. Queue: delivered after its current work ends. Use for coordination; when replying, pass the incoming Message-Id as reply_to to limit the chain to six hops.",
         input: {
           type: "object",
           properties: {
-            to: { type: "string", description: "Target agent id or title from agent_list" },
+            to: { type: "string", description: "Direct parent: ..; teammate: copy to from agent_list; cross-tree: full ID" },
             text: { type: "string", description: "Message body, up to 8000 characters" },
             mode: { type: "string", enum: ["steer", "queue"], description: "Delivery mode; defaults to steer" },
             reply_to: { type: "string", description: "Message-Id of the agent message being replied to" },
@@ -86,24 +128,30 @@ export default {
             throw Object.assign(new Error(`agent_send 失败：${message}`), { details, isError: true });
           };
           const address = to.trim();
+          if (!address) return fail("目标地址为空");
           if (address === sessionID) return fail("不能给自己发消息");
           if (!text.trim()) return fail("消息为空");
           if (text.length > TEXT_MAX) return fail(`消息过长（${text.length} > ${TEXT_MAX} 字符）`);
 
           let inboxID;
           try {
-            const sessions = await listSessions(session);
-            const from = sessions.get(sessionID) ?? await session.get({ sessionID });
-            const peers = Array.from(sessions.values()).filter((item) => item.id !== sessionID);
-            let target = sessions.get(address);
-            if (!target) {
+            const from = await getSession(session, sessionID);
+            let target;
+            if (address === "..") {
+              if (!from.parentID) return fail("当前是根会话，没有父级");
+              target = await getSession(session, from.parentID, "直属父级");
+            } else if (isID(address)) {
+              target = await getSession(session, address);
+            } else {
+              const { rows, truncated } = await tree(session, from);
+              if (truncated) return fail("名单不完整，请用完整 id");
               const key = singleLine(address).toLowerCase();
-              if (key === title(from).toLowerCase()) return fail("不能给自己发消息");
-              const matches = peers.filter((item) => title(item).toLowerCase() === key);
-              if (matches.length > 1) return fail(`「${to}」匹配多个 agent，请用完整 id：\n${labels(matches)}`);
-              if (!matches.length) return fail(`没有匹配「${to}」的 agent。可用：\n${labels(peers)}`);
+              const matches = rows.filter(item => title(item).toLowerCase() === key);
+              if (matches.length > 1) return fail(`同树标题重名，请用完整 id：\n${labels(matches)}`);
+              if (!matches.length) return fail("本树内没有匹配的目标；请重新调用 agent_list");
               target = matches[0];
             }
+            if (target.id === sessionID) return fail("不能给自己发消息");
 
             const replyTo = singleLine(reply_to ?? "");
             const chain = await replyDepth(session, sessionID, replyTo);

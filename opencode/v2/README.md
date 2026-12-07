@@ -56,6 +56,6 @@ setup 将本套件旧入口移入 `$CFG/.agent-skills-backups/<时间戳>/`，�
 
 ### Agent 间消息（OpenCode 2.4.3）
 
-`agent_list` 列出同一服务内未归档的会话。用 `agent_send` 按会话 ID 或标题发送；回复时带上 `reply_to`，取值为原消息头的 `Message-Id`。默认 `steer` 在对方下一次模型请求前送达，`queue` 等对方完成当前工作。回执表示原生收件箱已受理。模板的 `experimental.subagent_depth: 2` 允许子 agent 再开一层。
+`agent_list()` 默认只列当前会话树中可寻址的未归档会话；空闲表示上次运行已结束，不保证仍有 Agent 等待。给直属父级用 `agent_send({to:"..", text:"…"})`，给同伴复制名单中的 `to`。跨树时用 `agent_list({scope:"all"})` 分页查找并复制完整 ID；回复时将来信的 `Message-Id` 填入 `reply_to`。默认 `steer` 在对方下一次模型请求前送达，`queue` 等对方完成当前工作。回执表示原生收件箱已受理。模板的 `experimental.subagent_depth: 2` 允许子 agent 再开一层。
 
 OpenCode V2 的工具结果没有 Pi 的顶层 `isError`／`details` 字段：成功回执放在 tool metadata，失败进入原生 error state，守卫详情放在同一 metadata 中。

@@ -10,12 +10,15 @@ const worker = {
 };
 const peer = { id: "ses_peer", title: "Peer", parentID: root.id, agent: "general" };
 const nested = { id: "ses_nested", parentID: worker.id };
-const sessions = [root, worker, peer, nested];
+const other = { id: "ses_other", title: root.title };
+const otherPeer = { id: "ses_other_peer", title: peer.title, parentID: other.id };
+const sessions = [root, worker, peer, nested, other, otherPeer];
 const calls = [];
 const history = new Map();
 const tools = new Map();
 const events = new EventEmitter();
-let failedTarget;
+let failedTarget, failPage;
+const queries = [];
 const stop = await bus.setup({
   tool: {
     transform(register) {
@@ -32,9 +35,14 @@ const stop = await bus.setup({
   },
   session: {
     async get({ sessionID }) { return sessions.find(({ id }) => id === sessionID); },
-    async list({ archived, cursor }) {
-      assert.equal(archived, false);
-      return cursor ? { data: sessions.slice(2), cursor: {} } : { data: sessions.slice(0, 2), cursor: { next: "next" } };
+    async list({ archived, parentID, cursor, limit }) {
+      queries.push({ parentID, cursor });
+      if (failPage && cursor) throw new Error("foreign secret ses_other_peer");
+      assert.equal(limit, 50);
+      if (!parentID) assert.equal(archived, false);
+      const rows = sessions.filter((s) => (archived === undefined || Boolean(s.time?.archived) === archived) && (parentID === undefined || s.parentID === parentID));
+      const offset = Number(cursor ?? 0);
+      return { data: rows.slice(offset, offset + 2), cursor: { next: offset + 2 < rows.length ? String(offset + 2) : undefined } };
     },
     async context({ sessionID }) { return history.get(sessionID) ?? []; },
     async synthetic(input) {
@@ -68,12 +76,12 @@ let now = realNow();
 Date.now = () => now;
 try {
   const list = (await run("agent_list", worker)).content;
-  assert.equal(list, [
-    "• 主会话\n  id: ses_root\n  role: primary\n  status: idle · model: ?",
-    "• Worker (self)\n  id: ses_worker\n  role: subagent:explore · parent: ses_root\n  status: busy · model: test/mock",
-    "• Peer\n  id: ses_peer\n  role: subagent:general · parent: ses_root\n  status: idle · model: ?",
-    "• primary@ses_nest\n  id: ses_nested\n  role: subagent:unknown · parent: ses_worker\n  status: idle · model: ?",
-  ].join("\n"));
+  assert.doesNotMatch(list, /ses_other/, "默认名单不能包含另一棵同名会话树");
+  assert.match(list, /• 主会话\n  id: ses_root\n  to: "\.\."/);
+  assert.match(list, /Worker \(self\)\n  id: ses_worker\n  role: subagent:explore · parent: ses_root\n  status: busy/);
+  assert.match(list, /to: "Peer"[\s\S]*status: unknown/);
+  assert.match(list, /idle（上次运行已结束）/);
+  assert.ok(queries.length && queries.every(q => q.parentID));
 
   const first = await send(worker, "Peer", { text: "第一行\n第二行" });
   const { messageId } = first.details;
@@ -97,7 +105,7 @@ try {
   await fail(send(worker, peer.id, { reply_to: reply }), "回复链已达 6 跳上限，停止来回", { chain: 7 });
   await fail(send(worker, worker.id), "不能给自己发消息");
   await fail(send(worker, worker.title), "不能给自己发消息");
-  await fail(send(worker, "ghost"), "没有匹配「ghost」的 agent。可用：\n• 主会话 (ses_root)\n• Peer (ses_peer)\n• primary@ses_nest (ses_nested)");
+  await fail(send(worker, "ghost"), "本树内没有匹配的目标；请重新调用 agent_list");
   await fail(send(worker, peer.id, { text: "x".repeat(8001) }), "消息过长（8001 > 8000 字符）");
   assert.equal(calls.length, 6);
 
@@ -120,6 +128,58 @@ try {
   events.emit("event", { type: "session.inbox.delivered", data: { sessionID: worker.id, inboxID: `msg_${firstQueued}` } });
   await setImmediate();
   assert.equal((await send(root, worker.id, { mode: "queue" })).details.mode, "queue");
+
+  now += 60_001;
+  queries.length = 0;
+  await send(nested, ".."); assert.equal(calls.at(-1).sessionID, worker.id);
+  await send(otherPeer, ".."); assert.equal(calls.at(-1).sessionID, other.id);
+  await send(root, otherPeer.id); assert.equal(calls.at(-1).sessionID, otherPeer.id);
+  await fail(send(root, ".."), "当前是根会话，没有父级");
+  await fail(send(root, "   "), "目标地址为空");
+  await fail(send(root, "ses_missing"), "会话不存在、已归档或暂不可访问");
+  assert.equal(queries.length, 0, "父级和完整 ID 直查不扫目录");
+  await send(other, "Peer"); assert.equal(calls.at(-1).sessionID, otherPeer.id);
+  const firstPage = (await run("agent_list", root, {scope:"all"})).content;
+  assert.match(firstPage, /to: "ses_worker"/);
+  assert.match(firstPage, /cursor: all:2/);
+  assert.doesNotMatch(firstPage, /ses_other/);
+  assert.equal(queries.filter(q => !q.parentID).length, 1);
+  assert.match((await run("agent_list", root, {scope:"all",cursor:"all:4"})).content, /to: "ses_other_peer"/);
+  await assert.rejects(run("agent_list", root, {cursor:"all:2"}), /游标仅用于/);
+  worker.time.archived = 1;
+  nested.title = peer.title;
+  const beforeGap = calls.length;
+  const behindArchive = (await run("agent_list", nested)).content;
+  assert.match(behindArchive, /id: ses_nested/);
+  assert.match(behindArchive, /id: ses_peer/);
+  assert.doesNotMatch(behindArchive, /id: ses_worker|to: "Peer"|ses_other/);
+  await assert.rejects(send(root, "Peer"), /同树标题重名/);
+  await fail(send(nested, ".."), "直属父级不存在、已归档或暂不可访问");
+  assert.equal(calls.length, beforeGap, "归档中间父级后两个同名目标都不能收到按标题发送的消息");
+  await send(root, nested.id); assert.equal(calls.at(-1).sessionID, nested.id);
+  delete worker.time.archived;
+  delete nested.title;
+  sessions.push({ id:"ses_twin", title:"Peer", parentID:root.id });
+  const beforeFailures = calls.length;
+  await assert.rejects(send(root,"Peer"), e => /同树标题重名/.test(e.message) && !e.message.includes("ses_other"));
+  failPage = true;
+  await fail(send(root,"Peer"), "本树名单读取失败，请重试");
+  await assert.rejects(run("agent_list", root), {message:"本树名单读取失败，请重试"});
+  failPage = false;
+  other.time = {archived:1};
+  await fail(send(otherPeer,".."), "直属父级不存在、已归档或暂不可访问");
+  await fail(send(root,other.id), "会话不存在、已归档或暂不可访问");
+  const solo = { id: "ses_solo", title: "独立根" };
+  sessions.push(solo);
+  assert.match((await run("agent_list", solo)).content, /没有其他可寻址/);
+  const leaf = { id: "ses_leaf", parentID: "ses_archived_0", title: "叶节点" };
+  sessions.push(...Array.from({ length: 50 }, (_, i) => ({ id: `ses_archived_${i}`, parentID: solo.id, time: { archived: 1 } })), leaf);
+  const partial = (await run("agent_list", solo)).content;
+  assert.match(partial, /仅显示前 50 项/);
+  assert.doesNotMatch(partial, /没有其他可寻址/);
+  await fail(send(solo, leaf.title), "名单不完整，请用完整 id");
+  assert.equal(calls.length, beforeFailures, "拒绝寻址不得投递");
+  await send(solo, leaf.id); assert.equal(calls.at(-1).sessionID, leaf.id);
 } finally {
   Date.now = realNow;
   await stop();

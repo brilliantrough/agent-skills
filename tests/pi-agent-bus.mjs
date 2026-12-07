@@ -4,13 +4,14 @@
  * - 需要显式 PI_HOST_DIR（隔离宿主，含 @earendil-works/pi-coding-agent）、PI_INTERCOM_PKG_DIR、PI_SUBAGENTS_PKG_DIR；缺任一 SKIP
  * - 临时 PI_CODING_AGENT_DIR 登记两个包与一个指向本进程 mock 的 provider；mock 按 model id 脚本化输出工具调用
  * - 两个 RPC 会话共用一个 agent dir（同一个 pi-intercom broker）。覆盖：
- *   P1 两个会话都登记到 broker，agent_list 互见（id／role primary／(self)）
+ *   P1 两个主会话仅显式全域列表互见；默认按父子关系列树
  *   P2 忙时投递：B 正在跑 `sleep 3` 时 A 发消息，B 的下一次模型请求里，消息头出现在该工具结果之后；queue 模式等 B 空闲后才送达
  *   契约：消息头形如 `[agent-message] from <title> (<id>, <role>) → <to>` + `Message-Id:`；RPC 下以用户消息注入（T3 可见），TUI 下为 custom 消息
  *   P3 后台子代理：A 经 pi-subagents 起一个子代理后，broker 上出现第三个会话，带 run id、role subagent:explore 与 parent
- *   P4 守卫：自发拒绝；未知目标报错并列出可用 id；同一发送者第 11 条被限频；回复链第 7 跳被拒
+ *   P4 守卫：自发拒绝；未知目标不附跨树名单；同一发送者第 11 条被限频；回复链第 7 跳被拒
  */
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -74,7 +75,10 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 
 // ---- 回复规则：收到正文含 REPLY: 的 agent 消息就回一条（带 reply_to），上一个工具结果失败则停 ----
-const plain0 = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p) => p?.text ?? "").join("\n") : ""); // 用户消息真实换行的正文
+const plain0 = (m) => {
+  if (typeof m?.content === "string") return m.content;
+  return Array.isArray(m?.content) ? m.content.map(p => p?.text ?? "").join("\n") : "";
+};
 const lastText = (messages) => { const m = messages.at(-1); return typeof m?.content === "string" ? m.content : JSON.stringify(m?.content ?? ""); };
 const toolTextsOf = (messages) => messages.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? ""))).join("\n");
 const inbound = (messages) => messages.reverse().find((m) => m.role === "user" && /\[agent-message\] from /.test(lastText([m])) && /REPLY:/.test(lastText([m])));
@@ -126,8 +130,8 @@ if (!cli) { console.error(`FAIL: 在 PI_HOST_DIR=${hostRoot} 下未找到 pi 可
 
 // ---- RPC 会话封装 ----
 const sessions = [];
-const startSession = async (name, model) => {
-  const child = spawn(process.execPath, [join(codingAgentDir, cli), "--mode", "rpc", "--no-session", "--no-skills", "--no-prompt-templates", "--provider", "mock", "--model", model], { cwd, env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_SUBAGENTS_TEMP_ROOT: subagentsRoot, PI_INTERCOM_SCOPE_ID: "agent-bus-test" }, stdio: ["pipe", "pipe", "pipe"] });
+const startSession = async (name, model, { parent, dir = cwd, file } = {}) => {
+  const child = spawn(process.execPath, [join(codingAgentDir, cli), "--mode", "rpc", ...(file ? ["--session", file] : ["--no-session"]), "--no-skills", "--no-prompt-templates", "--provider", "mock", "--model", model], { cwd: dir, env: { ...process.env, ...(parent ? { PI_SUBAGENT_CHILD: "1", PI_SUBAGENT_PARENT_SESSION: parent } : {}), PI_CODING_AGENT_DIR: agentDir, PI_SUBAGENTS_TEMP_ROOT: subagentsRoot, PI_INTERCOM_SCOPE_ID: "agent-bus-test" }, stdio: ["pipe", "pipe", "pipe"] });
   const s = { name, model, child, records: [], stderr: "", buffer: "", waiters: [] };
   child.stderr.on("data", (d) => (s.stderr += d));
   child.stdout.on("data", (d) => {
@@ -167,14 +171,15 @@ const waitConnected = async (s, model) => {
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     const mark = s.records.length;
-    scripts.set(model, [{ tool: "agent_list", args: {} }, { text: "probe-done" }]);
+    scripts.set(model, [{ tool: "agent_list", args: { scope: "all" } }, { text: "probe-done" }]);
     await turn(s, "probe", Math.max(1000, deadline - Date.now()));
     const seen = uniqueResults({ records: s.records.slice(mark) }).join("\n");
-    if (/bus-b/.test(seen)) return true;
+    const id = /• bus-b(?: \(self\))?\\n  id: ([0-9a-f-]{36})/.exec(seen)?.[1];
+    if (id) return id;
     await sleep(1500);
   }
   return false;
-};;
+};
 
 try {
   // 给 A、B 起名：/alias；子代理与并发发送方都按名字找它们
@@ -189,6 +194,9 @@ try {
   const commands = await (async () => { a.send({ id: "commands", type: "get_commands" }); return a.waitFor((r) => r.id === "commands" && r.type === "response", 10000); })();
   check("P5：/agent 面板命令已注册", ((commands?.data?.commands ?? commands?.data ?? []).map((c) => (typeof c === "string" ? c : c.name))).includes("agent"), "");
 
+  const bID = await waitConnected(a, "mock-a");
+  if (!bID) throw new Error("全域名单缺少 B 的完整 ID");
+
   // B 进入忙状态：两次 sleep（第一次承接 steer，本轮结束后才承接 queue）
   scripts.set("mock-b", [{ tool: "bash", args: { command: "sleep 3" } }, { tool: "bash", args: { command: "sleep 3" } }]);
   b.send({ id: "busy", type: "prompt", message: "go" });
@@ -198,10 +206,10 @@ try {
   // A：agent_list → steer → 两条 queue（同一轮并行发出）
   scripts.set("mock-a", [
     { tool: "agent_list", args: {} },
-    { tool: "agent_send", args: { to: "bus-b", text: "hello from A" } },
+    { tool: "agent_send", args: { to: bID, text: "hello from A" } },
     { tools: [
-      { tool: "agent_send", args: { to: "bus-b", text: "queued hello 1", mode: "queue" } },
-      { tool: "agent_send", args: { to: "bus-b", text: "queued hello 2", mode: "queue" } },
+      { tool: "agent_send", args: { to: bID, text: "queued hello 1", mode: "queue" } },
+      { tool: "agent_send", args: { to: bID, text: "queued hello 2", mode: "queue" } },
     ] },
     { text: "a-done" },
   ]);
@@ -209,7 +217,9 @@ try {
   await sleep(1000);
   const toolTexts = (s) => uniqueResults(s).join("\n");
   const aText = toolTexts(a);
-  check("P1：agent_list 看到 bus-b，带 id 与 role primary", /bus-b[\s\S]*?id: [0-9a-f-]{8,}[\s\S]*?role: primary/.test(aText), aText.slice(0, 300));
+  const defaultRoster = a.records.findLast((r) => r.type === "tool_execution_end" && r.toolName === "agent_list")?.result?.content?.[0]?.text ?? "";
+  check("默认名单只见本树，不混入同一 cwd 的另一主会话", defaultRoster.includes("bus-a") && !defaultRoster.includes("bus-b"), defaultRoster.slice(0, 300));
+  check("P1：显式全域名单看到 bus-b，带 id 与 role primary", /bus-b[\s\S]*?id: [0-9a-f-]{8,}[\s\S]*?role: primary/.test(aText), aText.slice(0, 300));
   check("P1：agent_list 把自己标为 (self)", /\(self\)/.test(aText), aText.slice(0, 300));
   check("P1：agent_send 返回回执（RPC 下注入为用户消息，对方忙：已请求投递、未确认排队）", /已发送给 bus-b（message [0-9a-f-]{36}） · chain 1 · 对方忙，已请求其宿主按 steer 投递（未确认排队），下一个工具边界读取/.test(aText), aText.slice(0, 400));
   check("P2：两条 queue 都回执「本轮结束后读取」", (aText.match(/对方忙，已请求其宿主按 queue 投递（未确认排队），本轮结束后读取/g) ?? []).length === 2, aText.slice(0, 500));
@@ -245,7 +255,7 @@ try {
   scripts.set("mock-b", [{ tool: "bash", args: { command: "sleep 3" } }]);
   b.send({ id: "busy2", type: "prompt", message: "go2" });
   await b.waitFor((r) => r.type === "tool_execution_start", 15000);
-  scripts.set("mock-c", [{ tool: "agent_send", args: { to: "bus-b", text: "c-queued", mode: "queue" } }, { text: "c-done" }]);
+  scripts.set("mock-c", [{ tool: "agent_send", args: { to: bID, text: "c-queued", mode: "queue" } }, { text: "c-done" }]);
   await turn(c, "go");
   check("P2：C 对忙的 B 发 queue 收到回执", /已发送给 bus-b[\s\S]*本轮结束后读取/.test(toolTexts(c)), toolTexts(c).slice(0, 200));
   c.child.kill();
@@ -257,14 +267,16 @@ try {
   scripts.set("mock-a", [
     { tool: "agent_send", argsFrom: (ms) => ({ to: /\(self\)[\s\S]*?id: ([0-9a-f-]{36})/.exec(toolTextsOf(ms))?.[1] ?? "", text: "self ping" }) },
     { tool: "agent_send", args: { to: "nobody-here", text: "ping" } },
-    { tool: "agent_send", args: { to: "bus-b", text: "REPLY: start chain" } },
-    { tool: "agent_send", args: { to: "bus-b", text: "ping", reply_to: "a\nb" } },
+    { tool: "agent_send", args: { to: "..", text: "no parent" } },
+    { tool: "agent_send", args: { to: bID, text: "REPLY: start chain" } },
+    { tool: "agent_send", args: { to: bID, text: "ping", reply_to: "a\nb" } },
   ]);
   await turn(a, "guards");
   await sleep(1500);
   const guardText = toolTexts(a);
   check("P4：自发被拒", /agent_send 失败：不能给自己发消息/.test(guardText), guardText.slice(0, 300));
-  check("P4：未知目标报错并列出可用 id", /没有匹配「nobody-here」的 agent。可用：[\s\S]*bus-b/.test(guardText), guardText.slice(0, 400));
+  check("P4：未知目标不泄漏跨树名单", uniqueResults(a).some(t => t.includes("目标不存在") && !t.includes(bID) && !t.includes("bus-b")), guardText.slice(-400));
+  check("根节点不允许发给 ..", guardText.includes("当前是根会话，没有父级"));
   check("P4：多行 reply_to 被拒（与 DSH 一致）", /reply_to 必须是单行 Message-Id/.test(guardText), guardText.slice(0, 300));
   for (let i = 0; i < 1800 && !/回复链已达 6 跳上限/.test(toolTexts(a)); i++) await sleep(100);
   check("P4：回复链第 7 跳被拒（180s 内）", /agent_send 失败：回复链已达 6 跳上限/.test(toolTexts(a)), `${elapsed()}s ${toolTexts(a).slice(-300)}`);
@@ -276,7 +288,7 @@ try {
   // P4 并行限频：新发送方 D 同一轮并行 11 条，恰好 10 成功 1 拒绝
   const d = await startSession("D", "mock-d");
   check("P4：D 连上 broker", await waitConnected(d, "mock-d"), "");
-  scripts.set("mock-d", [{ tools: Array.from({ length: 11 }, (_, i) => ({ tool: "agent_send", args: { to: "bus-b", text: `burst ${i}` } })) }, { text: "d-done" }]);
+  scripts.set("mock-d", [{ tools: Array.from({ length: 11 }, (_, i) => ({ tool: "agent_send", args: { to: bID, text: `burst ${i}` } })) }, { text: "d-done" }]);
   await turn(d, "burst");
   await sleep(1000);
   const dOk = uniqueResults(d).filter((t) => /已发送给 bus-b（message/.test(t)).length;
@@ -291,7 +303,7 @@ try {
   const idleAt = requests.get("mock-b").length;
   const e = await startSession("E", "mock-e"); // 新发送方：D 上一分钟的额度已用完
   check("P2：E 连上 broker", await waitConnected(e, "mock-e"), "");
-  scripts.set("mock-e", [{ tools: Array.from({ length: 5 }, (_, i) => ({ tool: "agent_send", args: { to: "bus-b", text: `idle-q ${i}`, mode: "queue" } })) }, { text: "e-done" }]);
+  scripts.set("mock-e", [{ tools: Array.from({ length: 5 }, (_, i) => ({ tool: "agent_send", args: { to: bID, text: `idle-q ${i}`, mode: "queue" } })) }, { text: "e-done" }]);
   await turn(e, "idle burst");
   await sleep(1000);
   const d2Texts = uniqueResults(e).filter((r) => /message [0-9a-f-]{36}/.test(r));
@@ -303,7 +315,7 @@ try {
   check("P2：5 条都进入对方上下文", new Set((requests.get("mock-b") ?? []).slice(idleAt).flatMap((ms) => ms.map(text)).join("\n").match(/idle-q \d/g) ?? []).size === 5, `unique=${new Set((requests.get("mock-b") ?? []).slice(idleAt).flatMap((ms) => ms.map(text)).join("\n").match(/idle-q \d/g) ?? []).size}`);
   // 头部前被加了文字的来信：B 空闲时按完整头部逐字确认，确认不到就回 unconfirmed（忙时只会回 requested，所以放在空闲段测）
   for (let i = 0; i < 300 && isBusy(b); i++) await sleep(100);
-  scripts.set("mock-e", [{ tool: "agent_send", args: { to: "bus-b", text: "PREPEND-ME ping" } }, { text: "e2-done" }]);
+  scripts.set("mock-e", [{ tool: "agent_send", args: { to: bID, text: "PREPEND-ME ping" } }, { text: "e2-done" }]);
   await turn(e, "prepend");
   await sleep(2000);
   const prependResult = uniqueResults(e).filter((r) => /message [0-9a-f-]{36}/.test(r)).at(-1) ?? "";
@@ -311,7 +323,7 @@ try {
   check("P2：接收方没有报 already processing a prompt（stderr 与 RPC extension_error 都查）", !/already processing/i.test(b.stderr) && !b.records.some((r) => r.type === "extension_error"), `${b.stderr.slice(-200)} ${JSON.stringify(b.records.filter((r) => r.type === "extension_error").slice(0, 2)).slice(0, 300)}`);
 
   // P4 顺序限频：A 已发 1+2+1+2 条，再顺序发到满 10 条后第 11 条被拒
-  scripts.set("mock-a", Array.from({ length: 9 }, () => ({ tool: "agent_send", args: { to: "bus-b", text: "ping" } })));
+  scripts.set("mock-a", Array.from({ length: 9 }, () => ({ tool: "agent_send", args: { to: bID, text: "ping" } })));
   await turn(a, "spam");
   await sleep(1000);
   check("P4：同一发送者第 11 条被限频", /agent_send 失败：发送过于频繁（每分钟最多 10 条）/.test(toolTexts(a)), toolTexts(a).slice(-300));
@@ -328,12 +340,12 @@ try {
     }
     if (/child-one/.test(task)) {
       if (n === 0) return { tool: "bash", args: { command: "sleep 4" } };
-      if (n === 1) return { tool: "agent_send", argsFrom: () => ({ to: "bus-a", text: "hello from child-one" }) };
+      if (n === 1) return { tool: "agent_send", argsFrom: () => ({ to: "..", text: "hello from child-one" }) };
       if (n === 2) return { tool: "agent_list", args: {} };
       if (n === 3) return { tool: "agent_send", args: { to: "explore: child-two", text: "sibling ping" } };
       // 等兄弟回信：等待期间 pong 以 steer 进入上下文，agent_wait 应在来信到达时返回而不是等到超时
       if (n === 4) return { tool: "agent_wait", args: { timeout_s: 30 } };
-      if (n === 5) return { tool: "agent_send", args: { to: "bus-a", text: "child-one woke: pong received" } };
+      if (n === 5) return { tool: "agent_send", args: { to: "..", text: "child-one woke: pong received" } };
       if (n === 6) return { tool: "bash", args: { command: "sleep 2" } };
       if (n === 7) return { tool: "agent_wait", args: { timeout_s: 5 }, delay: 4000 }; // 模型「生成」4 秒期间 child-two 的 late ping 进入宿主 steer 队列：在途来信应让等待立即返回
       return { text: "child-one done" };
@@ -380,7 +392,7 @@ try {
   if (process.env.PI_AGENT_BUS_DEBUG) console.log(`   [debug] subagent result: ${(lists.find((t) => /Run fan-out|Mission/.test(t)) ?? "").slice(0, 500)}`);
   const last = lists.at(-1) ?? "";
   const roster = (last.match(/id: [A-Za-z0-9#-]{8,}/g) ?? []).length;
-  check("P3：两个后台子代理进程在 broker 上登记", roster >= 4, `${roster} sessions: ${last.slice(0, 300)}`);
+  check("P3：默认名单含自身和两个后台子代理，不含其他主会话", roster === 3 && !last.includes("bus-b"), `${roster} sessions: ${last.slice(0, 300)}`);
   check("P3：子代理身份带 run id、role subagent:explore 与 parent", /role: subagent:explore · parent: /.test(last) && /id: [0-9a-f]{8}-[0-9a-f-]{27}/.test(last), last.slice(0, 600));
   for (let i = 0; i < 400 && !(requests.get("mock-a") ?? []).some((ms, i) => i >= 6 && ms.some((m) => /hello from child-one/.test(text(m)) && /subagent:explore/.test(text(m)))); i++) await sleep(100);
   check("P3：子代理运行中向父 A 发信，A 在后续请求里收到带头消息", (requests.get("mock-a") ?? []).slice(6).some((ms) => ms.some((m) => /hello from child-one/.test(text(m)) && /\(.*, subagent:explore\)/.test(text(m)))), `requests=${(requests.get("mock-a") ?? []).length}`);
@@ -397,7 +409,7 @@ try {
   check("P1：子代理 agent_wait 在兄弟回信到达时返回完整来信（头部与正文，非超时）", /收到来信/.test(waitOne) && /sibling pong/.test(waitOne) && !/超时/.test(waitOne), waitOne.slice(0, 200) || `tools: ${oneTools.slice(-3).join(" | ").slice(0, 300)}`);
   check("P4：子代理按呼号（任务首词）找到兄弟并回信，对方请求里带 pong", childOneReqs().some((ms) => ms.some((m) => /sibling pong/.test(text(m)) && /subagent:explore/.test(text(m)))), `child-one requests=${childOneReqs().length}`);
   // child-two 的 agent_wait 结果会被套件的近期纠错扩展折成占位符，拿不到正文：改用时间判断——发起到下一次请求的间隔 ≥ 超时时长，且随后照常收尾
-  const twoIdx = (requests.get("explore-child") ?? []).map((ms, i) => i).filter((i) => /child-two/.test(text(requests.get("explore-child")[i].find((m) => m.role === "user") ?? {})));
+  const twoIdx = (requests.get("explore-child") ?? []).map((_, i) => i).filter((i) => /child-two/.test(text(requests.get("explore-child")[i].find((m) => m.role === "user") ?? {})));
   const gapTwo = twoIdx.length >= 4 ? (requestTimes.get("explore-child") ?? [])[twoIdx[3]] - (requestTimes.get("explore-child") ?? [])[twoIdx[2]] : -1; // 发起 agent_wait 的请求 → 其后的请求
   // 「继续收尾」看 pi-subagents 的运行记录：子代理自己的最终回复不会出现在它的任何请求里，从 status.json + 会话文件读
   const runOutcome = (marker) => {
@@ -425,7 +437,7 @@ try {
   for (let i = 0; i < 200 && !(requests.get("mock-a") ?? []).slice(6).some((ms) => ms.some((m) => /child-one woke/.test(text(m)))); i++) await sleep(100);
   check("P1：唤醒后的子代理把结果回报父 A", (requests.get("mock-a") ?? []).slice(6).some((ms) => ms.some((m) => /child-one woke/.test(text(m)) && /subagent:explore/.test(text(m)))), "");
   // P1 在途来信：等待前刚到、还在宿主队列里的 steer，agent_wait 立即返回（不等满超时），正文随后进入上下文
-  const oneIdx = () => (requests.get("explore-child") ?? []).map((ms, i) => i).filter((i) => /child-one/.test(text(requests.get("explore-child")[i].find((m) => m.role === "user") ?? {})));
+  const oneIdx = () => (requests.get("explore-child") ?? []).map((_, i) => i).filter((i) => /child-one/.test(text(requests.get("explore-child")[i].find((m) => m.role === "user") ?? {})));
   for (let i = 0; i < 400 && oneIdx().length < 9; i++) await sleep(100);
   const lateIdx = oneIdx();
   const gapLate = lateIdx.length >= 9 ? (requestTimes.get("explore-child") ?? [])[lateIdx[8]] - (requestTimes.get("explore-child") ?? [])[lateIdx[7]] : -1;
@@ -513,6 +525,51 @@ try {
       if (tools.length) console.log(`   [debug] child tools: ${tools.join(" || ")}`);
     }
   }
+
+  // 实际 RPC 进程，显式设置与后台 runner 相同的 launch parent；run id、Pi session id 各不相同。
+  const state = async (s) => {
+    const id = randomUUID(); s.send({ id, type: "get_state" });
+    return (await s.waitFor(r => r.id === id && r.type === "response", 5000))?.data?.sessionId;
+  };
+  const childAt = async (p, model, name) => {
+    const parent = await state(p);
+    if (!parent) throw new Error("缺少启动者的 Pi session id");
+    const run = randomUUID(), dir = join(agentDir, run), file = join(dir, `async-${run}.jsonl`);
+    mkdirSync(dir);
+    writeFileSync(file, `${JSON.stringify({ type: "session", version: 3, id: randomUUID(), timestamp: new Date().toISOString(), cwd: dir })}\n`);
+    const s = await startSession(name, model, { parent, dir, file });
+    s.send({ id: "alias", type: "prompt", message: `/alias ${name}` }); await settle(s, "alias");
+    return s;
+  };
+  const invoke = async (s, tool, args) => {
+    const mark = s.records.length;
+    scripts.set(s.model, [{ tool, args }, { text: "done" }]);
+    await turn(s, randomUUID(), 15000);
+    return s.records.slice(mark).find(r => r.type === "tool_execution_end" && r.toolName === tool)?.result?.content?.[0]?.text ?? "";
+  };
+  const received = (s, body) => (requests.get(s.model) ?? []).some(ms => ms.some(m => m.role === "user" && plain0(m).startsWith("[agent-message]") && plain0(m).endsWith(`\n\n${body}`)));
+  const aChild = await childAt(a, "mock-left", "审查测试"), bChild = await childAt(b, "mock-right", "审查测试");
+  const leaf = await childAt(aChild, "mock-leaf", "leaf");
+  const left = await invoke(a, "agent_list", {}), right = await invoke(b, "agent_list", {});
+  check("同 cwd 的独立根隔离，子进程在不同 cwd 仍按树归组", left.includes("leaf") && !right.includes("leaf") && [left, right].every(x => x.includes('to: "审查测试"')));
+  for (const [sender, dest, marker] of [[a, aChild, "A-only"], [b, bChild, "B-only"], [leaf, aChild, "direct-parent"]]) {
+    const receipt = await invoke(sender, "agent_send", { to: sender === leaf ? ".." : "审查测试", text: marker });
+    check(`${marker} 送到正确上下文`, receipt.includes("已发送给") && received(dest, marker));
+  }
+  check("同名不串树、孙节点不越过直接父", !received(aChild, "B-only") && !received(bChild, "A-only") && !received(a, "direct-parent"));
+  const twin = await childAt(a, "mock-twin", "审查测试");
+  check("同树重名列 ID 并拒投", (await invoke(a, "agent_send", {to:"审查测试",text:"ambiguous"})).includes("同树名称不唯一") && !received(aChild, "ambiguous"));
+  leaf.send({id:"rename-leaf",type:"prompt",message:"/alias 审查测试"}); await settle(leaf, "rename-leaf");
+  const leafID = /审查测试 \(self\)\n  id: ([0-9a-f-]{36})/.exec(await invoke(leaf, "agent_list", {}))?.[1];
+  if (!leafID) throw new Error("缺少叶节点的公开身份");
+  const exited = new Promise(resolve => aChild.child.once("exit", resolve)); aChild.child.kill(); await exited;
+  check("父离线时不退回根", (await invoke(leaf, "agent_send", {to:"..",text:"orphan"})).includes("直属父级不在线") && !received(a, "orphan"));
+
+  const afterExit = await invoke(a, "agent_list", {});
+  check("父离线：不列孤儿，不把剩余同名者的标题当唯一地址", afterExit.includes("审查测试") && !afterExit.includes(leafID) && !afterExit.includes('to: "审查测试"'));
+  const blocked = await invoke(a, "agent_send", {to:"审查测试",text:"gap-name"});
+  check("父离线后仍能按完整 ID 投递给叶节点", (await invoke(a, "agent_send", {to:leafID,text:"gap-id"})).includes("已发送给") && received(leaf,"gap-id"));
+  check("父离线后按名不投递给任何同名者", blocked.includes("完整 id") && !blocked.includes(leafID) && !received(leaf,"gap-name") && !received(twin,"gap-name"));
 
   for (const s of sessions) { s.child.stdin.end(); }
   await sleep(1500);

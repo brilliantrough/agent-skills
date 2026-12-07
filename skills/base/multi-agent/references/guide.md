@@ -77,7 +77,7 @@ Team mode exists for reciprocal interdependence only: when one branch's next ste
 
 ## 5. Map to existing entries
 
-- **Suite agent bus (Pi, OpenCode V2, DSH)**: use `agent_list` to match callsigns to IDs, `agent_send` to address one ID, and `reply_to` for the incoming `Message-Id`. Limits: 10 messages per sender per minute, 6 reply hops, 8000 characters per message. Use peers on the same host type and machine.
+- **Suite agent bus (Pi, OpenCode V2, DSH)**: on Pi and OpenCode V2, copy `to` from the current tree’s `agent_list()` or send to your direct parent with `to:".."`. Only use `scope:"all"` to discover a cross-tree target and address it by full ID. On DSH, list the live runtime and copy the target ID instead. When replying, pass the incoming `Message-Id` as `reply_to`. Limits: 10 messages per sender per minute, 6 reply hops, 8000 characters per message. Use peers on the same host type and machine.
   - **Pi**: use separate processes (background subagents with `async: true`, or separate T3 Pi threads). Foreground subagents share the primary's process. Between exchanges keep the run active with `agent_wait` (up to 200 seconds per call; repeat within the agreed budget).
   - **OpenCode V2 / DSH**: children can message peers (suite depth ≤ 2) but have no `agent_wait`. After `STATUS`, end the turn; the primary starts the next round.
 - **T3 Code**: `delegate_task` defaults to the parent checkout and offers explicit `worktree` isolation from the parent commit; uncommitted edits stay out. Its self-contained task brief, async wake-up, and lack of automatic child-branch merge match this contract.
