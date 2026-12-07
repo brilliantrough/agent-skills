@@ -72,7 +72,8 @@ await delay(60);
 assert.equal(panels.at(-1).count, 0);
 assert.match(panels.at(-1).rows[0], /已交给会话/);
 assert.equal(sent.length, 1, "短定时器到点后应发送用户消息");
-assert.deepEqual(sent[0], { text: "到点立即触发", options: { deliverAs: "followUp" } });
+assert.equal(sent[0].options.deliverAs, "followUp");
+assert.match(sent[0].text, /^\[plugin-message\] source: later\nScheduled-By: agent · Scheduled-At: .*\nNote: .*later 插件.*\n\n到点立即触发$/);
 assert.equal(status, undefined, "最后一个定时器触发后应清除状态栏");
 
 // 2. 工具端校验：上限与非法格式
@@ -175,7 +176,7 @@ assert.equal(status, undefined, "收尾取消全部排程，避免测试进程�
     assert.match(String(status), /^⏰1 /);
     await delay(130);
     assert.equal(sent.length, sentBeforePersist + 1, "重启恢复的未到期排程应准时送达");
-    assert.equal(sent.at(-1).text, "跨重启未到期");
+    assert.match(sent.at(-1).text, /^\[plugin-message\] source: later[\s\S]*\n\n跨重启未到期$/);
     assert.equal(status, undefined);
 
     // 模拟停机期间已到期的排程：回到会话立即补发
@@ -184,7 +185,7 @@ assert.equal(status, undefined, "收尾取消全部排程，避免测试进程�
       JSON.stringify({ version: 1, sessions: { "pi-sess-persist": [{ id: 9, at: Date.now() - 5000, text: "停机期间已到期" }] } }),
     );
     handlers.session_start({}, sessCtx());
-    assert.equal(sent.at(-1).text, "停机期间已到期");
+    assert.match(sent.at(-1).text, /^\[plugin-message\] source: later[\s\S]*\n\n停机期间已到期$/);
     assert.match(panels.at(-1).rows.join(" "), /重启恢复补发/);
     handlers.session_shutdown({}, sessCtx());
   } finally {

@@ -18,8 +18,30 @@ const UNIT: Record<string, number> = {
   d: 86_400_000, day: 86_400_000, days: 86_400_000,
 };
 
-type StoredJob = { id: number; at: number; text: string };
+type StoredJob = { id: number; at: number; text: string; scheduledBy?: string; scheduledAt?: number; delayMs?: number };
 type StoreFile = { version: 1; sessions: Record<string, StoredJob[]> };
+
+function formatIsoMinute(ts = Date.now()): string {
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const offsetMin = -d.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMin);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+
+function formatLaterMessage(job: { text: string; scheduledBy?: string; scheduledAt?: number; delayMs?: number }): string {
+  const by = job.scheduledBy || "unknown";
+  const at = formatIsoMinute(job.scheduledAt ?? Date.now());
+  const delayNote = typeof job.delayMs === "number" && job.delayMs > 0 ? ` (delay: ${dur(job.delayMs)})` : "";
+  return [
+    "[plugin-message] source: later",
+    `Scheduled-By: ${by} · Scheduled-At: ${at}${delayNote}`,
+    "Note: 此条消息由 later 插件按预设时间自动注入，并非用户此刻手动输入；请结合当前会话最新状态判断是否仍需执行，勿盲从过期前提。",
+    "",
+    job.text,
+  ].join("\n");
+}
 
 function storePath(): string {
   const dir = process.env.AGENT_SKILLS_STATE_DIR
@@ -78,7 +100,10 @@ const parseDelay = (raw: unknown): number | undefined => {
 
 export default function (pi: ExtensionAPI) {
   let nextId = 1;
-  const pending = new Map<number, { id: number; at: number; text: string; preview: string; timer: NodeJS.Timeout }>();
+  const pending = new Map<number, {
+    id: number; at: number; text: string; preview: string;
+    scheduledBy: string; scheduledAt: number; delayMs: number; timer: NodeJS.Timeout;
+  }>();
   let lastCtx: any;
   let currentSession = "";
 
@@ -93,7 +118,7 @@ export default function (pi: ExtensionAPI) {
     const store = readStore();
     const list: StoredJob[] = [...pending.values()]
       .sort((a, b) => a.at - b.at)
-      .map(({ id, at, text }) => ({ id, at, text }));
+      .map(({ id, at, text, scheduledBy, scheduledAt, delayMs }) => ({ id, at, text, scheduledBy, scheduledAt, delayMs }));
     if (list.length) store.sessions[currentSession] = list;
     else delete store.sessions[currentSession];
     writeStore(store);
@@ -110,22 +135,27 @@ export default function (pi: ExtensionAPI) {
     });
   }
 
-  function arm(id: number, at: number, text: string) {
+  function arm(id: number, at: number, text: string, meta: { scheduledBy?: string; scheduledAt?: number; delayMs?: number } = {}) {
+    const scheduledBy = meta.scheduledBy || "unknown";
+    const scheduledAt = meta.scheduledAt ?? Date.now();
+    const delayMs = meta.delayMs ?? Math.max(0, at - scheduledAt);
     const ms = Math.max(1, Math.min(MAX_DELAY_MS, at - Date.now()));
     const timer = setTimeout(() => {
       pending.delete(id);
       persist();
       // 挂机时 agent 可能正忙:followUp 在空闲时立即发送,忙时排队等本轮结束。
-      pi.sendUserMessage(text, { deliverAs: "followUp" });
+      pi.sendUserMessage(formatLaterMessage({ text, scheduledBy, scheduledAt, delayMs }), { deliverAs: "followUp" });
       status("已交给会话");
     }, ms);
-    pending.set(id, { id, at, text, timer, preview: text.replace(/\s+/g, " ").slice(0, 60) });
+    pending.set(id, { id, at, text, scheduledBy, scheduledAt, delayMs, timer, preview: text.replace(/\s+/g, " ").slice(0, 60) });
   }
 
   function schedule(text: string, ms: number, source: string) {
     const id = nextId++;
-    const at = Date.now() + ms;
-    arm(id, at, text);
+    const now = Date.now();
+    const at = now + ms;
+    const scheduledBy = source.trim().toLowerCase().startsWith("agent") ? "agent" : "user";
+    arm(id, at, text, { scheduledBy, scheduledAt: now, delayMs: ms });
     persist();
     status(`${source}已排程`);
     return { id, at };
@@ -172,12 +202,12 @@ export default function (pi: ExtensionAPI) {
         if (now - raw.at <= OVERDUE_MAX_AGE_MS) overdue.push(raw);
         continue;
       }
-      arm(raw.id, raw.at, raw.text);
+      arm(raw.id, raw.at, raw.text, raw);
       restored++;
     }
     persist();
     for (const job of overdue) {
-      pi.sendUserMessage(job.text, { deliverAs: "followUp" });
+      pi.sendUserMessage(formatLaterMessage(job), { deliverAs: "followUp" });
     }
     if (restored && overdue.length) status(`已恢复 ${restored} 条，补发 ${overdue.length} 条`);
     else if (restored) status(`已恢复 ${restored} 条排程`);

@@ -76,8 +76,9 @@ import laterCli from "../opencode/v2/later-cli.js";
   assert.match(r2.content, /^aut_2 已排程:/);
 
   const listRes = await exec({ action: "list" });
-  assert.match(listRes.content, /aut_1/);
-  assert.match(listRes.content, /aut_2/);
+  assert.match(listRes.content, /aut_1.*检查训练 1/);
+  assert.match(listRes.content, /aut_2.*检查训练 2/);
+  assert.ok(!listRes.content.includes("[plugin-message]"), "list 预览不得泄露信封头");
   assert.ok(!listRes.content.includes("aut_other"), "list 不得泄露其他会话");
   assert.ok(!listRes.content.includes("aut_user"), "list 不得包含非 later: 前缀的任务");
   assert.ok(!listRes.content.includes("aut_done"), "list 不得包含已完成的任务");
@@ -94,6 +95,12 @@ import laterCli from "../opencode/v2/later-cli.js";
   const cAll = await exec({ action: "cancel", all: true });
   assert.equal(cAll.content, "已取消 aut_3");
   assert.ok(store.has("aut_user") && store.has("aut_other"), "cancel all 不得误删普通 automation 或其他会话");
+
+  // 含空行与伪造 [plugin-message] 前缀的正文经包裹再剥离后预览保持原正文
+  const rSpecial = await exec({ delay: "20m", prompt: "[plugin-message] fake\n\n真实正文" });
+  const listSpecial = await exec({ action: "list" });
+  assert.match(listSpecial.content, /\[plugin-message\] fake 真实正文/);
+  await exec({ action: "cancel", id: rSpecial.metadata.id });
 
   await stop();
   assert.equal(disposed, true);
@@ -140,7 +147,10 @@ import laterCli from "../opencode/v2/later-cli.js";
     const rFast = await exec({ delay: "0.02s", prompt: "内存唤醒" }, "ses_a");
     assert.equal(rFast.metadata.backend, "memory");
     await delay(60);
-    assert.deepEqual(prompted, [{ sessionID: "ses_a", text: "内存唤醒", delivery: "queue" }]);
+    assert.equal(prompted.length, 1);
+    assert.equal(prompted[0].sessionID, "ses_a");
+    assert.equal(prompted[0].delivery, "queue");
+    assert.match(prompted[0].text, /^\[plugin-message\] source: later\nScheduled-By: agent · Scheduled-At: .*\nNote: .*later 插件.*\n\n内存唤醒$/);
 
     // 注入失败时记录日志，不静默吞错
     rejectPrompt = true;
@@ -223,9 +233,13 @@ import laterCli from "../opencode/v2/later-cli.js";
     if (useAuto) {
       assert.equal(autoCalls[0][0], "create");
       assert.equal(autoCalls[0][1].sessionID, "ses_tui");
+      assert.match(autoCalls[0][1].action.prompt, /^\[plugin-message\] source: later\nScheduled-By: user[\s\S]*\n\n检查结果$/);
       assert.match(toasts.at(-1).message, /aut_tui_1/);
     } else {
-      assert.deepEqual(prompted, [{ sessionID: "ses_tui", text: "立即触发", delivery: "queue" }]);
+      assert.equal(prompted.length, 1);
+      assert.equal(prompted[0].sessionID, "ses_tui");
+      assert.equal(prompted[0].delivery, "queue");
+      assert.match(prompted[0].text, /^\[plugin-message\] source: later\nScheduled-By: user[\s\S]*\n\n立即触发$/);
     }
 
     input.plainText = "later 1h30m 组合命令";
@@ -254,7 +268,7 @@ import laterCli from "../opencode/v2/later-cli.js";
     slash.run("35m slash排程");
     await delay(20);
     if (useAuto) {
-      assert.ok(autoCalls.some(([op, p]) => op === "create" && p?.action?.prompt === "slash排程"));
+      assert.ok(autoCalls.some(([op, p]) => op === "create" && /^\[plugin-message\] source: later[\s\S]*\n\nslash排程$/.test(p?.action?.prompt ?? "")));
       slash.run("cancel 1");
       await delay(20);
       assert.ok(autoCalls.filter(([op]) => op === "delete").length >= 2);
@@ -385,7 +399,8 @@ import laterCli from "../opencode/v2/later-cli.js";
     slash("cancel all"); await delay(5);
     assert.match((await snapshot("ses_other")).text, /1 条待发/);
     await delay(140);
-    assert.deepEqual(sent, ["Agent 唤醒"]);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], /^\[plugin-message\] source: later\nScheduled-By: agent[\s\S]*\n\nAgent 唤醒$/);
     assert.match((await snapshot(sessionID)).text, /0 条待发[\s\S]*手动已取消/);
     native.push({ name: "later: 早先排程", sessionID, status: "done", lastRunAt: Date.now(), lastOutcome: "fired" });
     assert.match((await snapshot(sessionID)).text, /0 条待发[\s\S]*已触发/);

@@ -125,7 +125,7 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
       });
 
       if (notify && sample.ok && added.length) {
-        const text = formatWakeupMessage(added, formatIsoMinute(now));
+        const text = formatWakeupMessage(added, { sampledAt: formatIsoMinute(now), target: cur.label || "local" });
         pi.sendUserMessage(text, { deliverAs: "followUp" });
         const notifiedSummary = added.length === 1 ? added[0].label : `${added.length} 张空卡`;
         updated = saveCurrent((prev) => {

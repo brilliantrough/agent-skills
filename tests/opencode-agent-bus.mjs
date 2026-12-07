@@ -57,8 +57,8 @@ const stop = await bus.setup({
 });
 
 const updates = [];
-const run = (name, sender, args = {}) => tools.get(name).execute(args, {
-  sessionID: sender.id, agent: sender.agent, progress: async (metadata) => updates.push(metadata),
+const run = (name, sender, args = {}, extra = {}) => tools.get(name).execute(args, {
+  sessionID: sender.id, agent: sender.agent, progress: async (metadata) => updates.push(metadata), ...extra,
 });
 const send = (sender, to, args = {}) => run("agent_send", sender, { to, text: "消息", ...args });
 const fail = async (result, message, metadata = {}) => {
@@ -180,9 +180,48 @@ try {
   await fail(send(solo, leaf.title), "名单不完整，请用完整 id");
   assert.equal(calls.length, beforeFailures, "拒绝寻址不得投递");
   await send(solo, leaf.id); assert.equal(calls.at(-1).sessionID, leaf.id);
+
+  // agent_wait：直达等待者、并发第二等待者不重复、回复链递增、在途提示、取消与会话删除唤醒
+  now += 60_001;
+  const beforeDirect = calls.length;
+  const wait1 = run("agent_wait", peer, { timeout_s: 10 });
+  const wait2 = run("agent_wait", peer, { timeout_s: 10 });
+  const directSend = await send(worker, peer.id, { text: "接口字段确认" });
+  assert.equal(directSend.details.deliveredDirect, true);
+  assert.equal(calls.length, beforeDirect, "直达 agent_wait 时不应重复写入 synthetic 收件箱");
+  const [res1, res2] = await Promise.all([wait1, wait2]);
+  assert.match(res1.content, /^收到来信：\n\[agent-message\] from Worker[\s\S]*接口字段确认$/);
+  assert.equal(res1.details.messageId, directSend.details.messageId);
+  assert.equal(res1.details.chain, 1);
+  assert.match(res2.content, /交由同批的另一个 agent_wait/);
+  const peerReply = await send(peer, worker.id, { text: "已确认", reply_to: res1.details.messageId });
+  assert.equal(peerReply.details.chain, 2, "直达消息后按 reply_to 回复须正确递增链深");
+  // worker 刚收到一条未消费的 steer 在途消息，此时调 agent_wait 应立刻返回在途提示（且仅提示一次）
+  const inflightHint = await run("agent_wait", worker, { timeout_s: 10 });
+  assert.equal(inflightHint.details.pending, true);
+  assert.equal(inflightHint.details.messageId, peerReply.details.messageId);
+  // 取消信号
+  const ac = new AbortController();
+  const waitAbort = run("agent_wait", worker, { timeout_s: 10 }, { signal: ac.signal });
+  ac.abort();
+  assert.equal((await waitAbort).details.aborted, true);
+  // mode:"queue" 在本地排队已满 20 条上限时，若目标正 agent_wait 仍应直接送达
+  const waitQueue = run("agent_wait", peer, { timeout_s: 10 });
+  const qDirect = await send(worker, peer.id, { text: "队列直达", mode: "queue" });
+  assert.equal(qDirect.details.deliveredDirect, true);
+  assert.match((await waitQueue).content, /队列直达$/);
+  // 会话删除时释放等待者
+  const waitDel = run("agent_wait", worker, { timeout_s: 10 });
+  events.emit("event", { type: "session.deleted", data: { sessionID: worker.id } });
+  await setImmediate();
+  assert.equal((await waitDel).details.aborted, true);
+  // 插件 dispose() 立即释放挂起的 agent_wait
+  const waitDispose = run("agent_wait", peer, { timeout_s: 120 });
+  await stop();
+  assert.equal((await waitDispose).details.aborted, true);
 } finally {
   Date.now = realNow;
   await stop();
 }
 assert.equal(tools.size, 0);
-console.log("PASS OpenCode agent-bus: discovery, native delivery, headers, reply chain, rate and queue limits");
+console.log("PASS OpenCode agent-bus: discovery, native delivery, agent_wait, headers, reply chain, rate and queue limits");

@@ -73,6 +73,7 @@ Long runs (device hours) neither hold the turn nor get polled in a loop.
   - If it is still running, re-estimate the remainder from observed progress (log/epoch counters, current throughput; contention can stretch a planned 5h run to 7h) and schedule another `later` for that remainder plus margin.
   - Repeat until the run finishes; there is no wake-up budget.
 - If the host has no `later` tool, tell the researcher the expected duration and when to return, or follow the project's own waiting convention.
+- If no suitable device is free yet, enable `gpu_watch` (see `gpu-idle-watch`) to wake the session when a card opens; re-verify live device state on `[plugin-message]` wake-up before launching, and call `gpu_watch(action="stop")` once the batch finishes waiting.
 - Use `later` for these chains even where background-task completion wakes exist: training and batch jobs need the custom next-step prompt and duration margin that `later` carries. Background tasks suit completion-driven shell work and read-only investigation.
 
 ## 6. Land the metrics where figures can use them

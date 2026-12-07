@@ -466,13 +466,18 @@ export function formatStatusText(record, { nextDueAt, showBackend = false } = {}
   return lines.join("\n");
 }
 
-export function formatWakeupMessage(added, sampledAt = formatIsoMinute()) {
+export function formatWakeupMessage(added, meta = {}) {
+  const sampledAt = typeof meta === "string" ? meta : (meta?.sampledAt || formatIsoMinute());
+  const target = typeof meta === "object" && meta?.target ? meta.target : "local";
   const labels = added.map((c) => c.label).join("、");
-  return (
-    `空卡提醒（${sampledAt} 采样）：${labels} 看起来空闲。` +
-    "开跑前请先复查实时卡况，按当前已授权的实验计划接着推进（不要擅自启动未授权的新实验）。" +
-    "如果本会话等卡任务已全部结束，请调用 gpu_watch(action=\"stop\") 关闭监测。"
-  );
+  return [
+    "[plugin-message] source: gpu-watch",
+    `Target: ${target} · Sampled-At: ${sampledAt}`,
+    "Note: 此条消息由 gpu-watch 插件自动注入，并非用户此刻手动输入，也不代表新的运行授权。",
+    "",
+    `检测到新空卡：${labels}。`,
+    '请结合当前会话所处阶段（探索、排查或已授权实验）复查实时卡况后再决定是否使用；若本会话不再需要等卡，可调用 gpu_watch(action="stop") 关闭监测。',
+  ].join("\n");
 }
 
 export function formatSidebar(record, opts = {}) {

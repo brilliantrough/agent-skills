@@ -1,6 +1,24 @@
 # Team brief: reciprocal branches that coordinate directly
 
-Use a team when peers' findings change each other's next steps. Use the task's `decisions.tsv` team section to record the roster and sync points at launch and decisions as they are made. It is not a message channel.
+Use a 2-peer team when branches have separable write sets (or read/probe vs write roles) and their findings change each other's next steps — e.g. **core ↔ adapter**, **builder ↔ test/profiler**, **analyst ↔ prober**. Record the roster and sync points in `decisions.tsv` when running a multi-stage plan; `decisions.tsv` is a board, not a message channel.
+
+## 0. Fast 2-peer kickoff (default for reciprocal pairs)
+
+Launch both peers in the background in the same turn, filling the peer discovery, send/reply, and wait route from [guide §5](guide.md#5-map-to-existing-entries) so they handshake and iterate directly:
+
+```text
+<CALLSIGN>: <role>. You are paired with <PEER_CALLSIGN> (<peer role>) to deliver <Outcome>.
+Own only: <write set>. Never edit <PEER_CALLSIGN>'s files. Outer contract: <key interface/paths>.
+Handshake & direct loop:
+1. Do your first independent step first (<skeleton / baseline / initial repro>) so both peers are live.
+2. Discover <PEER_CALLSIGN>'s address via <host discovery tool from guide §5> (if not listed yet, finish one more local step and retry once).
+3. Message <PEER_CALLSIGN> directly via <host send/reply route from guide §5> for interface tweaks, findings, or failing repros; reference the incoming message when replying.
+4. When expecting <PEER_CALLSIGN>'s answer, use <host wait/resume path from guide §5> instead of ending your turn (if no reply after 2 waits, notify primary and wrap up).
+Escalate to primary only for major outer-contract changes, cross-owner conflicts, or blockers.
+Done when: <definition>; confirm alignment with <PEER_CALLSIGN> once, then return <artifact> to primary.
+```
+
+Use §§1-4 below when a larger team (3+ peers) or formal `STATUS` / `DECISION-REQUEST` board is needed.
 
 ## 1. Brief fields
 

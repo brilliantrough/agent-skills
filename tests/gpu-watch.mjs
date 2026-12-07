@@ -92,7 +92,11 @@ try {
     assert.equal(toAutomationEvery(30_000), "30 seconds");
 
     assert.throws(() => resolveSpec({ target: "-oProxyCommand=evil" }), /非法主机名/);
-    assert.match(formatWakeupMessage(step1.added), /gpu_watch\(action="stop"\)/);
+    const wakeMsg = formatWakeupMessage(step1.added, { target: "npu-a" });
+    assert.match(wakeMsg, /^\[plugin-message\] source: gpu-watch\nTarget: npu-a · Sampled-At: /);
+    assert.match(wakeMsg, /并非用户此刻手动输入/);
+    assert.match(wakeMsg, /gpu_watch\(action="stop"\)/);
+    assert.ok(!wakeMsg.includes("按当前已授权的实验计划接着推进"), "不得硬编码实验跑批语境");
   }
 
   // 2. 用户 probes/ 目录自动发现 + 真实子进程执行自定义探针脚本

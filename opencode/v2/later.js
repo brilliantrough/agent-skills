@@ -42,6 +42,33 @@ export const singleLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim
 export const buildName = (text) => `${NAME_PREFIX} ${singleLine(text).slice(0, 60)}`;
 export const isLaterAutomation = (item) => typeof item?.name === "string" && item.name.startsWith(NAME_PREFIX);
 
+function formatIsoMinute(ts = Date.now()) {
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2, "0");
+  const offsetMin = -d.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMin);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+
+export function formatLaterMessage({ text, scheduledBy = "unknown", scheduledAt = Date.now(), delayMs }) {
+  const delayNote = typeof delayMs === "number" && delayMs > 0 ? ` (delay: ${dur(delayMs)})` : "";
+  return [
+    "[plugin-message] source: later",
+    `Scheduled-By: ${scheduledBy} · Scheduled-At: ${formatIsoMinute(scheduledAt)}${delayNote}`,
+    "Note: 此条消息由 later 插件按预设时间自动注入，并非用户此刻手动输入；请结合当前会话最新状态判断是否仍需执行，勿盲从过期前提。",
+    "",
+    text,
+  ].join("\n");
+}
+
+export function stripPluginEnvelope(text) {
+  const s = String(text ?? "");
+  if (!s.startsWith("[plugin-message] source: later\n")) return s;
+  const sep = s.indexOf("\n\n");
+  return sep >= 0 ? s.slice(sep + 2) : s;
+}
+
 export function dueTimeMs(value) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim()) {
@@ -76,15 +103,17 @@ function automationDueMs(item) {
   return dueTimeMs(item?.nextDueAt) ?? dueTimeMs(item?.trigger?.at) ?? Date.now();
 }
 
-export async function scheduleLater({ auto, sessionID, ms, text, scheduleMemory }) {
-  const at = Date.now() + ms;
+export async function scheduleLater({ auto, sessionID, ms, text, scheduledBy = "unknown", scheduleMemory }) {
+  const now = Date.now();
+  const at = now + ms;
+  const delivered = formatLaterMessage({ text, scheduledBy, scheduledAt: now, delayMs: ms });
   if (auto?.create) {
     try {
       const item = await auto.create({
         sessionID,
         name: buildName(text),
         trigger: { type: "at", at: new Date(at).toISOString() },
-        action: { type: "prompt", prompt: text, to: { session: sessionID } },
+        action: { type: "prompt", prompt: delivered, to: { session: sessionID } },
       });
       const due = dueTimeMs(item?.nextDueAt) ?? at;
       return { id: item.id, at: due, backend: "automation" };
@@ -93,7 +122,7 @@ export async function scheduleLater({ auto, sessionID, ms, text, scheduleMemory 
     }
   }
   if (ms > MAX_DELAY_MS) throw new Error("进程内定时器的 delay 不能超过 24d（约 24.8 天）");
-  const { id, at: memAt } = scheduleMemory(sessionID, ms, text);
+  const { id, at: memAt } = scheduleMemory(sessionID, ms, text, delivered);
   return { id: `#${id}`, rawId: id, at: memAt, backend: "memory" };
 }
 
@@ -103,7 +132,7 @@ export async function laterSnapshot({ auto, jobs, sessionID }) {
     ...autos.filter((item) => item.status === "active").map((item) => ({
       id: item.id,
       at: automationDueMs(item),
-      preview: singleLine(item.action?.prompt ?? item.name.slice(NAME_PREFIX.length)).slice(0, 60),
+      preview: singleLine(stripPluginEnvelope(item.action?.prompt ?? item.name.slice(NAME_PREFIX.length))).slice(0, 60),
     })),
     ...[...jobs.values()]
       .filter((j) => j.sessionID === sessionID)
@@ -200,13 +229,13 @@ export default {
       void rpc?.events.emit("changed", { sessionID }).catch(() => {});
     }
 
-    function scheduleMemory(sessionID, ms, text) {
+    function scheduleMemory(sessionID, ms, text, delivered = text) {
       const id = nextId++;
       const at = Date.now() + ms;
       const timer = setTimeout(() => {
         jobs.delete(id);
         ctx.session
-          .prompt({ sessionID, text, delivery: "queue" })
+          .prompt({ sessionID, text: delivered, delivery: "queue" })
           .then(() => changed(sessionID, "已交给会话"), (err) => {
             changed(sessionID, "发送失败");
             console.error(`[later] #${id} 注入会话 ${sessionID} 失败:`, err?.message ?? err);
@@ -259,7 +288,7 @@ export default {
           const ms = parseDelay(args?.delay);
           const text = typeof args?.prompt === "string" ? args.prompt.trim() : "";
           if (!ms || !text) throw new Error('action=schedule 需要 delay(如 "5.5h")和非空 prompt');
-          const result = await scheduleLater({ auto, sessionID: c.sessionID, ms, text, scheduleMemory });
+          const result = await scheduleLater({ auto, sessionID: c.sessionID, ms, text, scheduledBy: "agent", scheduleMemory });
           changed(c.sessionID, result.backend === "memory" ? "Agent 已排程(内存)" : "Agent 已排程");
           const suffix = result.backend === "memory" ? "（内存态·重启不保留）" : "";
           return {

@@ -14,8 +14,14 @@ When asked to execute a [Plan Brief](../plan-brief/SKILL.md), start from its dep
 ## Enter and reduce
 
 1. State the shared outcome, the primary-session critical path, each proposed branch, and the decision or artifact each branch will change. Include the budget and stopping condition in the existing session todo.
-2. Classify the interdependence before choosing a mode: pooled (branches share only the outcome) → divergent exploration or sectioning; sequential (one branch's output is another's input) → pipeline, keep it serial; reciprocal (branches change each other's decisions while working) → team mode. Team mode is the exception, not the default.
-3. Start only independent branches that satisfy the guide's independence and useful-reduction tests (reciprocal branches skip those tests and take team mode per step 2). Two substantial independent branches are a reason to use this skill, as are 3-5 distinct read-only axes in divergent exploration; a few lookups, coupled edits, sequential dependencies, or an unclear acceptance path are not.
+2. Classify interdependence before choosing a mode:
+   - Pooled (branches share only the outcome) → divergent exploration or sectioning.
+   - Strictly sequential (B cannot start until A finishes) or overlapping same-file edits → keep it serial.
+   - Reciprocal (separable write sets whose decisions interact while working) → **actively pair 2 background peers in team mode** instead of routing every exchange through the primary.
+3. High-leverage patterns to trigger proactively:
+   - Two substantial independent branches are a reason to use this skill, as are 3-5 distinct read-only axes in divergent exploration.
+   - For reciprocal coupling, prefer 2-peer team mode on: **core/backend ↔ adapter/frontend**, **builder/optimizer ↔ test/profiler/repro**, and **analyst ↔ prober**.
+   - A few lookups, overlapping same-file edits, or an unclear acceptance path stay single-agent.
 4. Default to one Agent when no branch qualifies. `quick-do` keeps implementation in one session; its default standard-quality `verification-reviewer` is independent review, not an implementation worker. Resolve a workflow conflict only when the user explicitly names `quick-do` and multi-agent implementation together. Other workflows keep their own scope and verification rules.
 
 ## Launch with explicit ownership
@@ -23,7 +29,7 @@ When asked to execute a [Plan Brief](../plan-brief/SKILL.md), start from its dep
 1. Choose divergent exploration, sectioning, a candidate race, or only the independent stages of a pipeline.
    - Read-only divergent exploration across distinct information axes: launch 3-5 workers in parallel (never pad with redundant lookups).
    - Writable branches: start with at most two workers; scale to 3-5 only under an explicit high-budget workflow (such as [goal-run](../goal-run/SKILL.md)) or user-authorized budget once shared contracts and write isolation are locked.
-   - Team mode (reciprocal branches only): 2 background peers under a [team brief](references/team-brief.md) who message each other directly and report only at sync points or on escalation; scale to 3-5 only under an explicit high-budget workflow. Choose workers that can exchange messages on the current host; put that host's addressing and wait or resume instructions in the brief.
+   - Team mode (reciprocal branches): launch **2 background peers** under the [team brief](references/team-brief.md) with callsigns, disjoint write sets, and a first-step-then-handshake routine using the host's peer channel from [§5](references/guide.md#5-map-to-existing-entries); scale to 3-5 only under an explicit high-budget workflow, reporting to the primary only at sync points or on escalation.
    - No nested delegation except the explicit handoffs named in [§5](references/guide.md#5-map-to-existing-entries) (T3, Orca).
 2. Choose isolation separately from delegation. Read-only branches share the checkout. Writable branches need declared file ownership; use worktrees only when the guide's overlap, baseline, race, duration, or clean-diff conditions hold. Creating a worktree or copying uncommitted changes requires current user authorization.
    - Isolate ports, devices, dependencies, databases, and other shared runtime state separately.

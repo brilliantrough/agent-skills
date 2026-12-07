@@ -218,7 +218,7 @@ export default {
           updatedAt: now,
         }));
         if (sample.ok && added.length) {
-          const text = formatWakeupMessage(added, formatIsoMinute(now));
+          const text = formatWakeupMessage(added, { sampledAt: formatIsoMinute(now), target: cur.label || "local" });
           await ctx.session.prompt({ sessionID, text, delivery: "queue" });
           const notifiedSummary = added.length === 1 ? added[0].label : `${added.length} 张空卡`;
           upsertWatch(key, (prev) => (!prev || !prev.active ? prev : {

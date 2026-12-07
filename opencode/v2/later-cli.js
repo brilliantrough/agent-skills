@@ -38,12 +38,12 @@ export default {
       sidebar?.changed(sessionID);
     }
 
-    function scheduleMemory(sessionID, ms, text) {
+    function scheduleMemory(sessionID, ms, text, delivered = text) {
       const id = nextId++;
       const at = Date.now() + ms;
       const timer = setTimeout(async () => {
         jobs.delete(id);
-        try { await ctx.client.session.prompt({ sessionID, text, delivery: "queue" }); changed(sessionID, "已交给会话"); }
+        try { await ctx.client.session.prompt({ sessionID, text: delivered, delivery: "queue" }); changed(sessionID, "已交给会话"); }
         catch (error) { changed(sessionID, "发送失败"); toast(`later #${id} 发送失败：${error?.message ?? error}`, "error"); }
       }, ms);
       jobs.set(id, { id, timer, at, sessionID, text });
@@ -92,7 +92,7 @@ export default {
       const route = ctx.ui.router.current();
       if (route.type !== "session") { toast("later：请先进入一个会话", "warning"); return true; }
       runAsync(async () => {
-        const res = await scheduleLater({ auto: auto(), sessionID: route.sessionID, ms, text: prompt, scheduleMemory });
+        const res = await scheduleLater({ auto: auto(), sessionID: route.sessionID, ms, text: prompt, scheduledBy: "user", scheduleMemory });
         changed(route.sessionID, res.backend === "memory" ? "手动已排程(内存)" : "手动已排程");
         const suffix = res.backend === "memory" ? "（内存态·重启不保留）" : "";
         toast(`later ${res.id} → ${new Date(res.at).toLocaleTimeString()}${suffix}：${prompt}`);

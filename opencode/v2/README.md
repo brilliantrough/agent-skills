@@ -13,7 +13,7 @@
 | `request-affinity.js` | 会话级缓存键、sticky session 请求头 |
 | `context-rewrite.js` | 近期纠错；复用 `context-rewrite/core.mjs` |
 | `image-gen.js` | `image_gen` 画图工具；复用 `image-gen/` 核心，图片以 data URI 的 file part 返回 |
-| `agent-bus.js` | `agent_list` 与 `agent_send`；通过会话收件箱向主 agent、子 agent 和同级 agent 发消息 |
+| `agent-bus.js` | `agent_list`、`agent_send` 与 `agent_wait`；通过会话收件箱或直达等待者向主 agent、子 agent 和同级 agent 双向发消息 |
 | `tui.js` | CLI 自动发现的 TUI 入口：在当前会话右栏显示 Later 与 GPU Watch 状态；未使用时隐藏 |
 | `later-cli.js` | TUI 输入 `later 5h 检查结果`（支持 `5.5h`、`1h30m` 等）、`later list`、`later cancel <id|all>` 与 `/later`，与工具端共用 `later.js` 逻辑 |
 | `gpu-watch-cli.js` | TUI 输入 `/gpu-watch on [目标] [间隔]`、`status`、`now`、`off`，与服务端共用 `gpu-watch.js` 逻辑 |

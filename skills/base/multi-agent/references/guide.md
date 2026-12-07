@@ -14,7 +14,7 @@ An independent branch is worth delegating only when all of these hold (reciproca
 - its scope, resources, acceptance, and stopping condition can be stated before launch;
 - its result will change the parent task rather than merely add activity.
 
-Resolve shared data shapes, API contracts, and ownership before parallel writes. A few known files or assertions need parallel tool calls, not subagents. Tightly coupled edits, sequential migrations, an unclear acceptance path, or repeated main-session work stay single-agent.
+Resolve shared data shapes, API contracts, and ownership before parallel writes. A few known files or assertions need parallel tool calls, not subagents. Overlapping edits to the same files, strictly sequential migrations, or an unclear acceptance path stay single-agent; coupled tasks with separable write sets and interacting decisions use 2-peer team mode (§6).
 
 Choose the mode explicitly:
 
@@ -67,19 +67,20 @@ Stop fan-out when the remaining branches no longer change a decision, coordinati
 
 ## 6. Team mode for reciprocal branches
 
-Team mode exists for reciprocal interdependence only: when one branch's next step depends on what another branch is learning or deciding right now, routing every exchange through the primary costs context and latency. It is not a speedup claim and not a default.
+Use 2-peer team mode proactively whenever two branches have separable write sets (or read-only vs writable roles) and one branch's next step depends on what the other is learning or deciding right now — routing every exchange through the primary wastes context and turns fast parallel iteration into slow hub-and-spoke relay. High-value pairs: **core/backend ↔ adapter/frontend**, **builder/optimizer ↔ test/profiler/repro**, and **analyst ↔ prober**.
 
-- **Decouple first.** Lock shared interfaces, data shapes and write sets before launching, so peers need to talk about changes, not routine progress. What cannot be decoupled is what the team is for.
-- **Check the channel.** Can these peers address each other and receive the answer in this session or a resumed turn? If not, keep coordination in the primary; do not launch peers that will wait on an unavailable channel.
-- **Brief and callsign.** Give each peer a unique callsign as the first word of its task. Fill in the [team brief](team-brief.md) with its write set, interfaces, roster, sync points, escalation thresholds and done condition. Include the actual communication route from §5 in each prompt.
-- **Management by exception.** Peers exchange routine coordination directly; the primary receives one status line per peer per sync point plus `DECISION-REQUEST` messages only for shared-interface changes, cross-owner conflicts, irreversible or risky actions, and blocks past the agreed wait. The primary decides (using the task's goal, evidence and stop conditions) or asks the user; it sends the decision to the affected peers.
+- **Lock only the outer contract.** Lock write sets and major shared boundaries before launching; let peers negotiate implementation details, edge cases, and quick repro fixes directly without bouncing through the primary.
+- **Check the channel.** Confirm both peers can run concurrently in the background and use `agent_list` / `agent_send` / `agent_wait` (or the host equivalent in §5). If the host cannot keep peers reachable, coordinate in the primary.
+- **Cold-start handshake (avoids empty `agent_list` at t=0).** Give each peer a clear callsign as the first word of its task. Instruct both to complete their independent first step (e.g. skeleton, baseline read, or initial probe) before calling `agent_list()` to locate the peer, then exchange messages with `agent_send(..., reply_to)` and call `agent_wait` when expecting a reply so the peer stays alive across turns.
+- **Management by exception.** Peers exchange technical questions, counterexamples, and interface tweaks directly; notify the primary only at named sync points or on escalation (major locked-contract change, cross-owner conflict, irreversible/risky action, or timeout past the agreed wait).
 - **Acceptance.** A peer's checks are evidence for the primary. `verification-reviewer` stays independent and never acts as a peer.
 
 ## 5. Map to existing entries
 
 - **Suite agent bus (Pi, OpenCode V2, DSH)**: on Pi and OpenCode V2, copy `to` from the current tree’s `agent_list()` or send to your direct parent with `to:".."`. Only use `scope:"all"` to discover a cross-tree target and address it by full ID. On DSH, list the live runtime and copy the target ID instead. When replying, pass the incoming `Message-Id` as `reply_to`. Limits: 10 messages per sender per minute, 6 reply hops, 8000 characters per message. Use peers on the same host type and machine.
-  - **Pi**: use separate processes (background subagents with `async: true`, or separate T3 Pi threads). Foreground subagents share the primary's process. Between exchanges keep the run active with `agent_wait` (up to 200 seconds per call; repeat within the agreed budget).
-  - **OpenCode V2 / DSH**: children can message peers (suite depth ≤ 2) but have no `agent_wait`. After `STATUS`, end the turn; the primary starts the next round.
+  - **Pi**: launch background subagents with `async: true` (or separate T3 Pi threads); foreground subagents share the primary's process and cannot peer-message. Between exchanges keep the run active with `agent_wait` (up to 200 seconds per call; repeat within budget).
+  - **OpenCode V2**: launch background child sessions (suite depth ≤ 2); both `agent_send` and `agent_wait` (up to 200 seconds per call) are available so peers can run multi-round `send ↔ receive ↔ reply` directly without ending their turns.
+  - **DSH**: children can message peers but have no `agent_wait`; after `STATUS`, end the turn and let the primary open the next round.
 - **T3 Code**: `delegate_task` defaults to the parent checkout and offers explicit `worktree` isolation from the parent commit; uncommitted edits stay out. Its self-contained task brief, async wake-up, and lack of automatic child-branch merge match this contract.
   - **Explicit handoff only**: When [`t3-plan-execute`](../../t3-plan-execute/SKILL.md) is active, the Antigravity brief may authorize its OpenCode execution session to use leaf native subagents within the existing scope, and Antigravity runs a native read-only subagent afterwards to review structure, code taste, and presentation. Under [`goal-run`](../../goal-run/SKILL.md) + `t3-plan-execute`, both T3 primary and OpenCode sessions may use 3-5 read-only exploration workers and authorized disjoint write slices under the agreed contract. Leaf workers and reviewers never delegate further; normal worker limits, `quick-do`, and review rules still apply.
 - **Orca**: orchestration is optional and its worker recipe defaults to `--worktree current`, using a new worktree only on request or conflict. Keep its distinction between task outcome, dispatch attempt, and process liveness; do not import the DAG/mailbox runtime for ordinary delegation.
