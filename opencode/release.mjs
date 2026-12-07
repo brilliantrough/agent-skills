@@ -32,6 +32,8 @@ for (const major of [2]) {
   const install = ["v2"];
   await bundle("opencode/v2/index.js", "v2/index.js");
   await bundle("opencode/v2/later-cli.js", "v2/later-cli.js");
+  await bundle("opencode/v2/gpu-watch-cli.js", "v2/gpu-watch-cli.js");
+  await bundle("gpu-watch/cli.mjs", "v2/gpu-watch-runner.mjs");
   for (const file of ["package.json", "tui.js", "README.md"]) copy(`opencode/v2/${file}`, `v2/${file}`);
   const docs = "v2";
   for (const file of ["README.md", "ACP-KERNEL-LICENSE"]) copy(`context-rewrite/${file}`, `${docs}/${file === 'README.md' && major === 2 ? 'CONTEXT.md' : file}`);

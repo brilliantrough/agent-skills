@@ -147,9 +147,11 @@ Pi UI 同时服务终端日常开发（TUI）与 T3 Code（`pi --mode rpc`），
 
 `tests/pi-goal.mjs` 用假的 `ExtensionAPI` 驱动真实 `pi/extensions/goal.ts`，不发模型请求：`/goal` 开启时写状态并以首条消息挂 goal-run 正文；有工具调用就续跑，连续 3 轮无动作暂停，`/goal resume` 重新计数、`/goal stop` 后不再续跑；本轮排了 `later` 或拿到 Pi／T3 后台启动回执时不续跑，取消排程不算，会话重启后 `waiting` 复位为 `active`；改过代码的 `GOAL DONE` 要求最后一次编辑之后的独立通过结论，旧复核、否决或仅启动均不放行，只改 `.md` 不要求；被中止的一轮让 goal 暂停；rpc 模式下 `later` 注入的回执按标记的编号和全文认出（一个编号只配一条），用户消息和文字复述不参与判定，轮里带工具调用的助手条目原地保留并打标记、工具结果原样保留，照常计入动作、等待、复核和中止但不会被当成最后一条答复；只增回执的一轮不续跑，与真实一轮同次结算或之后才到的后台完成通知照常判定，编号或全文对不上的相似文本仍是真实输入。隔离 Pi 1.7 RPC 另以本地脚本化模型和真实 pi-subagents 验过后台完成通知唤醒、前台 Reviewer 最终报告放行；未驱动 TUI 或真实供应商。
 
-### `later` 定时自唤醒条目
+### `later` 与 `gpu-watch` 持久化条目
 
-- `node --experimental-strip-types tests/pi-later.mjs`：用假的 `ExtensionAPI` 驱动真实 `pi/extensions/later.ts`，核对 `rpc` 模式（Orca 聊天丢弃 `notify`）下 `/later` 的回执改为 `sendUserMessage`（`deliverAs: followUp`）注入且不弹 `notify`，每条回执先写一条记下同编号和全文的 `later-receipt` 标记再注入 `[/later 回执 <编号>]` 消息，供 `goal.ts` 逐条认出；`tui` 模式与未提供 `mode` 时仍走 `notify`，`later` 工具不注入回执；不发模型请求。
+- `node --experimental-strip-types tests/pi-later.mjs`：用假的 `ExtensionAPI` 驱动真实 `pi/extensions/later.ts`，核对 `later` 工具与 `/later` 命令的灵活时长解析（`35 minutes`、`1h30m` 等）、32 位上限校验、工具调用期间刷新状态栏并在触发/清理时清除、`sendUserMessage(..., { deliverAs: "followUp" })` 到点注入、`session_shutdown` 清理内存定时器且保留落盘，以及 `session_start` 恢复未到期与补发已到期排程；同时覆盖 `rpc` 模式回执注入。
+- `node tests/opencode-later.mjs`：驱动真实 `opencode/v2/later.js` 与 `opencode/v2/later-cli.js`，核对 `options.codemode === false` 直调注册、启用 `experimental.automation` 时按会话隔离的创建/查询/按 id 与 `all` 删除（参数 `automationID`）、禁用时回退进程内 `setTimeout` 并显式标出内存态（`delivery: "queue"`、上限拒绝、错误日志与 `dispose()` 清理），以及 TUI `consume()` 同步返回与 Enter 键清框逻辑；未连接真实 `opencode` 服务或 ACP 前端。
+- `node --experimental-strip-types tests/gpu-watch.mjs`：覆盖 `gpu-watch/core.mjs`（NVIDIA CSV 解析、部分失败保留去重、自定义 JSON 探针契约、`probes/` 自动发现、侧栏格式化）、`pi/extensions/gpu-watch.ts`（`/gpu-watch`、工具、TUI 状态栏/右栏、RPC 回执、跨重启恢复）与 `opencode/v2/gpu-watch.js` + `gpu-watch-cli.js`（`experimental.automation` 持久化、内存回退显式提示、TUI 侧栏与命令）。
 
 ## 功能复核与整理审查分开
 

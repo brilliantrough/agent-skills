@@ -8,13 +8,15 @@
 | --- | --- |
 | `index.js` | 注册 v2 服务端能力，并清理注册资源；Ponytail 由官方包原生加载 |
 | `legacy-tools.js` | 直接调用 context-mode v2 原生 `setup(ctx)` |
-| `later.js` | 注册顶层直调 `later` 工具（`codemode: false`）；启用 `experimental.automation` 时持久化到当前会话，不可用时回退进程内定时器 |
+| `later.js` | 注册顶层直调 `later` 工具（`codemode: false`）；启用 `experimental.automation` 时持久化到当前会话，不可用时回退进程内定时器并明确标出内存态 |
+| `gpu-watch.js` | 注册顶层直调 `gpu_watch` 工具（`codemode: false`）；启用 `experimental.automation` 时经 `gpu-watch-runner.mjs` 跨重启持续监测空卡，不可用时退回内存定时并标出内存态 |
 | `request-affinity.js` | 会话级缓存键、sticky session 请求头 |
 | `context-rewrite.js` | 近期纠错；复用 `context-rewrite/core.mjs` |
 | `image-gen.js` | `image_gen` 画图工具；复用 `image-gen/` 核心，图片以 data URI 的 file part 返回 |
 | `agent-bus.js` | `agent_list` 与 `agent_send`；通过会话收件箱向主 agent、子 agent 和同级 agent 发消息 |
-| `tui.js` | CLI 自动发现的 TUI 入口：在当前会话的右栏显示 Later 待发数、最近发送时间、消息摘要和最近操作；未使用时隐藏 |
+| `tui.js` | CLI 自动发现的 TUI 入口：在当前会话右栏显示 Later 与 GPU Watch 状态；未使用时隐藏 |
 | `later-cli.js` | TUI 输入 `later 5h 检查结果`（支持 `5.5h`、`1h30m` 等）、`later list`、`later cancel <id|all>` 与 `/later`，与工具端共用 `later.js` 逻辑 |
+| `gpu-watch-cli.js` | TUI 输入 `/gpu-watch on [目标] [间隔]`、`status`、`now`、`off`，与服务端共用 `gpu-watch.js` 逻辑 |
 
 Magic Context 使用其自身的 v2 入口，兼容基线至少 **0.45**；本包须在它之后加载。setup 单独询问刷新、默认 N：确认后备份移走 latest 缓存并改回官方 npm 登记，下次启动下载；未确认只警告、保留现状并继续其他插件，不表示 Magic Context 已可用。setup 不访问共享库。notify 不包含在本包中，旧入口备份停用。上下文纠错复用 [acp-kernel](https://github.com/ranxianglei/acp-kernel) 0.0.101；部署须附带 `context-rewrite/ACP-KERNEL-LICENSE`，保留许可证及出处标注。
 

@@ -567,6 +567,7 @@ if [ "$WITH_TESTS" = 1 ]; then
   if no_node; then why="缺 node"; else why=""; fi
   t_case tests/opencode-agent-bus.mjs "$why" node tests/opencode-agent-bus.mjs
   t_case tests/opencode-later.mjs "$why" node tests/opencode-later.mjs
+  t_case tests/gpu-watch.mjs "$why" node --experimental-strip-types tests/gpu-watch.mjs
   t_case tests/nju-ppt-html.mjs "$why" node tests/nju-ppt-html.mjs
 
   # 成稿由 ppt-master 产出,tests/ 里没有可复用样本;不自动安装引擎。

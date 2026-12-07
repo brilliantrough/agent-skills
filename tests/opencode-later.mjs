@@ -367,13 +367,15 @@ import laterCli from "../opencode/v2/later-cli.js";
   }, (read) => { snapshot = read; return { changed: id => events.push(id), dispose() {} }; });
   try {
     assert.equal((await snapshot(sessionID)).text, "");
-    await tool.execute({ delay: "0.1s", prompt: "Agent 唤醒" }, { sessionID });
+    const memToolRes = await tool.execute({ delay: "0.1s", prompt: "Agent 唤醒" }, { sessionID });
+    assert.match(memToolRes.content, /内存态·重启不保留/, "内存回退时工具回执必须显式标出内存态");
     assert.equal(events.at(-1), sessionID);
-    assert.match((await snapshot(sessionID)).text, /1 条待发[\s\S]*Agent 唤醒[\s\S]*Agent 已排程/);
+    assert.match((await snapshot(sessionID)).text, /1 条待发 · 内存态[\s\S]*Agent 唤醒[\s\S]*重启不保留[\s\S]*Agent 已排程/);
     assert.equal((await snapshot("ses_other")).text, "");
     slash("list"); await delay(5);
     assert.match(notice, /Agent #1 .*Agent 唤醒/);
     slash("1h 手动排程"); await delay(5);
+    assert.match(notice, /内存态·重启不保留/, "TUI 内存回退时 toast 必须显式标出内存态");
     assert.match((await snapshot(sessionID)).text, /2 条待发/);
     await delay(140);
     assert.match((await snapshot(sessionID)).text, /1 条待发[\s\S]*已交给会话/);

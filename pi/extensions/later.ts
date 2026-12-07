@@ -1,17 +1,53 @@
 // later — 延迟发送 prompt(挂机等实验结果):/later 5h 查看当前实验结果
 // 同一套排程同时暴露为 LLM 工具 `later`:agent 可自己排程(如实验要跑 5h,排一个 5.5h 后的
 // "查看运行结果并决定下一步"),到点以 followUp 注入当前会话,无需人在场。
-// 计时器只活在当前 pi 进程内:退出/重启/切换会话(/new、/resume、/reload)会丢掉未触发的排程。
+// 排程按 sessionId 持久化到用户状态目录,跨 /reload 或重启后 /resume 原会话自动恢复(到期项立即补发);
+// Pi 无常驻后台守护进程,挂机过夜仍须保持进程运行(如 tmux)。
 // 作为 agent-skills Pi 包(pi.extensions)自动加载。
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const MAX_DELAY_MS = 2_147_483_647;
+const OVERDUE_MAX_AGE_MS = 7 * 86_400_000;
 const UNIT: Record<string, number> = {
   s: 1000, sec: 1000, secs: 1000, second: 1000, seconds: 1000,
   m: 60_000, min: 60_000, mins: 60_000, minute: 60_000, minutes: 60_000,
   h: 3_600_000, hr: 3_600_000, hrs: 3_600_000, hour: 3_600_000, hours: 3_600_000,
   d: 86_400_000, day: 86_400_000, days: 86_400_000,
 };
+
+type StoredJob = { id: number; at: number; text: string };
+type StoreFile = { version: 1; sessions: Record<string, StoredJob[]> };
+
+function storePath(): string {
+  const dir = process.env.AGENT_SKILLS_STATE_DIR
+    || join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "agent-skills");
+  return join(dir, "pi-later.json");
+}
+
+function readStore(): StoreFile {
+  try {
+    const parsed = JSON.parse(readFileSync(storePath(), "utf8"));
+    if (parsed && typeof parsed === "object" && parsed.sessions && typeof parsed.sessions === "object") {
+      return { version: 1, sessions: parsed.sessions };
+    }
+  } catch {
+    // 首次使用或损坏文件时视为空队列
+  }
+  return { version: 1, sessions: {} };
+}
+
+function writeStore(data: StoreFile): void {
+  const file = storePath();
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
+  renameSync(tmp, file);
+}
+
+const sessionKeyOf = (ctx: any): string => String(ctx?.sessionManager?.getSessionId?.() ?? "").trim();
 
 const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5);
 const dur = (ms: number) => {
@@ -42,8 +78,26 @@ const parseDelay = (raw: unknown): number | undefined => {
 
 export default function (pi: ExtensionAPI) {
   let nextId = 1;
-  const pending = new Map<number, { id: number; at: number; preview: string; timer: NodeJS.Timeout }>();
+  const pending = new Map<number, { id: number; at: number; text: string; preview: string; timer: NodeJS.Timeout }>();
   let lastCtx: any;
+  let currentSession = "";
+
+  function syncSession(ctx: any) {
+    if (ctx) lastCtx = ctx;
+    const key = sessionKeyOf(ctx);
+    if (key) currentSession = key;
+  }
+
+  function persist() {
+    if (!currentSession) return;
+    const store = readStore();
+    const list: StoredJob[] = [...pending.values()]
+      .sort((a, b) => a.at - b.at)
+      .map(({ id, at, text }) => ({ id, at, text }));
+    if (list.length) store.sessions[currentSession] = list;
+    else delete store.sessions[currentSession];
+    writeStore(store);
+  }
 
   function status(action: string) {
     const next = [...pending.values()].sort((a, b) => a.at - b.at)[0];
@@ -56,16 +110,23 @@ export default function (pi: ExtensionAPI) {
     });
   }
 
-  function schedule(text: string, ms: number, source: string) {
-    const id = nextId++;
-    const at = Date.now() + ms;
+  function arm(id: number, at: number, text: string) {
+    const ms = Math.max(1, Math.min(MAX_DELAY_MS, at - Date.now()));
     const timer = setTimeout(() => {
       pending.delete(id);
+      persist();
       // 挂机时 agent 可能正忙:followUp 在空闲时立即发送,忙时排队等本轮结束。
       pi.sendUserMessage(text, { deliverAs: "followUp" });
       status("已交给会话");
     }, ms);
-    pending.set(id, { id, at, timer, preview: text.replace(/\s+/g, " ").slice(0, 60) });
+    pending.set(id, { id, at, text, timer, preview: text.replace(/\s+/g, " ").slice(0, 60) });
+  }
+
+  function schedule(text: string, ms: number, source: string) {
+    const id = nextId++;
+    const at = Date.now() + ms;
+    arm(id, at, text);
+    persist();
     status(`${source}已排程`);
     return { id, at };
   }
@@ -77,8 +138,50 @@ export default function (pi: ExtensionAPI) {
       clearTimeout(pending.get(id)!.timer);
       pending.delete(id);
     }
+    if (targets.length) persist();
     status(`${source}${targets.length ? "已取消" : "取消未匹配"}`);
     return targets;
+  }
+
+  function clearMemoryTimers() {
+    for (const p of pending.values()) clearTimeout(p.timer);
+    pending.clear();
+  }
+
+  function restoreSession(ctx: any) {
+    clearMemoryTimers();
+    if (ctx) lastCtx = ctx;
+    currentSession = sessionKeyOf(ctx);
+    if (!currentSession) {
+      lastCtx?.ui?.setStatus?.("later", undefined);
+      return;
+    }
+    const store = readStore();
+    const saved = Array.isArray(store.sessions[currentSession]) ? store.sessions[currentSession] : [];
+    if (!saved.length) {
+      lastCtx?.ui?.setStatus?.("later", undefined);
+      return;
+    }
+    const now = Date.now();
+    const overdue: StoredJob[] = [];
+    let restored = 0;
+    for (const raw of saved) {
+      if (!raw || typeof raw.id !== "number" || typeof raw.at !== "number" || typeof raw.text !== "string") continue;
+      if (raw.id >= nextId) nextId = raw.id + 1;
+      if (raw.at <= now) {
+        if (now - raw.at <= OVERDUE_MAX_AGE_MS) overdue.push(raw);
+        continue;
+      }
+      arm(raw.id, raw.at, raw.text);
+      restored++;
+    }
+    persist();
+    for (const job of overdue) {
+      pi.sendUserMessage(job.text, { deliverAs: "followUp" });
+    }
+    if (restored && overdue.length) status(`已恢复 ${restored} 条，补发 ${overdue.length} 条`);
+    else if (restored) status(`已恢复 ${restored} 条排程`);
+    else if (overdue.length) status(`重启恢复补发 ${overdue.length} 条`);
   }
 
   function listLines() {
@@ -103,7 +206,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("later", {
     description: "延迟发送 prompt:/later <时长> <prompt> | /later list | /later cancel <id|all>",
     handler: async (args: string, ctx: any) => {
-      if (ctx) lastCtx = ctx;
+      syncSession(ctx);
       const arg = args.trim();
 
       if (arg === "" || arg === "list") {
@@ -143,7 +246,7 @@ export default function (pi: ExtensionAPI) {
       "Use it to wait on long-running background work without a human present: estimate the duration, " +
       "add a safety margin, and schedule the next instruction to yourself (e.g. an experiment needs ~5h " +
       "→ schedule 'check the run results and decide the next step' in 5.5h). " +
-      "Timers live only in this pi process: exit/restart/reload/session switch loses them. " +
+      "Persists per sessionId across /reload and restart+/resume (overdue items flush on resume); keep pi running (e.g. tmux) for unattended waits. " +
       "Actions: schedule (default, needs delay+prompt), list, cancel (needs id or all=true).",
     promptSnippet: "Schedule a delayed follow-up prompt to this session (self wake-up for long waits)",
     promptGuidelines: [
@@ -162,7 +265,7 @@ export default function (pi: ExtensionAPI) {
       },
     },
     async execute(_toolCallId: string, params: any, _signal?: AbortSignal, _onUpdate?: any, ctx?: any) {
-      if (ctx) lastCtx = ctx;
+      syncSession(ctx);
       const action = params?.action ?? "schedule";
 
       if (action === "list") {
@@ -189,11 +292,15 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  // 会话被替换后旧 runtime 会失效,定时器必须先清掉。
+  pi.on("session_start", (_event?: any, ctx?: any) => {
+    restoreSession(ctx);
+  });
+
+  // 会话被替换后旧 runtime 会失效,只清内存定时器、保留落盘排程供 /reload 或 /resume 恢复。
   pi.on("session_shutdown", (_event?: any, ctx?: any) => {
-    for (const p of pending.values()) clearTimeout(p.timer);
-    pending.clear();
+    clearMemoryTimers();
     (ctx ?? lastCtx)?.ui?.setStatus?.("later", undefined);
     lastCtx = undefined;
+    currentSession = "";
   });
 }

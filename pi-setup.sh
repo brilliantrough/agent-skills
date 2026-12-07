@@ -1974,7 +1974,7 @@ prepare_repo_pi_pkg() {
     echo "跳过: 未选择安装本仓库 Pi 本地包"; return 1
   fi
   local source_dir stage backup backup_base diff_rc n
-  for source_dir in pi context-rewrite image-gen; do
+  for source_dir in pi context-rewrite image-gen gpu-watch; do
     if [ ! -d "$SOURCE_ROOT/$source_dir" ] || [ -L "$SOURCE_ROOT/$source_dir" ]; then
       echo "WARN: Pi 源码目录缺失或是符号链接，保留旧副本: $source_dir" >&2; return 1
     fi
@@ -2009,9 +2009,9 @@ PY
     echo "WARN: Pi 暂存目录创建失败" >&2; return 1
   fi
   # 整目录刷新会同时退役已删除的 output-store；历史 context-output 文件不在受管目录内，保持不动。
-  if ! rm -rf "$stage/pi" "$stage/context-rewrite" "$stage/image-gen" ||
-     ! cp -a "$SOURCE_ROOT/pi" "$SOURCE_ROOT/context-rewrite" "$SOURCE_ROOT/image-gen" "$stage/" ||
-     ! rm -rf "$stage/pi/node_modules" "$stage/context-rewrite/node_modules" "$stage/image-gen/node_modules" ||
+  if ! rm -rf "$stage/pi" "$stage/context-rewrite" "$stage/image-gen" "$stage/gpu-watch" ||
+     ! cp -a "$SOURCE_ROOT/pi" "$SOURCE_ROOT/context-rewrite" "$SOURCE_ROOT/image-gen" "$SOURCE_ROOT/gpu-watch" "$stage/" ||
+     ! rm -rf "$stage/pi/node_modules" "$stage/context-rewrite/node_modules" "$stage/image-gen/node_modules" "$stage/gpu-watch/node_modules" ||
      ! rm -rf "$stage/package.json" "$stage/package-lock.json" ||
      ! cp -a "$SOURCE_ROOT/package.json" "$SOURCE_ROOT/package-lock.json" "$stage/"; then
     rm -rf "$stage"; echo "WARN: Pi 源码复制失败，保留旧副本" >&2; return 1

@@ -32,7 +32,8 @@ bash /tmp/opencode-setup.sh --plugins-only
 
 仅发布 `opencode-plugins-v2.tar.gz`；旧 V1 文件保留用于识别与迁移，不再发布新版 V1 资产。
 
-- `later`：Agent 和手动排程都显示在当前会话右栏。优先使用 OpenCode 原生 automation；不可用时，内存定时器随各自进程退出清除。`/later list` 汇总当前会话的排程，`/later cancel all` 取消这些排程。
+- `later`：Agent 和手动排程都显示在当前会话右栏。优先使用 OpenCode 原生 automation（跨服务重启保留）；不可用时退回内存定时器并显式标出内存态。`/later list` 汇总当前会话的排程，`/later cancel all` 取消这些排程。
+- `gpu_watch`：Agent（`gpu_watch`）与手动（`/gpu-watch`）共用的空卡监测，结果实时显示在当前会话右栏；优先经 OpenCode 原生 `experimental.automation` + `gpu-watch-runner.mjs` 跨重启持续监测，不可用时退回内存定时并标出内存态。
 - `context_rewrite`：共用 `context-rewrite/core.mjs`，各宿主适配自己的历史 API；只负责近期纠错，大输出使用宿主原生门控。
 - `claude-mem`：由官方安装器维护 `$CFG/plugins/claude-mem.js`，bundle 自带 OpenCode v1 `server` 与 v2 `setup` 入口；setup 在配置合并之后调用官方安装器更新 runtime／入口／MCP，OpenCode 负责加载。安装器停止共享 worker；已有 settings 原样恢复，worker 只在安装前确实运行时由 setup 自动恢复一次。
 - v2 额外适配旧工具 API、会话事件与请求亲和性；不要求目标机编译。

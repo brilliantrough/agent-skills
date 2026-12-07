@@ -6,6 +6,8 @@
  * - /later 5.5h / 1h30m / list / cancel <id|all> 交互与 session_shutdown 清理定时器和状态栏
  */
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -152,5 +154,44 @@ await laterCmd.handler("用法缺失", { ...makeCtx() });
 assert.match(notices.at(-1).text, /^用法:/, "未提供 mode 时保持原 notify 行为");
 await laterTool.execute("c10", { action: "cancel", all: true }, undefined, undefined, rpcCtx);
 assert.equal(status, undefined, "收尾取消全部排程，避免测试进程被定时器拖住");
+
+// 6. 持久化恢复：session_shutdown 保留落盘，session_start 自动恢复未到期并补发已过期排程
+{
+  const stateDir = mkdtempSync(join(tmpdir(), "pi-later-persist-"));
+  const prevState = process.env.AGENT_SKILLS_STATE_DIR;
+  process.env.AGENT_SKILLS_STATE_DIR = stateDir;
+  try {
+    const sessCtx = () => ({
+      ...makeCtx(),
+      sessionManager: { getSessionId: () => "pi-sess-persist" },
+    });
+    const sentBeforePersist = sent.length;
+    await laterTool.execute("p1", { delay: "0.08s", prompt: "跨重启未到期" }, undefined, undefined, sessCtx());
+    handlers.session_shutdown({}, sessCtx());
+    assert.equal(status, undefined);
+
+    // 模拟重启并 /resume 回到同一会话
+    handlers.session_start({}, sessCtx());
+    assert.match(String(status), /^⏰1 /);
+    await delay(130);
+    assert.equal(sent.length, sentBeforePersist + 1, "重启恢复的未到期排程应准时送达");
+    assert.equal(sent.at(-1).text, "跨重启未到期");
+    assert.equal(status, undefined);
+
+    // 模拟停机期间已到期的排程：回到会话立即补发
+    writeFileSync(
+      join(stateDir, "pi-later.json"),
+      JSON.stringify({ version: 1, sessions: { "pi-sess-persist": [{ id: 9, at: Date.now() - 5000, text: "停机期间已到期" }] } }),
+    );
+    handlers.session_start({}, sessCtx());
+    assert.equal(sent.at(-1).text, "停机期间已到期");
+    assert.match(panels.at(-1).rows.join(" "), /重启恢复补发/);
+    handlers.session_shutdown({}, sessCtx());
+  } finally {
+    if (prevState === undefined) delete process.env.AGENT_SKILLS_STATE_DIR;
+    else process.env.AGENT_SKILLS_STATE_DIR = prevState;
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+}
 
 console.log("PASS: later 扩展");

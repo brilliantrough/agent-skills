@@ -23,9 +23,11 @@ export default {
     const sidebar = mountSidebar?.(async (sessionID) => {
       const { rows, recent, nativeDue } = await readQueue(sessionID);
       const next = rows[0];
+      const hasMemory = rows.some((row) => row.id.startsWith("#") || row.id.startsWith("Agent #"));
       const text = (next || recent) ? [
-        `Later · ${rows.length} 条待发`,
+        `Later · ${rows.length} 条待发${hasMemory ? " · 内存态" : ""}`,
         ...(next ? [`${hhmm(next.at)} · ${next.preview}`] : []),
+        ...(hasMemory ? ["重启不保留（未启用 automation）"] : []),
         ...(recent ? [`${hhmm(recent.at)} ${recent.action}`] : []),
       ].join("\n") : "";
       return { text, nativeDue };
@@ -91,8 +93,9 @@ export default {
       if (route.type !== "session") { toast("later：请先进入一个会话", "warning"); return true; }
       runAsync(async () => {
         const res = await scheduleLater({ auto: auto(), sessionID: route.sessionID, ms, text: prompt, scheduleMemory });
-        changed(route.sessionID, "手动已排程");
-        toast(`later ${res.id} → ${new Date(res.at).toLocaleTimeString()}：${prompt}`);
+        changed(route.sessionID, res.backend === "memory" ? "手动已排程(内存)" : "手动已排程");
+        const suffix = res.backend === "memory" ? "（内存态·重启不保留）" : "";
+        toast(`later ${res.id} → ${new Date(res.at).toLocaleTimeString()}${suffix}：${prompt}`);
       }, "排程");
       return true;
     }

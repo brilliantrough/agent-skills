@@ -11,6 +11,7 @@
     "extensions": [
       "pi/extensions/ui/index.ts",
       "pi/extensions/later.ts",
+      "pi/extensions/gpu-watch.ts",
       "pi/extensions/goal.ts",
       "pi/extensions/agent-bus.ts",
       "pi/extensions/message-timing.ts",

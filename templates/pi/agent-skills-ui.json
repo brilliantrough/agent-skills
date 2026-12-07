@@ -18,6 +18,10 @@
       "visible": true
     },
     {
+      "id": "agent-skills:gpu-watch",
+      "visible": true
+    },
+    {
       "id": "subagents",
       "visible": true
     },

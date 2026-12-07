@@ -99,6 +99,8 @@ export default function (pi: ExtensionAPI) {
   let packages: ReturnType<typeof registerSidebarPanel> | undefined;
   let later: ReturnType<typeof registerSidebarPanel> | undefined;
   let stopLater: (() => void) | undefined;
+  let gpuWatch: ReturnType<typeof registerSidebarPanel> | undefined;
+  let stopGpuWatch: (() => void) | undefined;
   let packagesTimer: ReturnType<typeof setTimeout> | undefined;
   function update(ctx: ExtensionContext) {
     if (ctx.mode !== "tui") return;
@@ -138,12 +140,22 @@ export default function (pi: ExtensionAPI) {
   }
   pi.on("session_start", (_event, ctx) => {
     cache?.dispose(); tasks?.dispose(); packages?.dispose();
+    stopLater?.(); later?.dispose();
+    stopGpuWatch?.(); gpuWatch?.dispose();
+    cache = tasks = packages = later = gpuWatch = undefined;
+    stopLater = stopGpuWatch = undefined;
     if (ctx.mode !== "tui") return;
     stopLater = pi.events.on("agent-skills:later", (data) => {
       const state = data as { count: number; rows: string[] };
       const panel = { id: "agent-skills:later" as const, title: `Later · ${state.count} 条待发`, rows: state.rows };
       if (later) later.update(panel);
       else later = registerSidebarPanel(pi, panel);
+    });
+    stopGpuWatch = pi.events.on("agent-skills:gpu-watch", (data) => {
+      const state = data as { title: string; rows: string[] };
+      const panel = { id: "agent-skills:gpu-watch" as const, title: state.title, rows: state.rows };
+      if (gpuWatch) gpuWatch.update(panel);
+      else gpuWatch = registerSidebarPanel(pi, panel);
     });
     cache = registerSidebarPanel(pi, { id: "agent-skills:cache", title: "Cache", rows: [] });
     tasks = registerSidebarPanel(pi, { id: "agent-skills:todos", title: "Tasks", rows: [] });
@@ -161,6 +173,7 @@ export default function (pi: ExtensionAPI) {
     packagesTimer = undefined;
     cache?.dispose(); tasks?.dispose(); packages?.dispose();
     stopLater?.(); later?.dispose();
-    cache = tasks = packages = later = undefined;
+    stopGpuWatch?.(); gpuWatch?.dispose();
+    cache = tasks = packages = later = gpuWatch = undefined;
   });
 }

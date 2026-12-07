@@ -1101,7 +1101,7 @@ def main():
             print("PASS Pi 前置环境:current Node 与相对 agent dir 在计划前归一化")
 
         # 8) staged Pi 包：从本地树复制运行资产，npm 只在首次/lock 变化时运行，候选树零依赖写入。
-        for name in ("pi", "context-rewrite", "image-gen"):
+        for name in ("pi", "context-rewrite", "image-gen", "gpu-watch"):
             (repo / name).mkdir()
         (repo / "pi/extensions/ui").mkdir(parents=True)
         (repo / "pi/extensions/ui/index.ts").write_text("export {};\n", encoding="utf-8")

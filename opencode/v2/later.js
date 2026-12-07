@@ -260,9 +260,10 @@ export default {
           const text = typeof args?.prompt === "string" ? args.prompt.trim() : "";
           if (!ms || !text) throw new Error('action=schedule 需要 delay(如 "5.5h")和非空 prompt');
           const result = await scheduleLater({ auto, sessionID: c.sessionID, ms, text, scheduleMemory });
-          changed(c.sessionID, "Agent 已排程");
+          changed(c.sessionID, result.backend === "memory" ? "Agent 已排程(内存)" : "Agent 已排程");
+          const suffix = result.backend === "memory" ? "（内存态·重启不保留）" : "";
           return {
-            content: `${result.id} 已排程:${hhmm(result.at)}(${dur(result.at - Date.now())}后)发送 —— ${text}`,
+            content: `${result.id} 已排程:${hhmm(result.at)}(${dur(result.at - Date.now())}后)发送${suffix} —— ${text}`,
             metadata: { id: result.id, at: result.at, backend: result.backend },
           };
         },
