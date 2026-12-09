@@ -16,6 +16,8 @@ An independent branch is worth delegating only when all of these hold (reciproca
 
 Resolve shared data shapes, API contracts, and ownership before parallel writes. A few known files or assertions need parallel tool calls, not subagents. Overlapping edits to the same files, strictly sequential migrations, or an unclear acceptance path stay single-agent; coupled tasks with separable write sets and interacting decisions use 2-peer team mode (§6).
 
+Separate capability extension from task decomposition: when a single-context task only needs deterministic checks (formatting, schema, lint, or numeric verification), keep one Agent with a check tool instead of passing full text back and forth across roles. Before splitting a messy multi-step chain, write its steps as an explicit input/output/acceptance checklist; split only if two or more steps can run in parallel with independent acceptance (or form a §6 reciprocal pair), otherwise stabilize the single chain on that checklist first.
+
 Choose the mode explicitly:
 
 | Mode | Use | Aggregation |
@@ -53,12 +55,14 @@ Use the existing task record or a self-contained kickoff with:
 - acceptance command or observable result, budget, and stopping condition;
 - the evidence and unresolved gaps to return.
 
+Workers must self-check their output against the brief's acceptance criteria before returning and fix failures within their budget; if blocked or out of budget, return the exact failing command and evidence instead of unverified guesses. Self-checks cut rework noise but remain branch evidence, not final acceptance.
+
 A worktree belongs to a task branch, not to an Agent persona. Reuse its state for a fix round when relocation would be wasteful; otherwise use a fresh worker with the original brief and prior result. Workers stay within their scope and do not delegate again except for the explicit handoffs below (T3, Orca). They do not commit, push, merge, or contact external systems unless the user explicitly authorizes that exact action for the current run; project documentation alone does not grant it.
 
 ## 4. Integrate and verify in the primary session
 
 1. Launch independent branches together and keep the primary critical path moving. Do not repeat delegated searches or edits; spot-check only decisive or conflicting findings.
-2. Consume notifications without polling; a slow branch blocks only dependents. Re-partition internal contract, write-set, or resource conflicts in the primary session (ask the user only for scope expansion or new unauthorized worktrees). On failure, inspect real state and retry with a fixed hypothesis; silence/timeout is not exit.
+2. Consume notifications without polling; a slow branch blocks only dependents. Re-partition internal contract, write-set, or resource conflicts in the primary session (ask the user only for scope expansion or new unauthorized worktrees). On failure, inspect real state and classify the cause before acting (silence/timeout is not exit): worker execution error (fix or retry that slice), split/contract error (divergent goals, incompatible assumptions, or hidden sequential coupling → re-partition in primary), or handoff distortion (missing format/constraint in the brief → tighten the brief rather than blindly retrying). If the cause remains unclear across retries, collapse execution back into a single-agent pass on the explicit input/output checklist, verify the checklist itself works, and only then decide whether to re-split.
 3. Inspect each actual diff and evidence. Integrate serially through the project's normal file or Git path. Uncommitted worktree changes require an explicit integration step; branch commits, cherry-picks, and merges require their own authorization.
 4. Run the project's relevant checks on the integrated result. A worker's `PASS` covers only its local scope and does not raise the evidence level. Apply [`verification`](../../verification/SKILL.md) to the final result when its normal triggers apply; use `consolidation-reviewer` only for explicit consolidation.
 5. Before worktree removal, check for active sessions, uncommitted changes, and unmerged commits; preserve the worktree and report when any remain. Never discard uncommitted work or force-remove a worktree without explicit user confirmation; leave pre-existing worktrees alone.

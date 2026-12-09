@@ -659,6 +659,8 @@ def main():
         assert ma_guide == (ROOT / "skills/base/multi-agent/references/guide.md").read_text(encoding="utf-8")
         assert "divergent exploration" in ma_skill and "3-5" in ma_skill and "at most two" in ma_skill and "goal-run" in ma_skill
         assert "Divergent exploration" in ma_guide and "3-5" in ma_guide and "at most two" in ma_guide and "goal-run" in ma_guide
+        assert "Tool calls extend capability" in ma_skill and "self-check" in ma_skill and "collapse back to a single-agent pass" in ma_skill
+        assert "handoff distortion" in ma_guide and "collapse execution back into a single-agent pass" in ma_guide and "self-check" in ma_guide
         # 第二次在同一 HOME 上跑:复用 clone,未变不重写
         proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "base"], capture_output=True,
                               text=True, env=env, stdin=subprocess.DEVNULL, timeout=180, check=False)

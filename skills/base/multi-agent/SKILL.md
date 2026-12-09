@@ -14,6 +14,7 @@ When asked to execute a [Plan Brief](../plan-brief/SKILL.md), start from its dep
 ## Enter and reduce
 
 1. State the shared outcome, the primary-session critical path, each proposed branch, and the decision or artifact each branch will change. Include the budget and stopping condition in the existing session todo.
+   - For an unclear multi-step chain, first write explicit inputs, outputs, and independent acceptance criteria; split only when at least two parallel steps or a reciprocal pair emerge, otherwise stabilize the single chain first.
 2. Classify interdependence before choosing a mode:
    - Pooled (branches share only the outcome) → divergent exploration or sectioning.
    - Strictly sequential (B cannot start until A finishes) or overlapping same-file edits → keep it serial.
@@ -21,7 +22,7 @@ When asked to execute a [Plan Brief](../plan-brief/SKILL.md), start from its dep
 3. High-leverage patterns to trigger proactively:
    - Two substantial independent branches are a reason to use this skill, as are 3-5 distinct read-only axes in divergent exploration.
    - For reciprocal coupling, prefer 2-peer team mode on: **core/backend ↔ adapter/frontend**, **builder/optimizer ↔ test/profiler/repro**, and **analyst ↔ prober**.
-   - A few lookups, overlapping same-file edits, or an unclear acceptance path stay single-agent.
+   - Tool calls extend capability; multi-agent decomposes tasks. Keep a few lookups, overlapping same-file edits, globally constrained single-context edits (pair with a deterministic check tool), or an unclear acceptance path single-agent.
 4. Default to one Agent when no branch qualifies. `quick-do` keeps implementation in one session; its default standard-quality `verification-reviewer` is independent review, not an implementation worker. Resolve a workflow conflict only when the user explicitly names `quick-do` and multi-agent implementation together. Other workflows keep their own scope and verification rules.
 
 ## Launch with explicit ownership
@@ -34,6 +35,7 @@ When asked to execute a [Plan Brief](../plan-brief/SKILL.md), start from its dep
 2. Choose isolation separately from delegation. Read-only branches share the checkout. Writable branches need declared file ownership; use worktrees only when the guide's overlap, baseline, race, duration, or clean-diff conditions hold. Creating a worktree or copying uncommitted changes requires current user authorization.
    - Isolate ports, devices, dependencies, databases, and other shared runtime state separately.
 3. Give every worker a self-contained brief: exact goal and slice, relevant paths and baseline, allowed write set and resources, forbidden actions, acceptance result or command, budget, stopping condition, and evidence to return. Do not dump the parent conversation or expand permissions.
+   - Require each worker to self-check against its brief's acceptance criteria before returning and fix obvious failures within budget; if still blocked, return the failing evidence rather than partial guesses.
    - For local source questions, put the route in the brief: `glob` for paths (`find` on Pi), `grep` for content, `read` for known files. Send independent searches in the same turn; once paths are known, send independent reads together as separate native calls when supported. Read short files whole and long files by complete relevant blocks (`offset`/`limit`).
    - Don't wrap those native calls in `execute`/Code Mode or use shell scripts to find and slice source. Keep shell for execution or a read-only fallback if a native tool is missing or fails; never bypass access denials. Use context correction only if an irrelevant result would get in the way of further work. Once the evidence answers the question, reply without a cleanup turn.
 4. Launch independent workers together through the host's native subagent or documented background mechanism. Continue the primary critical path. Do not create a scheduler, mailbox, DAG runtime, task registry, or second memory system.
@@ -43,6 +45,7 @@ Terms map to the patterns above, so a request lands on the right one: **Swarm / 
 ## Integrate and finish
 
 1. Consume completion notifications without polling. Do not repeat delegated work; spot-check decisive or conflicting findings. If internal contracts, write sets, or resource splits collide, re-partition and retry from the primary session; pause to ask the user only for external scope changes or unauthorized worktrees.
+   - Classify failures before retrying: worker execution error (retry that slice), split/contract error (re-partition in primary), or handoff constraint loss (tighten brief constraints). When the cause is unclear, collapse back to a single-agent pass on the explicit checklist before deciding whether to re-split.
 2. Inspect each actual diff and evidence, then integrate serially through the project's normal file or Git path. Worker completion and local `PASS` are branch evidence, not final acceptance. Git mutations and external actions require their own current authorization.
 3. Run the project's relevant checks on the integrated result. Apply `verification` when its normal triggers apply; do not add a second Reviewer merely because several workers ran.
    - Run the agreed audit and delivery steps through the authorized endpoint. For “到 PR”, open and follow up on the task PR, leaving it unmerged; for “到合并”, check the current head, required approvals and final merged state. Neither Swarm nor plan approval grants those permissions by itself.
