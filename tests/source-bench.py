@@ -73,7 +73,7 @@ def make_source(tmp):
     for skill in ("verification", "consolidator"):
         (repo / "skills/base" / skill).mkdir()
         (repo / "skills/base" / skill / "SKILL.md").write_text(f"{skill}\n", encoding="utf-8")
-    for skill in ("deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
+    for skill in ("load-mem", "deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
         shutil.copytree(ROOT / "skills/base" / skill, repo / "skills/base" / skill)
     (repo / "templates/pi").mkdir(parents=True)
     (repo / "templates/pi/settings.json").write_text('{"demo": true}\n', encoding="utf-8")
@@ -597,8 +597,23 @@ def main():
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "codeload" not in proc.stdout and "tarball" not in proc.stdout, proc.stdout
         assert (sync_home / ".agents/skills/demo/SKILL.md").read_text() == "demo skill\n"
-        for skill in ("deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
+        for skill in ("load-mem", "deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
             assert (sync_home / f".agents/skills/{skill}/SKILL.md").read_bytes() == (ROOT / f"skills/base/{skill}/SKILL.md").read_bytes()
+        recall = (sync_home / ".agents/skills/load-mem/SKILL.md").read_text(encoding="utf-8")
+        assert "上次做到哪了" in recall.split("---", 2)[1]
+        assert "Before writing a brief for a named topic, search that topic unless the user supplied a complete handoff." in recall
+        assert "Project instructions and profiles are not topic evidence" in recall
+        assert "With no range, start at the latest relevant decision, failure or handoff" in recall
+        assert "If the user provides a complete handoff, use it without mining older chats." in recall
+        assert "Don't ask the user to repeat a named topic or choose a time range." in recall
+        assert "Cite records you actually consulted; never guess a path or a date." in recall
+        assert "one concrete next move" in recall
+        assert "merged but deployment is unverified" in recall
+        assert "missing evidence does not prove it never shipped" in recall
+        assert "what was tried (including why an attempt failed or was reverted)" in recall
+        assert "does not authorize taking that next step" in recall
+        assert "Keep the brief in the conversation" in recall
+        assert "do not archive the brief itself by default" in recall
         t3_skill = (sync_home / ".agents/skills/t3-plan-execute/SKILL.md").read_text(encoding="utf-8")
         t3_header = t3_skill.split("---", 2)[1]
         assert "disable-model-invocation" not in t3_header
