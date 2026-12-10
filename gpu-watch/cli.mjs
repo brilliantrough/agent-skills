@@ -3,11 +3,14 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
   applySample,
+  assertProbeTrusted,
   formatIsoMinute,
   formatWakeupMessage,
   readWatch,
   resolveSpec,
   runProbe,
+  runWatchSample,
+  trustTarget,
   upsertWatch,
   watchKey,
 } from "./core.mjs";
@@ -79,13 +82,7 @@ export async function runOpenCodeTick({ sessionID, server, runners } = {}) {
     return { skipped: true, reason: "archived_or_missing" };
   }
 
-  const sample = await runProbe({
-    probe: record.probe,
-    hosts: record.hosts,
-    maxUsedMiB: record.maxUsedMiB,
-    maxUtilPct: record.maxUtilPct,
-    timeoutSec: record.timeoutSec,
-  }, runners);
+  const sample = await runWatchSample(record, { runners });
 
   const now = Date.now();
   const { retained, added, nextSeen } = applySample(record.seen || {}, sample);
@@ -140,13 +137,27 @@ async function main() {
   const action = args._[0];
 
   if (action === "probe") {
+    const cwd = typeof args.cwd === "string" ? args.cwd : process.cwd();
     const spec = resolveSpec({
+      cwd,
       target: typeof args.target === "string" ? args.target : (typeof args.hosts === "string" ? args.hosts : undefined),
       probe: typeof args.probe === "string" ? args.probe : undefined,
     });
+    assertProbeTrusted(spec);
     const sample = await runProbe(spec);
     process.stdout.write(JSON.stringify(sample, null, 2) + "\n");
     if (!sample.ok) process.exitCode = 1;
+    return;
+  }
+
+  if (action === "trust") {
+    const cwd = typeof args.cwd === "string" ? args.cwd : process.cwd();
+    const res = trustTarget({
+      cwd,
+      target: typeof args.target === "string" ? args.target : args._[1],
+      probe: typeof args.probe === "string" ? args.probe : undefined,
+    });
+    console.log(res.text);
     return;
   }
 
@@ -177,7 +188,7 @@ async function main() {
     return;
   }
 
-  throw new Error("用法：gpu-watch-runner <probe|tick|status> [参数]");
+  throw new Error("用法：gpu-watch-runner <probe|trust|tick|status> [参数]");
 }
 
 const invoked = process.argv[1] && (process.argv[1].endsWith("cli.mjs") || process.argv[1].endsWith("gpu-watch-runner.mjs"));

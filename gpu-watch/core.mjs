@@ -1,13 +1,17 @@
 import { execFile } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
 export const TOOL = "gpu_watch";
 export const NAME_PREFIX = "gpu-watch:";
+export const PROJECT_CONFIG_REL = ".agents/gpu-watch.json";
+export const PROJECT_WATCH_DIR_REL = ".agents/gpu-watch";
+export const PROJECT_PROBES_REL = ".agents/gpu-watch/probes";
 export const DEFAULT_INTERVAL_MS = 10 * 60_000;
 export const MIN_INTERVAL_MS = 10_000;
 export const MAX_INTERVAL_MS = 24 * 3_600_000;
@@ -42,22 +46,44 @@ export function isCompiledBunBinary(execPath = process.execPath) {
   return Boolean(process.versions?.bun) && !/^(?:bun|node)(?:\.exe)?$/i.test(basename(String(execPath || "")));
 }
 
-export function dataDir() {
-  return process.env.AGENT_SKILLS_DATA_DIR
-    || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "agent-skills");
-}
-
 export function stateDir() {
   return process.env.AGENT_SKILLS_STATE_DIR
     || join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "agent-skills");
 }
 
-export function configPath() {
-  return process.env.GPU_WATCH_CONFIG || join(dataDir(), "gpu-watch.json");
+export function findProjectRoot(cwd) {
+  if (typeof cwd !== "string" || !cwd.trim()) return "";
+  const start = resolve(cwd.trim());
+  let gitRoot = "";
+  let cur = start;
+  while (true) {
+    if (existsSync(join(cur, ".git"))) {
+      gitRoot = cur;
+      break;
+    }
+    const parent = dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  if (!gitRoot) return start;
+  let dir = start;
+  while (true) {
+    if (existsSync(join(dir, PROJECT_CONFIG_REL)) || existsSync(join(dir, PROJECT_WATCH_DIR_REL))) {
+      return dir;
+    }
+    if (dir === gitRoot) return gitRoot;
+    const parent = dirname(dir);
+    if (parent === dir) return gitRoot;
+    dir = parent;
+  }
 }
 
-export function probesDir() {
-  return join(dataDir(), "gpu-watch", "probes");
+export function projectConfigPath(projectRoot) {
+  return projectRoot ? join(projectRoot, PROJECT_CONFIG_REL) : "";
+}
+
+export function projectProbesDir(projectRoot) {
+  return projectRoot ? join(projectRoot, PROJECT_PROBES_REL) : "";
 }
 
 export function statePath() {
@@ -119,17 +145,88 @@ export function toAutomationEvery(ms) {
   return `${s} ${s === 1 ? "second" : "seconds"}`;
 }
 
-export function loadConfig() {
+const PROBE_SCRIPT_EXT_RE = /\.(?:py|sh|mjs|js)$/i;
+const expandHome = (p) => (typeof p === "string" && p.startsWith("~/") ? join(homedir(), p.slice(2)) : p);
+
+function isRegularFile(filePath) {
+  try {
+    return existsSync(filePath) && statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeProbePath(rawProbe, projectRoot = "") {
+  const trimmed = String(rawProbe ?? "").trim();
+  if (!trimmed) return "";
+  const expanded = expandHome(trimmed);
+  if (isAbsolute(expanded) || !projectRoot) return expanded;
+  const candidate = resolve(projectRoot, expanded);
+  if (isRegularFile(candidate)) return candidate;
+  if (/\s/.test(expanded)) return expanded;
+  if (
+    existsSync(candidate) ||
+    /^(?:\.\.?[\\/]|(?:\.agents)[\\/])/.test(expanded) ||
+    PROBE_SCRIPT_EXT_RE.test(expanded)
+  ) {
+    return candidate;
+  }
+  return expanded;
+}
+
+function parseMinFreeMiB(raw) {
+  const val = raw === undefined || raw === null || raw === "" ? 0 : Number(raw);
+  if (!Number.isFinite(val) || val < 0) {
+    throw new Error(`非法 minFreeMiB "${raw}"（须为非负数字，单位 MiB）`);
+  }
+  return val;
+}
+
+function parseMinIdleCards(raw) {
+  const val = raw === undefined || raw === null || raw === "" ? 1 : Number(raw);
+  if (!Number.isInteger(val) || val < 1) {
+    throw new Error(`非法 minIdleCards "${raw}"（须为 ≥ 1 的整数）`);
+  }
+  return val;
+}
+
+function parseGpuIndices(raw) {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error("非法 gpuIndices（须为非空非负整数数组，例如 [0, 1]）");
+  }
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    const val = typeof item === "string" ? item.trim() : item;
+    if (val === "" || val === null || val === undefined || typeof val === "boolean") {
+      throw new Error(`非法 gpuIndices 元素 "${item}"（须为非负整数）`);
+    }
+    const idx = typeof val === "number" ? val : Number(val);
+    if (!Number.isInteger(idx) || idx < 0) {
+      throw new Error(`非法 gpuIndices 元素 "${item}"（须为非负整数）`);
+    }
+    if (!seen.has(idx)) {
+      seen.add(idx);
+      out.push(idx);
+    }
+  }
+  return out;
+}
+
+export function loadConfig(projectRoot = "") {
   const defaults = {
     interval: "10m",
     maxUsedMiB: DEFAULT_MAX_USED_MIB,
     maxUtilPct: DEFAULT_MAX_UTIL_PCT,
+    minFreeMiB: 0,
+    minIdleCards: 1,
     timeoutSec: DEFAULT_TIMEOUT_SEC,
-    defaultProfile: "local",
+    defaultProfile: "",
     profiles: {},
   };
-  const file = configPath();
-  if (!existsSync(file)) return defaults;
+  const file = process.env.GPU_WATCH_CONFIG || projectConfigPath(projectRoot);
+  if (!file || !existsSync(file)) return defaults;
   try {
     const raw = JSON.parse(readFileSync(file, "utf8"));
     if (!raw || typeof raw !== "object") return defaults;
@@ -143,12 +240,22 @@ export function loadConfig() {
   }
 }
 
-function findNamedProbe(name) {
-  if (!name || /[\\/]/.test(name) || name.includes("..")) return undefined;
-  const dir = probesDir();
+export function findDefaultProjectProbe(projectRoot) {
+  if (!projectRoot) return undefined;
+  const base = join(projectRoot, PROJECT_WATCH_DIR_REL);
+  for (const candidate of ["probe.py", "probe.sh", "probe.mjs", "probe.js", "probe"]) {
+    const full = join(base, candidate);
+    if (isRegularFile(full)) return full;
+  }
+  return undefined;
+}
+
+function findNamedProbe(name, projectRoot) {
+  if (!projectRoot || !name || /[\\/]/.test(name) || name.includes("..")) return undefined;
+  const dir = projectProbesDir(projectRoot);
   for (const candidate of [name, `${name}.py`, `${name}.sh`, `${name}.mjs`, `${name}.js`]) {
     const full = join(dir, candidate);
-    if (existsSync(full)) return full;
+    if (isRegularFile(full)) return full;
   }
   return undefined;
 }
@@ -165,47 +272,129 @@ function parseHosts(raw) {
   return list;
 }
 
-export function resolveSpec(opts = {}, config = loadConfig()) {
+function hasHostsConfig(raw) {
+  return Array.isArray(raw) ? raw.length > 0 : Boolean(typeof raw === "string" && raw.trim());
+}
+
+export function resolveSpec(opts = {}, config) {
+  const projectRoot = findProjectRoot(opts.cwd);
+  const cfg = config ?? loadConfig(projectRoot);
   const target = typeof opts.target === "string" ? opts.target.trim() : "";
   const explicitProbe = typeof opts.probe === "string" ? opts.probe.trim() : "";
-  const profileKey = target || (!explicitProbe ? config.defaultProfile : "");
-  const profile = !explicitProbe && profileKey && config.profiles?.[profileKey] && typeof config.profiles[profileKey] === "object"
-    ? config.profiles[profileKey]
+  const profileKey = target || (!explicitProbe ? (cfg.defaultProfile || "") : "");
+  const profile = !explicitProbe && profileKey && cfg.profiles?.[profileKey] && typeof cfg.profiles[profileKey] === "object"
+    ? cfg.profiles[profileKey]
     : null;
 
-  const rawInterval = opts.interval ?? profile?.interval ?? config.interval ?? "10m";
+  const rawInterval = opts.interval ?? profile?.interval ?? cfg.interval ?? "10m";
   const intervalMs = parseInterval(rawInterval);
   if (!intervalMs) {
     throw new Error(`非法轮询间隔 "${rawInterval}"（支持 10s–24h，例如 5m、10m、1h）`);
   }
 
-  const maxUsedMiB = Number(opts.maxUsedMiB ?? profile?.maxUsedMiB ?? config.maxUsedMiB ?? DEFAULT_MAX_USED_MIB);
-  const maxUtilPct = Number(opts.maxUtilPct ?? profile?.maxUtilPct ?? config.maxUtilPct ?? DEFAULT_MAX_UTIL_PCT);
-  const timeoutSec = Number(opts.timeoutSec ?? profile?.timeoutSec ?? config.timeoutSec ?? DEFAULT_TIMEOUT_SEC);
+  const maxUsedMiB = Number(opts.maxUsedMiB ?? profile?.maxUsedMiB ?? cfg.maxUsedMiB ?? DEFAULT_MAX_USED_MIB);
+  const maxUtilPct = Number(opts.maxUtilPct ?? profile?.maxUtilPct ?? cfg.maxUtilPct ?? DEFAULT_MAX_UTIL_PCT);
+  const minFreeMiB = parseMinFreeMiB(opts.minFreeMiB ?? profile?.minFreeMiB ?? cfg.minFreeMiB);
+  const minIdleCards = parseMinIdleCards(opts.minIdleCards ?? profile?.minIdleCards ?? cfg.minIdleCards);
+  const gpuIndices = parseGpuIndices(
+    opts.gpuIndices !== undefined
+      ? opts.gpuIndices
+      : (profile?.gpuIndices !== undefined ? profile.gpuIndices : cfg.gpuIndices),
+  );
+  const timeoutSec = Number(opts.timeoutSec ?? profile?.timeoutSec ?? cfg.timeoutSec ?? DEFAULT_TIMEOUT_SEC);
 
-  const namedProbe = !explicitProbe && !profile ? findNamedProbe(target) : undefined;
-  const probe = explicitProbe || (typeof profile?.probe === "string" ? profile.probe.trim() : "") || namedProbe || "";
-
-  if (probe) {
-    const firstToken = probe.split(/\s+/)[0] || "custom";
-    const label = target || (profile ? profileKey : basename(firstToken));
-    return { label, probe, hosts: [], intervalMs, maxUsedMiB, maxUtilPct, timeoutSec };
+  let probe = "";
+  let probeSource = "";
+  if (explicitProbe) {
+    probe = normalizeProbePath(explicitProbe, projectRoot);
+    probeSource = "explicit";
+  } else if (typeof profile?.probe === "string" && profile.probe.trim()) {
+    probe = normalizeProbePath(profile.probe, projectRoot);
+    probeSource = "project-config";
+  } else if (!target && !profile && typeof cfg.probe === "string" && cfg.probe.trim()) {
+    probe = normalizeProbePath(cfg.probe, projectRoot);
+    probeSource = "project-config";
+  } else if (target && !profile) {
+    const named = findNamedProbe(target, projectRoot);
+    if (named) {
+      probe = named;
+      probeSource = "project-probe";
+    }
+  } else if (!target && !profile && !hasHostsConfig(cfg.hosts)) {
+    const defProbe = findDefaultProjectProbe(projectRoot);
+    if (defProbe) {
+      probe = defProbe;
+      probeSource = "project-default";
+    }
   }
 
-  const hosts = parseHosts(profile?.hosts ?? (target || config.defaultProfile || "local"));
+  if (probe) {
+    const firstToken = isRegularFile(probe) ? probe : (probe.split(/\s+/)[0] || "custom");
+    const label = target || (profile ? profileKey : basename(firstToken));
+    return {
+      label,
+      probe,
+      probeSource,
+      projectRoot,
+      hosts: [],
+      intervalMs,
+      maxUsedMiB,
+      maxUtilPct,
+      minFreeMiB,
+      gpuIndices,
+      minIdleCards,
+      timeoutSec,
+    };
+  }
+
+  const hostsRaw = profile?.hosts ?? (profile ? (hasHostsConfig(cfg.hosts) ? cfg.hosts : "local") : (target || (hasHostsConfig(cfg.hosts) ? cfg.hosts : "local")));
+  const hosts = parseHosts(hostsRaw);
   if (!hosts.length) throw new Error("请指定至少一台主机（如 local）或自定义探针");
   return {
     label: profile ? profileKey : hosts.join(","),
     probe: "",
+    probeSource: "",
+    projectRoot,
     hosts,
     intervalMs,
     maxUsedMiB,
     maxUtilPct,
+    minFreeMiB,
+    gpuIndices,
+    minIdleCards,
     timeoutSec,
   };
 }
 
-export function parseNvidiaOutput(stdout, host, { maxUsedMiB = DEFAULT_MAX_USED_MIB, maxUtilPct = DEFAULT_MAX_UTIL_PCT } = {}) {
+export function resolveTrustSpec({ cwd, target, probe } = {}) {
+  const cleanProbe = typeof probe === "string" ? probe.trim() : "";
+  const cleanTarget = typeof target === "string" ? target.trim() : "";
+  if (cleanProbe) return resolveSpec({ cwd, probe: cleanProbe });
+  if (cleanTarget) {
+    const projectRoot = findProjectRoot(cwd);
+    const expanded = expandHome(cleanTarget);
+    const looksLikePath = /^(?:\.\.?[\\/]|[\\/~])/.test(cleanTarget)
+      || cleanTarget.includes("/")
+      || cleanTarget.includes("\\")
+      || PROBE_SCRIPT_EXT_RE.test(cleanTarget)
+      || isRegularFile(resolve(projectRoot || ".", expanded));
+    if (looksLikePath) return resolveSpec({ cwd, probe: cleanTarget });
+    return resolveSpec({ cwd, target: cleanTarget });
+  }
+  return resolveSpec({ cwd });
+}
+
+export function parseNvidiaOutput(
+  stdout,
+  host,
+  {
+    maxUsedMiB = DEFAULT_MAX_USED_MIB,
+    maxUtilPct = DEFAULT_MAX_UTIL_PCT,
+    minFreeMiB = 0,
+    gpuIndices,
+    minIdleCards = 1,
+  } = {},
+) {
   const idx = stdout.indexOf(SEPARATOR);
   if (idx === -1) throw new Error("GPU 和计算进程快照不完整");
   const gpuText = stdout.slice(0, idx).trim();
@@ -240,14 +429,40 @@ export function parseNvidiaOutput(stdout, host, { maxUsedMiB = DEFAULT_MAX_USED_
     busy.add(uuid);
   }
 
-  const idle = gpus
-    .filter((g) => g.usedMiB < maxUsedMiB && g.utilPct <= maxUtilPct && !busy.has(g.uuid))
+  const wantedIndices = parseGpuIndices(gpuIndices);
+  const monitoredGpus = wantedIndices
+    ? gpus.filter((g) => wantedIndices.includes(g.index))
+    : gpus;
+  if (wantedIndices && monitoredGpus.length === 0) {
+    throw new Error(`指定卡号 [${wantedIndices.join(",")}] 在 ${host} 上不存在`);
+  }
+
+  const safeMinFree = parseMinFreeMiB(minFreeMiB);
+  const safeMinCards = parseMinIdleCards(minIdleCards);
+  const freeCards = monitoredGpus
+    .filter((g) => g.usedMiB < maxUsedMiB && g.utilPct <= maxUtilPct && g.freeMiB >= safeMinFree && !busy.has(g.uuid))
     .map((g) => ({
       id: `${host}:${g.uuid}`,
       label: `${host} GPU ${g.index}（空闲 ${(g.freeMiB / 1024).toFixed(1)} GiB）`,
     }));
 
-  return { scope: host, ok: true, total: gpus.length, idle, summary: `${host} ${idle.length}/${gpus.length}空` };
+  if (safeMinCards > 1 && freeCards.length < safeMinCards) {
+    return {
+      scope: host,
+      ok: true,
+      total: monitoredGpus.length,
+      idle: [],
+      summary: `${host} ${freeCards.length}/${monitoredGpus.length}空（需≥${safeMinCards}）`,
+    };
+  }
+
+  return {
+    scope: host,
+    ok: true,
+    total: monitoredGpus.length,
+    idle: freeCards,
+    summary: `${host} ${freeCards.length}/${monitoredGpus.length}空`,
+  };
 }
 
 export function parseCustomProbeOutput(stdout) {
@@ -310,29 +525,120 @@ async function execNvidiaHost(host, timeoutMs) {
   return stdout;
 }
 
-const expandHome = (p) => (typeof p === "string" && p.startsWith("~/") ? join(homedir(), p.slice(2)) : p);
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
-async function execCustomProbe(probe, timeoutMs) {
-  const trimmed = expandHome(probe.trim());
-  if (existsSync(trimmed) && !/\s/.test(trimmed)) {
+export function probeTrustFingerprint(spec) {
+  const raw = typeof spec?.probe === "string" ? spec.probe.trim() : "";
+  if (!raw) return null;
+  const projectRoot = spec?.projectRoot || spec?.cwd || "";
+  const resolved = normalizeProbePath(raw, projectRoot);
+  if (existsSync(resolved)) {
+    if (!statSync(resolved).isFile()) {
+      throw new Error(`探针路径不是文件：${resolved}`);
+    }
+    const real = realpathSync(resolved);
+    const display = real !== resolved ? `${resolved} -> ${real}` : resolved;
+    return { kind: "file", key: `file:${real}`, digest: sha256(readFileSync(real)), display };
+  }
+  const looksLikeFilePath = /^(?:\.\.?[\\/]|[\\/~])/.test(raw)
+    || raw.includes("/")
+    || raw.includes("\\")
+    || PROBE_SCRIPT_EXT_RE.test(raw);
+  const resolvedBase = projectRoot ? resolve(projectRoot) : "";
+  const underProjectScript = Boolean(
+    resolvedBase
+    && isAbsolute(resolved)
+    && (resolved.startsWith(`${resolvedBase}/`) || resolved.startsWith(`${resolvedBase}\\`))
+    && PROBE_SCRIPT_EXT_RE.test(resolved),
+  );
+  if ((!/\s/.test(raw) && looksLikeFilePath) || underProjectScript) {
+    throw new Error(`探针文件不存在：${resolved}`);
+  }
+  const base = projectRoot || ".";
+  const scope = existsSync(base) ? realpathSync(base) : resolve(base);
+  return { kind: "cmd", key: `cmd:${scope}:${raw}`, digest: sha256(raw), display: raw };
+}
+
+function matchTrustedProbe(spec, file = statePath()) {
+  if (!spec?.probe || spec.probeSource === "explicit") return { trusted: true, fp: null };
+  const fp = probeTrustFingerprint(spec);
+  if (!fp) return { trusted: true, fp: null };
+  const state = readStateRaw(file);
+  return { trusted: state.trustedProbes?.[fp.key] === fp.digest, fp };
+}
+
+export function isProbeTrusted(spec, file = statePath()) {
+  return matchTrustedProbe(spec, file).trusted;
+}
+
+export function assertProbeTrusted(spec, file = statePath()) {
+  const { trusted, fp } = matchTrustedProbe(spec, file);
+  if (trusted) return fp;
+  throw new Error(
+    `检测到未信任的项目探针：${fp.display}（首次使用或文件内容已变更）。请先检查脚本内容，确认安全后运行 /gpu-watch trust（或显式传入 probe 参数）再开启监测。`,
+  );
+}
+
+export function trustProbe(spec, file = statePath()) {
+  if (!spec?.probe) return null;
+  const fp = probeTrustFingerprint(spec);
+  if (!fp) return null;
+  withStateLock((state, save) => {
+    if (!state.trustedProbes || typeof state.trustedProbes !== "object") state.trustedProbes = {};
+    state.trustedProbes[fp.key] = fp.digest;
+    save();
+  }, file);
+  return { display: fp.display, digest: fp.digest };
+}
+
+export function trustTarget(opts = {}, file = statePath()) {
+  const spec = resolveTrustSpec(opts);
+  if (!spec.probe) {
+    return { ok: false, text: "当前目标未使用自定义探针脚本，无需信任授权。" };
+  }
+  const res = trustProbe(spec, file);
+  return {
+    ok: true,
+    text: `已信任项目探针：${res.display}（sha256: ${res.digest.slice(0, 12)}）`,
+    display: res.display,
+    digest: res.digest,
+  };
+}
+
+async function execCustomProbe(probe, timeoutMs, opts = {}) {
+  const cwd = opts.cwd && existsSync(opts.cwd) ? opts.cwd : undefined;
+  const trimmed = normalizeProbePath(probe, opts.cwd || "");
+  const env = { ...process.env };
+  if (opts.cwd) env.GPU_WATCH_PROJECT_DIR = opts.cwd;
+  if (opts.maxUsedMiB !== undefined) env.GPU_WATCH_MAX_USED_MIB = String(opts.maxUsedMiB);
+  if (opts.maxUtilPct !== undefined) env.GPU_WATCH_MAX_UTIL_PCT = String(opts.maxUtilPct);
+  if (opts.minFreeMiB && opts.minFreeMiB > 0) env.GPU_WATCH_MIN_FREE_MIB = String(opts.minFreeMiB);
+  else delete env.GPU_WATCH_MIN_FREE_MIB;
+  if (opts.minIdleCards && opts.minIdleCards > 1) env.GPU_WATCH_MIN_IDLE_CARDS = String(opts.minIdleCards);
+  else delete env.GPU_WATCH_MIN_IDLE_CARDS;
+  if (Array.isArray(opts.gpuIndices) && opts.gpuIndices.length) env.GPU_WATCH_GPU_INDICES = opts.gpuIndices.join(",");
+  else delete env.GPU_WATCH_GPU_INDICES;
+
+  const execOpts = { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env, ...(cwd ? { cwd } : {}) };
+  if (isRegularFile(trimmed)) {
     const ext = extname(trimmed).toLowerCase();
     if (ext === ".py") {
-      const { stdout } = await execFileAsync("python3", [trimmed], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
+      const { stdout } = await execFileAsync("python3", [trimmed], execOpts);
       return stdout;
     }
     if (ext === ".mjs" || ext === ".js") {
-      const env = isCompiledBunBinary() ? { ...process.env, BUN_BE_BUN: "1" } : process.env;
-      const { stdout } = await execFileAsync(process.execPath, [trimmed], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env });
+      if (isCompiledBunBinary()) execOpts.env = { ...env, BUN_BE_BUN: "1" };
+      const { stdout } = await execFileAsync(process.execPath, [trimmed], execOpts);
       return stdout;
     }
     if (ext === ".sh") {
-      const { stdout } = await execFileAsync("bash", [trimmed], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
+      const { stdout } = await execFileAsync("bash", [trimmed], execOpts);
       return stdout;
     }
-    const { stdout } = await execFileAsync(trimmed, [], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
+    const { stdout } = await execFileAsync(trimmed, [], execOpts);
     return stdout;
   }
-  const { stdout } = await execFileAsync("bash", ["-c", trimmed], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
+  const { stdout } = await execFileAsync("bash", ["-c", trimmed], execOpts);
   return stdout;
 }
 
@@ -340,8 +646,16 @@ export async function runProbe(spec, runners = {}) {
   const timeoutMs = Math.max(3000, Number(spec.timeoutSec ?? DEFAULT_TIMEOUT_SEC) * 1000);
   if (spec.probe) {
     const run = runners.custom ?? execCustomProbe;
+    const probeOpts = {
+      cwd: spec.projectRoot || spec.cwd || "",
+      maxUsedMiB: spec.maxUsedMiB,
+      maxUtilPct: spec.maxUtilPct,
+      minFreeMiB: spec.minFreeMiB,
+      gpuIndices: spec.gpuIndices,
+      minIdleCards: spec.minIdleCards,
+    };
     try {
-      const stdout = await run(spec.probe, timeoutMs);
+      const stdout = await run(spec.probe, timeoutMs, probeOpts);
       return parseCustomProbeOutput(stdout);
     } catch (err) {
       const msg = (err?.stderr || err?.message || String(err)).trim().split(/\r?\n/)[0];
@@ -379,6 +693,28 @@ export async function runProbe(spec, runners = {}) {
     summary: summaryParts.join(" · "),
     errors,
   };
+}
+
+export async function runWatchSample(record, { fallbackDir = "", runners, stateFile } = {}) {
+  const spec = {
+    probe: record.probe,
+    probeSource: record.probeSource ?? (record.probe ? "project-default" : ""),
+    projectRoot: record.directory || fallbackDir || "",
+    hosts: record.hosts,
+    maxUsedMiB: record.maxUsedMiB,
+    maxUtilPct: record.maxUtilPct,
+    minFreeMiB: record.minFreeMiB,
+    gpuIndices: record.gpuIndices,
+    minIdleCards: record.minIdleCards,
+    timeoutSec: record.timeoutSec,
+  };
+  try {
+    assertProbeTrusted(spec, stateFile);
+  } catch (err) {
+    const msg = (err?.message || String(err)).trim().split(/\r?\n/)[0];
+    return { ok: false, scopes: {}, failedScopes: ["probe"], idle: [], summary: "", errors: [msg] };
+  }
+  return runProbe(spec, runners);
 }
 
 export function applySample(prevSeen = {}, sample) {
@@ -429,6 +765,11 @@ export function parseCommandArgs(raw) {
   }
   if (sub === "off" || sub === "stop") return { sub: "stop" };
   if (sub === "status") return { sub: "status" };
+  if (sub === "trust") {
+    if (!rest) return { sub: "trust" };
+    if (/^probe\s+/i.test(rest)) return { sub: "trust", probe: rest.replace(/^probe\s+/i, "").trim() };
+    return { sub: "trust", target: rest };
+  }
   if (sub === "now" || sub === "check") {
     if (/^probe\s+/i.test(rest)) return { sub: "check", probe: rest.replace(/^probe\s+/i, "").trim() };
     return { sub: "check", target: rest || undefined };
@@ -454,6 +795,7 @@ export function formatStatusText(record, { nextDueAt, showBackend = false } = {}
     `状态：运行中（${record.label}，每 ${formatInterval(record.intervalMs)}${backendNote}）`,
     record.probe ? `探针：${record.probe}` : `主机：${(record.hosts || []).join(", ")}`,
   ];
+  if (record.directory) lines.push(`项目：${record.directory}`);
   if (record.automationID) lines.push(`定时任务：${record.automationID}`);
   if (record.lastRunAt) {
     lines.push(record.lastOk === false
@@ -527,12 +869,15 @@ function readStateRaw(file = statePath()) {
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"));
     if (parsed && typeof parsed === "object" && parsed.watches && typeof parsed.watches === "object") {
-      return { version: 1, watches: parsed.watches };
+      const trustedProbes = parsed.trustedProbes && typeof parsed.trustedProbes === "object" && !Array.isArray(parsed.trustedProbes)
+        ? parsed.trustedProbes
+        : {};
+      return { version: 1, watches: parsed.watches, trustedProbes };
     }
   } catch {
     // 首次创建或状态损坏时重置为空
   }
-  return { version: 1, watches: {} };
+  return { version: 1, watches: {}, trustedProbes: {} };
 }
 
 function writeStateRaw(data, file = statePath()) {

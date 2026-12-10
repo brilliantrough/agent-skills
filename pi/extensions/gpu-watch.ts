@@ -1,10 +1,11 @@
-// gpu-watch — 会话级 GPU/加速器空卡监测：/gpu-watch on [target] [interval] | status | now | off
-// 同一套监测同时暴露为 LLM 工具 `gpu_watch`：默认内置本机及 SSH nvidia-smi，异构平台/跨机逻辑交给用户目录自定义探针。
+// gpu-watch — 会话级 GPU/加速器空卡监测：/gpu-watch on [target] [interval] | trust [target] | status | now | off
+// 同一套监测同时暴露为 LLM 工具 `gpu_watch`：默认内置本机及 SSH nvidia-smi，项目级配置与探针落 <projectRoot>/.agents/gpu-watch*。
 // 状态按 sessionId 持久化到用户状态目录，跨 /reload 或重启后 /resume 原会话自动恢复。
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   TOOL,
   applySample,
+  assertProbeTrusted,
   formatCheckResult,
   formatInterval,
   formatIsoMinute,
@@ -13,19 +14,23 @@ import {
   formatWakeupMessage,
   hhmm,
   parseCommandArgs,
-  probesDir,
   readWatch,
   resolveSpec,
   runProbe,
+  runWatchSample,
+  trustProbe,
+  trustTarget,
   upsertWatch,
   watchKey,
 } from "../../gpu-watch/core.mjs";
 
 const sessionKeyOf = (ctx: any): string => String(ctx?.sessionManager?.getSessionId?.() ?? "").trim();
+const sessionCwdOf = (ctx: any): string => String(ctx?.cwd ?? "").trim();
 
 export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
   let lastCtx: any;
   let currentSession = "";
+  let currentCwd = "";
   let memRecord: any = null;
   let timer: NodeJS.Timeout | undefined;
   let running = false;
@@ -52,6 +57,8 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
     if (ctx) lastCtx = ctx;
     const key = sessionKeyOf(ctx);
     if (key) currentSession = key;
+    const cwd = sessionCwdOf(ctx);
+    if (cwd) currentCwd = cwd;
   }
 
   function clearTimer() {
@@ -99,13 +106,7 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
     if (!cur || !cur.active) return null;
     running = true;
     try {
-      const sample = await runProbe({
-        probe: cur.probe,
-        hosts: cur.hosts,
-        maxUsedMiB: cur.maxUsedMiB,
-        maxUtilPct: cur.maxUtilPct,
-        timeoutSec: cur.timeoutSec,
-      }, options.runners);
+      const sample = await runWatchSample(cur, { fallbackDir: currentCwd || "", runners: options.runners });
 
       const now = Date.now();
       const { retained, added, nextSeen } = applySample(cur.seen || {}, sample);
@@ -147,20 +148,36 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
     }
   }
 
-  async function startWatch(params: { target?: string; probe?: string; interval?: string }, source: string) {
-    const spec = resolveSpec(params);
+  async function startWatch(
+    params: { target?: string; probe?: string; interval?: string },
+    source: string,
+    opts: { trustExplicit?: boolean } = {},
+  ) {
+    const spec = resolveSpec({ ...params, cwd: currentCwd });
+    let savedProbeSource = spec.probeSource;
+    if (opts.trustExplicit && params.probe && spec.probe) {
+      trustProbe(spec);
+      savedProbeSource = "trusted";
+    } else {
+      assertProbeTrusted(spec);
+    }
     const now = Date.now();
     saveCurrent(() => ({
       host: "pi",
       sessionID: currentSession || "memory",
+      directory: spec.projectRoot || currentCwd || "",
       active: true,
       backend: currentSession ? "disk" : "memory",
       label: spec.label,
       probe: spec.probe,
+      probeSource: savedProbeSource,
       hosts: spec.hosts,
       intervalMs: spec.intervalMs,
       maxUsedMiB: spec.maxUsedMiB,
       maxUtilPct: spec.maxUtilPct,
+      minFreeMiB: spec.minFreeMiB,
+      gpuIndices: spec.gpuIndices,
+      minIdleCards: spec.minIdleCards,
       timeoutSec: spec.timeoutSec,
       seen: {},
       createdAt: now,
@@ -205,23 +222,30 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
 
   async function runCheck(params: { target?: string; probe?: string }) {
     const cur = loadCurrent();
-    const spec = (!params.target && !params.probe && cur?.active)
+    const reuseCurrent = !params.target && !params.probe && cur?.active;
+    const spec = reuseCurrent
       ? {
         label: cur.label,
         probe: cur.probe,
+        probeSource: cur.probeSource ?? (cur.probe ? "project-default" : ""),
+        projectRoot: cur.directory || currentCwd || "",
         hosts: cur.hosts,
         intervalMs: cur.intervalMs,
         maxUsedMiB: cur.maxUsedMiB,
         maxUtilPct: cur.maxUtilPct,
+        minFreeMiB: cur.minFreeMiB,
+        gpuIndices: cur.gpuIndices,
+        minIdleCards: cur.minIdleCards,
         timeoutSec: cur.timeoutSec,
       }
-      : resolveSpec(params);
+      : resolveSpec({ ...params, cwd: currentCwd });
+    assertProbeTrusted(spec);
     const sample = await runProbe(spec, options.runners);
     return formatCheckResult(spec, sample);
   }
 
   pi.registerCommand("gpu-watch", {
-    description: "GPU/加速器空卡监测：/gpu-watch on [target] [interval] | status | now | off",
+    description: "GPU/加速器空卡监测：/gpu-watch on [target] [interval] | trust [target] | status | now | off",
     handler: async (args: string, ctx: any) => {
       syncSession(ctx);
       const parsed = parseCommandArgs(args);
@@ -234,15 +258,23 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
         if (parsed.sub === "stop") {
           return reply(ctx, stopWatch("手动"), "info");
         }
+        if (parsed.sub === "trust") {
+          const res = trustTarget({ cwd: currentCwd, target: parsed.target, probe: parsed.probe });
+          return reply(ctx, res.text, "info");
+        }
         if (parsed.sub === "check") {
           const text = await runCheck({ target: parsed.target, probe: parsed.probe });
           return reply(ctx, text, text.startsWith("探测失败") ? "warning" : "info");
         }
         if (parsed.sub === "start") {
-          const text = await startWatch({ target: parsed.target, probe: parsed.probe, interval: parsed.interval }, "手动");
+          const text = await startWatch(
+            { target: parsed.target, probe: parsed.probe, interval: parsed.interval },
+            "手动",
+            { trustExplicit: Boolean(parsed.probe) },
+          );
           return reply(ctx, text, text.includes("首次采样失败") ? "warning" : "info");
         }
-        return reply(ctx, "用法：/gpu-watch on [主机或配置名] [间隔如10m] | /gpu-watch on probe <脚本> | /gpu-watch status | /gpu-watch now | /gpu-watch off", "warning");
+        return reply(ctx, "用法：/gpu-watch on [主机或配置名] [间隔如10m] | /gpu-watch on probe <脚本> | /gpu-watch trust [目标或脚本] | /gpu-watch status | /gpu-watch now | /gpu-watch off", "warning");
       } catch (err: any) {
         return reply(ctx, `gpu-watch 失败：${err?.message ?? err}`, "warning");
       }
@@ -254,22 +286,24 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
     label: "gpu_watch (空卡监测)",
     description:
       "Monitor local or remote GPUs/accelerators and wake THIS session (deliverAs=followUp) when a new idle card appears. " +
-      "Built-in nvidia-smi supports local/SSH hosts; for Ascend NPU, PPU, Slurm or custom rules, pass a probe script under " +
-      `${probesDir()} outputting JSON {summary, idle:[{id,label}]}. ` +
+      "Built-in nvidia-smi supports local/SSH hosts; for project-specific rules, Ascend NPU, PPU or Slurm, " +
+      "customize <projectRoot>/.agents/gpu-watch.json or <projectRoot>/.agents/gpu-watch/probe.py (or probes/<name>.py) outputting JSON {summary, idle:[{id,label}]}. " +
+      "Implicit project probes require /gpu-watch trust before first use. " +
       "Persists per sessionId across /reload and /resume. Stop monitoring when waiting tasks finish. " +
       "Actions: start, status, stop, check.",
     promptSnippet: "Monitor idle GPUs/accelerators and wake this session when new idle cards appear",
     promptGuidelines: [
-      "Load gpu-idle-watch skill before writing custom probes for non-CUDA platforms or complex SSH/Slurm clusters.",
-      "Never write monitoring scripts inside the user's project directory; place custom probes in ~/.local/share/agent-skills/gpu-watch/probes/.",
+      "Load gpu-idle-watch skill before initializing or customizing a project's .agents/gpu-watch/probe.py or .agents/gpu-watch.json.",
+      "Keep custom probes inside the current project (<projectRoot>/.agents/gpu-watch/) and record them in .git/info/exclude by default unless shared with the team.",
+      "Probes are stateless single-shot queries outputting JSON; never implement polling loops or message injection inside probe scripts.",
       "When all waiting experiments in this session finish, call gpu_watch(action='stop') so monitoring does not stay active.",
     ],
     parameters: {
       type: "object",
       properties: {
         action: { type: "string", enum: ["start", "status", "stop", "check"], description: "Action to perform" },
-        target: { type: "string", description: 'Profile name, probe name, or comma-separated hosts, e.g. "local" or "local,a800"' },
-        probe: { type: "string", description: "Custom probe script path or shell command outputting JSON {summary, idle:[{id,label}]}" },
+        target: { type: "string", description: 'Profile name, project probe name, or comma-separated hosts, e.g. "local" or "local,a800"' },
+        probe: { type: "string", description: "Custom probe script path (absolute or relative to projectRoot) or shell command outputting JSON {summary, idle:[{id,label}]}" },
         interval: { type: "string", description: 'Polling interval, e.g. "5m", "10m", "30m" (default 10m)' },
       },
       required: ["action"],
@@ -303,6 +337,7 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
     clearTimer();
     if (ctx) lastCtx = ctx;
     currentSession = sessionKeyOf(ctx);
+    currentCwd = sessionCwdOf(ctx);
     memRecord = null;
     const rec = loadCurrent();
     if (!rec || !rec.active) {
@@ -337,6 +372,7 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
     (ctx ?? lastCtx)?.ui?.setStatus?.("gpu-watch", undefined);
     lastCtx = undefined;
     currentSession = "";
+    currentCwd = "";
     memRecord = null;
   });
 }

@@ -55,6 +55,13 @@ export default {
         }, "探测");
         return true;
       }
+      if (parsed.sub === "trust") {
+        runAsync(async () => {
+          const res = await remote.trust({ sessionID, target: parsed.target, probe: parsed.probe }, loc);
+          toast(res?.text || "已信任", res?.ok === false ? "warning" : "info");
+        }, "信任");
+        return true;
+      }
       if (parsed.sub === "start") {
         runAsync(async () => {
           const res = await remote.start({
@@ -69,7 +76,7 @@ export default {
         }, "开启");
         return true;
       }
-      toast("用法：/gpu-watch on [主机或配置名] [间隔如10m] | /gpu-watch on probe <脚本> | /gpu-watch status | /gpu-watch now | /gpu-watch off", "warning");
+      toast("用法：/gpu-watch on [主机或配置名] [间隔如10m] | /gpu-watch on probe <脚本> | /gpu-watch trust [目标或脚本] | /gpu-watch status | /gpu-watch now | /gpu-watch off", "warning");
       return true;
     }
 

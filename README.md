@@ -330,7 +330,7 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 | [`exp-calibration`](skills/research/exp-calibration/SKILL.md) | 代理指标怎么信、快慢实现解耦等价、早停稳定性 | 竞争区间锚点标定、TOST／2×2 与 CRN 分辨阈值、三区《信任契约》与强制升格门禁 |
 | `kernel-worker` | 有界算子任务的薄委派入口 | 真实负载、数值/计量契约、资源隔离与结果交接；专业能力按需引用独立kernel-knowledge |
 | [`research-evidence`](skills/research/research-evidence/SKILL.md) | 文献检索／精读、引用查证、真实实验数据图 | 按既有工作区调用 literature-search／light-chart；保留来源、独立单位与版本，不启用上游目录／记忆／总控 |
-| [`gpu-idle-watch`](skills/research/gpu-idle-watch/SKILL.md) | 会话级 GPU/加速器空卡监测、跨机或 NPU/PPU 自定义探针 | 底座持久化与侧栏状态由宿主插件承担；平台/SSH 差异落用户目录探针脚本，不侵入业务项目，任务结束即关闭 |
+| [`gpu-idle-watch`](skills/research/gpu-idle-watch/SKILL.md) | 项目级 GPU/加速器空卡监测、NPU/PPU/Slurm 自定义探针 | 用户级插件按会话持久化、去重与回注，项目规则与探针落 `.agents/gpu-watch*`；隐式探针先验信任，任务结束即关闭 |
 
 `exp-*` 同时保留主张—竞争解释—对照、独立单位与确认性分析边界，区分执行、质量核查和科学判断；[分析参考](skills/research/exp-workflow/references/evidence-interpretation.md)按问题取用，不新增台账。关键依据换版经 `save-mem` 标出受影响的结论、图件与待复核范围。
 

@@ -151,7 +151,7 @@ Pi UI 同时服务终端日常开发（TUI）与 T3 Code（`pi --mode rpc`），
 
 - `node --experimental-strip-types tests/pi-later.mjs`：用假的 `ExtensionAPI` 驱动真实 `pi/extensions/later.ts`，核对 `later` 工具与 `/later` 命令的灵活时长解析（`35 minutes`、`1h30m` 等）、32 位上限校验、工具调用期间刷新状态栏并在触发/清理时清除、`sendUserMessage(..., { deliverAs: "followUp" })` 到点注入、`session_shutdown` 清理内存定时器且保留落盘，以及 `session_start` 恢复未到期与补发已到期排程；同时覆盖 `rpc` 模式回执注入。
 - `node tests/opencode-later.mjs`：驱动真实 `opencode/v2/later.js` 与 `opencode/v2/later-cli.js`，核对 `options.codemode === false` 直调注册、启用 `experimental.automation` 时按会话隔离的创建/查询/按 id 与 `all` 删除（参数 `automationID`）、禁用时回退进程内 `setTimeout` 并显式标出内存态（`delivery: "queue"`、上限拒绝、错误日志与 `dispose()` 清理），以及 TUI `consume()` 同步返回与 Enter 键清框逻辑；未连接真实 `opencode` 服务或 ACP 前端。
-- `node --experimental-strip-types tests/gpu-watch.mjs`：覆盖 `gpu-watch/core.mjs`（NVIDIA CSV 解析、部分失败保留去重、自定义 JSON 探针契约、`probes/` 自动发现、侧栏格式化）、`pi/extensions/gpu-watch.ts`（`/gpu-watch`、工具、TUI 状态栏/右栏、RPC 回执、跨重启恢复）与 `opencode/v2/gpu-watch.js` + `gpu-watch-cli.js`（`experimental.automation` 持久化、内存回退显式提示、TUI 侧栏与命令）。
+- `node --experimental-strip-types tests/gpu-watch.mjs`：覆盖 `gpu-watch/core.mjs`（项目根发现与隔离、声明式卡过滤、NVIDIA CSV 解析、部分失败保留去重、自定义 JSON 探针契约、SHA-256 探针信任边界、`cwd`/环境变量透传、侧栏格式化）、`gpu-watch/cli.mjs`（`runOpenCodeTick` 透传项目目录）、`probe-template.py` 实跑、`pi/extensions/gpu-watch.ts`（`/gpu-watch` 含 `trust`、工具、TUI 状态栏/右栏、RPC 回执、跨重启恢复）与 `opencode/v2/gpu-watch.js` + `gpu-watch-cli.js`（`experimental.automation` 持久化、`trust` RPC、内存回退显式提示、TUI 侧栏与命令）。
 
 ## 功能复核与整理审查分开
 

@@ -5,6 +5,7 @@ import {
   NAME_PREFIX,
   TOOL,
   applySample,
+  assertProbeTrusted,
   formatCheckResult,
   formatInterval,
   formatIsoMinute,
@@ -14,11 +15,13 @@ import {
   hhmm,
   isCompiledBunBinary,
   parseCommandArgs,
-  probesDir,
   readWatch,
   resolveSpec,
   runProbe,
+  runWatchSample,
   toAutomationEvery,
+  trustProbe,
+  trustTarget,
   upsertWatch,
   watchKey,
 } from "../../gpu-watch/core.mjs";
@@ -160,6 +163,14 @@ export const gpuWatchStatusRpc = {
       },
       output: { type: "object" },
     },
+    trust: {
+      input: {
+        type: "object",
+        properties: { sessionID: { type: "string" }, target: { type: "string" }, probe: { type: "string" } },
+        required: ["sessionID"],
+      },
+      output: { type: "object" },
+    },
   },
   events: { changed: { schema: sessionInput } },
 };
@@ -196,13 +207,7 @@ export default {
       }
       mem.running = true;
       try {
-        const sample = await runProbe({
-          probe: cur.probe,
-          hosts: cur.hosts,
-          maxUsedMiB: cur.maxUsedMiB,
-          maxUtilPct: cur.maxUtilPct,
-          timeoutSec: cur.timeoutSec,
-        }, runners);
+        const sample = await runWatchSample(cur, { fallbackDir: ctx.location?.directory || "", runners });
         const now = Date.now();
         mem.nextDueAt = now + (cur.intervalMs || 600_000);
         const { retained, added, nextSeen } = applySample(cur.seen || {}, sample);
@@ -237,11 +242,18 @@ export default {
       }
     }
 
-    async function start({ sessionID, target, probe, interval, source = "Agent " }) {
-      const spec = resolveSpec({ target, probe, interval });
+    async function start({ sessionID, target, probe, interval, source = "Agent ", trustExplicit = false }) {
+      const spec = resolveSpec({ cwd: ctx.location?.directory || "", target, probe, interval });
       const auto = ctx.experimental?.automation;
       if (auto?.create && spec.intervalMs < 60_000) {
         throw new Error("OpenCode 持久化监测（experimental.automation）的最短间隔为 1m，请改用 1m 及以上间隔");
+      }
+      let savedProbeSource = spec.probeSource;
+      if (trustExplicit && probe && spec.probe) {
+        trustProbe(spec);
+        savedProbeSource = "trusted";
+      } else {
+        assertProbeTrusted(spec);
       }
       recentlyStopped.delete(sessionID);
       clearMemory(sessionID);
@@ -281,16 +293,20 @@ export default {
       const record = upsertWatch(key, () => ({
         host: "opencode",
         sessionID,
-        directory: ctx.location?.directory || "",
+        directory: spec.projectRoot || ctx.location?.directory || "",
         active: true,
         backend,
         automationID,
         label: spec.label,
         probe: spec.probe,
+        probeSource: savedProbeSource,
         hosts: spec.hosts,
         intervalMs: spec.intervalMs,
         maxUsedMiB: spec.maxUsedMiB,
         maxUtilPct: spec.maxUtilPct,
+        minFreeMiB: spec.minFreeMiB,
+        gpuIndices: spec.gpuIndices,
+        minIdleCards: spec.minIdleCards,
         timeoutSec: spec.timeoutSec,
         seen: sample.ok ? nextSeen : {},
         createdAt: now,
@@ -351,17 +367,24 @@ export default {
 
     async function check({ sessionID, target, probe }) {
       const cur = readWatch(watchKey("opencode", sessionID));
-      const spec = (!target && !probe && cur?.active)
+      const reuseCurrent = !target && !probe && cur?.active;
+      const spec = reuseCurrent
         ? {
           label: cur.label,
           probe: cur.probe,
+          probeSource: cur.probeSource ?? (cur.probe ? "project-default" : ""),
+          projectRoot: cur.directory || ctx.location?.directory || "",
           hosts: cur.hosts,
           intervalMs: cur.intervalMs,
           maxUsedMiB: cur.maxUsedMiB,
           maxUtilPct: cur.maxUtilPct,
+          minFreeMiB: cur.minFreeMiB,
+          gpuIndices: cur.gpuIndices,
+          minIdleCards: cur.minIdleCards,
           timeoutSec: cur.timeoutSec,
         }
-        : resolveSpec({ target, probe });
+        : resolveSpec({ cwd: ctx.location?.directory || "", target, probe });
+      assertProbeTrusted(spec);
       const sample = await runProbe(spec, runners);
       return { ok: sample.ok, text: formatCheckResult(spec, sample), sample };
     }
@@ -383,9 +406,10 @@ export default {
 
     rpc = await ctx.rpc?.register(gpuWatchStatusRpc, {
       status,
-      start: (args) => start({ ...args, source: args.source ?? "手动" }),
+      start: (args) => start({ ...args, source: args.source ?? "手动", trustExplicit: Boolean(args.probe) }),
       stop: (args) => stop({ ...args, source: args.source ?? "手动" }),
       check,
+      trust: (args) => trustTarget({ cwd: ctx.location?.directory || "", target: args.target, probe: args.probe }),
     });
 
     const registration = await ctx.tool.transform((editor) => {
@@ -394,16 +418,17 @@ export default {
         options: { codemode: false },
         description:
           "Monitor local or remote GPUs/accelerators and wake THIS session (delivery=queue) when a new idle card appears. " +
-          "Built-in nvidia-smi supports local/SSH hosts; for Ascend NPU, PPU, Slurm or custom rules, pass a probe script under " +
-          `${probesDir()} outputting JSON {summary, idle:[{id,label}]}. ` +
+          "Built-in nvidia-smi supports local/SSH hosts; for project-specific rules, Ascend NPU, PPU or Slurm, " +
+          "customize <projectRoot>/.agents/gpu-watch.json or <projectRoot>/.agents/gpu-watch/probe.py (or probes/<name>.py) outputting JSON {summary, idle:[{id,label}]}. " +
+          "Implicit project probes require /gpu-watch trust before first use. " +
           "Persists across OpenCode service restarts via experimental.automation (falls back to memory timers with notice when unavailable). " +
           "Stop monitoring when waiting tasks finish. Actions: start, status, stop, check.",
         input: {
           type: "object",
           properties: {
             action: { type: "string", enum: ["start", "status", "stop", "check"], description: "Action to perform" },
-            target: { type: "string", description: 'Profile name, probe name, or comma-separated hosts, e.g. "local" or "local,a800"' },
-            probe: { type: "string", description: "Custom probe script path or shell command outputting JSON {summary, idle:[{id,label}]}" },
+            target: { type: "string", description: 'Profile name, project probe name, or comma-separated hosts, e.g. "local" or "local,a800"' },
+            probe: { type: "string", description: "Custom probe script path (absolute or relative to projectRoot) or shell command outputting JSON {summary, idle:[{id,label}]}" },
             interval: { type: "string", description: 'Polling interval, e.g. "5m", "10m", "30m" (default 10m)' },
           },
           required: ["action"],
