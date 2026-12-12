@@ -683,7 +683,7 @@ skills 重跑套件同步器即可；共享目录的更新也影响 OpenCode。c
 
 | 项目 | 默认值 |
 |---|---|
-| `modelThinkingLevels` | `codex-newapi/gpt-6-astra`、`codex-newapi/gpt-6.2-astra`、`codex-newapi/gpt-6.2-sol` 用 `xhigh`；其余全局 `high` |
+| `modelThinkingLevels` | `codex-newapi/gpt-6.3-astra`、`codex-newapi/gpt-6.2-astra`、`codex-newapi/gpt-6.2-sol` 用 `xhigh`；其余全局 `high` |
 | agent 级 `retry` | `maxRetries:8`、`baseDelayMs:4000`；原生指数退避，不开 provider 内层重试 |
 | 退避间隔 | 4/8/16/32/64/128/256/512 秒，累计 17 分钟；含首发最多 9 次请求 |
 

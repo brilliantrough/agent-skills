@@ -71,6 +71,24 @@
             { "id": "max", "settings": { "reasoningEffort": "max" } }
           ]
         },
+        "gpt-6.3-astra": {
+          "name": "GPT 6.3 Astra",
+          "limit": {
+            "context": 700000,
+            "input": 500000,
+            "output": 200000
+          },
+          "settings": {
+            "store": false
+          },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium" } },
+            { "id": "high", "settings": { "reasoningEffort": "high" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh" } },
+            { "id": "max", "settings": { "reasoningEffort": "max" } }
+          ]
+        },
         "gpt-6.2-astra": {
           "name": "GPT 6.2 Astra",
           "limit": {

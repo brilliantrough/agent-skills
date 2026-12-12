@@ -64,6 +64,22 @@
               }
             },
             {
+              "id": "gpt-6.3-astra",
+              "name": "GPT 6.3 Astra",
+              "contextWindow": 700000,
+              "maxTokens": 200000,
+              "input": [
+                "text",
+                "image"
+              ],
+              "reasoningEfforts": {
+                "medium": "medium",
+                "high": "high",
+                "xhigh": "xhigh",
+                "max": "max"
+              }
+            },
+            {
               "id": "gpt-6.2-astra",
               "name": "GPT 6.2 Astra",
               "contextWindow": 700000,

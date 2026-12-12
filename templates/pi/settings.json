@@ -4,6 +4,7 @@
   "defaultThinkingLevel": "high",
   "modelThinkingLevels": {
     "codex-newapi/gpt-6-astra": "xhigh",
+    "codex-newapi/gpt-6.3-astra": "xhigh",
     "codex-newapi/gpt-6.2-astra": "xhigh",
     "codex-newapi/gpt-6.2-sol": "xhigh"
   },
