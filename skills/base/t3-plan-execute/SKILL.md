@@ -22,7 +22,7 @@ Antigravity（Gemini）负责前端需求对齐与后端结构、品味、观感
 
 - **核对能力与默认模型**：当前线程首次委派前调用一次 `orchestrator_capabilities`（可带 `search: "gpt"`）核对 `opencode` 实例与模型参数：
   - 用户已指定模型或推理档时，严格按用户选择传参；
-  - 用户未指定模型时，默认在 `target` 设 `providerInstanceId`（取 `orchestrator_capabilities` 返回的 `opencode` 实例，必要时附 `driverKind: "opencode"`）、`model: "codex-newapi/gpt-6.2-sol"`、`options: { "variant": "high" }`（复杂状态联动或高风险边界用 `"xhigh"`）；若无该模型则改查 `codex-newapi/gpt-6.2-astra`；仍无可用 OpenCode GPT 模型、缺权限或缺委派工具时直接报告阻塞，不静默换用其他模型家族或 CLI 旁路。
+  - 用户未指定模型时，默认在 `target` 设 `providerInstanceId`（取 `orchestrator_capabilities` 返回的 `opencode` 实例，必要时附 `driverKind: "opencode"`）、`model: "codex-newapi/gpt-6.2-sol"`、`options: { "variant": "high" }`（复杂状态联动或高风险边界用 `"xhigh"`）；若无该模型则改查 `codex-newapi/gpt-6.3-astra`；仍无可用 OpenCode GPT 模型、缺权限或缺委派工具时直接报告阻塞，不静默换用其他模型家族或 CLI 旁路。
 - **发起异步委派**：通过 T3 `delegate_task` 派单（Antigravity ACP 中若为懒加载工具，先读 `<appDataDir>/mcp/t3-code/delegate_task.json` 再经 `call_mcp_tool` 调用 `t3-code` 的 `delegate_task`）。设 `role: "implementation"`、`mode: "async"`、`interactionMode: "default"`，默认 `isolation: "shared"` 共用当前工作区；仅在用户授权隔离分支或并发写集冲突时设 `isolation: "worktree"`。发出后按 T3 唤醒通知或返回的 `next` 继续，不轮询 `task_status` 或 `sleep`。
 - **自包含派单内容**（子任务无父会话历史，禁传凭据）：
   - 计划路径或对话执行契约、基线（当前 `HEAD` 与已有未提交改动，用户原有改动禁碰）、允许写入的文件集与禁区、Git／外部操作授权边界及中止条件（组合 `goal-run` 时透传出口谓词、自治授权表与 3 轮熔断；另开 OpenCode 线程以原生 `/goal` 接棒该计划时亦复用同一契约与回传审查）；
