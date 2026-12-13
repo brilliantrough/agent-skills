@@ -853,6 +853,151 @@ try {
   await command("stop");
   step("空闲时 resume 发送待发首条消息");
 
+  // ---- codemode 嵌套调用：later / 后台等待 / 报错保留已排程 / edit+复核审计 ----
+  const fireNested = (parentId, id, name, args, isError = false, text = isError ? "boom" : "ok", details = {}) => {
+    handlers.tool_execution_start({ type: "tool_execution_start", parentToolCallId: parentId, toolCallId: id, toolName: name, args });
+    handlers.tool_execution_end({
+      type: "tool_execution_end", parentToolCallId: parentId, toolCallId: id, toolName: name,
+      isError, result: { details, content: [{ type: "text", text }] },
+    });
+  };
+  const cmResult = (id, nestedCalls, isError = false, text = isError ? "Script failed" : "Script completed") =>
+    entries.push({
+      type: "message",
+      timestamp: new Date().toISOString(),
+      message: { role: "toolResult", toolCallId: id, toolName: "codemode", isError, nestedCalls: { calls: nestedCalls, complete: true }, details: {}, content: [{ type: "text", text }] },
+    });
+
+  await command("codemode 等待与复核");
+  user(sent.at(-1).text);
+  assistant(toolCall("codemode", { code: "await tools.later({action:'schedule',delay:'5h',prompt:'看结果'})" }, "cm-1"));
+  fireNested("cm-1", "cm-1/1", "later", { action: "schedule", delay: "5h", prompt: "看结果" }, false, LATER_OK);
+  cmResult("cm-1", [{ id: "cm-1/1", name: "later", status: "ok", arguments: { action: "schedule", delay: "5h", prompt: "看结果" } }]);
+  await settle();
+  assert.equal(state().status, "waiting", "codemode 内成功排程 later 应进入等待");
+
+  user("§7§ 唤醒后先排再撤");
+  assistant(toolCall("codemode", { code: "schedule+cancel" }, "cm-2"));
+  fireNested("cm-2", "cm-2/1", "later", { action: "schedule", delay: "5h", prompt: "看结果" }, false, LATER_OK);
+  fireNested("cm-2", "cm-2/2", "later", { action: "cancel", id: 3 }, false, "已取消 #3");
+  cmResult("cm-2", [
+    { id: "cm-2/1", name: "later", status: "ok", arguments: { action: "schedule", delay: "5h", prompt: "看结果" } },
+    { id: "cm-2/2", name: "later", status: "ok", arguments: { action: "cancel", id: 3 } },
+  ]);
+  await settle();
+  assert.equal(state().status, "active", "codemode 内同轮 cancel(id) 撤销排程后继续续跑");
+
+  user(sent.at(-1).text);
+  assistant(toolCall("codemode", { code: "persisted-only" }, "cm-3"));
+  cmResult("cm-3", [{ id: "cm-3/1", name: "later", status: "ok", arguments: { action: "schedule", delay: "5h", prompt: "仅持久化" } }]);
+  await settle();
+  assert.equal(state().status, "waiting", "仅持久化 nestedCalls 中的 later 也应进入等待");
+
+  user("§7§ 唤醒后用 persisted cancel all 撤销");
+  assistant(toolCall("codemode", { code: "persisted-cancel-all" }, "cm-4"));
+  cmResult("cm-4", [
+    { id: "cm-4/1", name: "later", status: "ok", arguments: { action: "schedule", delay: "5h", prompt: "仅持久化" } },
+    { id: "cm-4/2", name: "later", status: "ok", arguments: { action: "cancel", all: true } },
+  ]);
+  await settle();
+  assert.equal(state().status, "active", "仅持久化 nestedCalls 内 cancel(all) 清空排程");
+
+  user(sent.at(-1).text);
+  assistant(toolCall("codemode", { code: "later ok then throw" }, "cm-5"));
+  fireNested("cm-5", "cm-5/1", "later", { action: "schedule", delay: "5h", prompt: "报错前排程" }, false, LATER_OK);
+  cmResult("cm-5", [{ id: "cm-5/1", name: "later", status: "ok", arguments: { action: "schedule", delay: "5h", prompt: "报错前排程" } }], true);
+  await settle();
+  assert.equal(state().status, "waiting", "codemode 内 later 成功后脚本再抛错仍应进入等待");
+
+  user("§7§ 唤醒后调失败 later");
+  assistant(toolCall("codemode", { code: "later fail" }, "cm-6"));
+  fireNested("cm-6", "cm-6/1", "later", { action: "schedule", delay: "bad", prompt: "失败" }, true, "bad");
+  cmResult("cm-6", [{ id: "cm-6/1", name: "later", status: "error", arguments: { action: "schedule", delay: "bad", prompt: "失败" } }], true);
+  await settle();
+  assert.equal(state().status, "active", "codemode 内失败的 later 不算等待");
+
+  for (const [label, name, args, text, details] of [
+    ["bg_run", "bg_run", { command: "sleep 10" }, "started", {}],
+    ["subagent(async)", "subagent", { agent: "explore", task: "x", async: true }, "started", { asyncId: "cm-bg-1" }],
+    ["delegate_task", t3, { role: "code", task: "x" }, JSON.stringify({ taskId: "cm-t3-1", workState: "working" }), {}],
+  ]) {
+    user(sent.at(-1).text);
+    const id = `cm-${label}`;
+    assistant(toolCall("codemode", { code: label }, id));
+    fireNested(id, `${id}/1`, name, args, false, text, details);
+    cmResult(id, [{ id: `${id}/1`, name, status: "ok", arguments: args }]);
+    await settle();
+    assert.equal(state().status, "waiting", `codemode 内 ${label} 应进入等待`);
+    if (name === "subagent") {
+      entries.push({ type: "custom_message", customType: "subagent-notify", details: { runs: [{ runId: "cm-bg-1", status: "completed" }] } });
+    }
+    user("§7§ 唤醒继续");
+    assistant(toolCall("bash", { command: "echo ok" }));
+    await settle();
+    assert.equal(state().status, "active");
+  }
+
+  user(sent.at(-1).text);
+  assistant(toolCall("codemode", { code: "edit+same-batch-review" }, "cm-edit"));
+  fireNested("cm-edit", "cm-edit/1", "edit", { path: "src/x.ts" }, false, "edited");
+  fireNested("cm-edit", "cm-edit/2", "subagent", { agent: "verification-reviewer", task: "审", async: false }, false, "Mission completed", {
+    results: [{ agent: "verification-reviewer", exitCode: 0, finalOutput: pass }],
+  });
+  cmResult("cm-edit", [
+    { id: "cm-edit/1", name: "edit", status: "ok", arguments: { path: "src/x.ts" } },
+    { id: "cm-edit/2", name: "subagent", status: "ok", arguments: { agent: "verification-reviewer", task: "审", async: false } },
+  ]);
+  assistant(say("GOAL DONE"));
+  await settle();
+  assert.equal(state().status, "active", "codemode 内 edit 与同批 verification-reviewer 不能放行");
+  assert.match(sent.at(-1).text, /没有独立复核通过记录/);
+
+  user(sent.at(-1).text);
+  assistant(toolCall("codemode", { code: "next-batch-review" }, "cm-rev"));
+  fireNested("cm-rev", "cm-rev/1", "subagent", { agent: "verification-reviewer", task: "审", async: false }, false, "Mission completed", {
+    results: [{ agent: "verification-reviewer", exitCode: 0, finalOutput: pass }],
+  });
+  cmResult("cm-rev", [{ id: "cm-rev/1", name: "subagent", status: "ok", arguments: { agent: "verification-reviewer", task: "审", async: false } }]);
+  assistant(say("GOAL DONE"));
+  await settle();
+  assert.equal(state().status, "done", "下一轮 codemode 内的独立复核通过应放行 GOAL DONE");
+
+  // 供应商跨轮/同轮复用短 toolCallId（如 call_0）不得导致 codemode 嵌套记录串味
+  await command("codemode 复用 call_0");
+  user(sent.at(-1).text);
+  assistant(toolCall("codemode", { code: "edit app" }, "call_0"));
+  fireNested("call_0", "call_0/1", "edit", { path: "src/app.ts" }, false, "edited");
+  cmResult("call_0", [{ id: "call_0/1", name: "edit", status: "ok", arguments: { path: "src/app.ts" } }]);
+  await settle();
+
+  user(sent.at(-1).text);
+  assistant(toolCall("codemode", { code: "edit readme" }, "call_0"));
+  fireNested("call_0", "call_0/1", "edit", { path: "README.md" }, false, "edited");
+  cmResult("call_0", [{ id: "call_0/1", name: "edit", status: "ok", arguments: { path: "README.md" } }]);
+  assistant(say("GOAL DONE"));
+  await settle();
+  assert.equal(state().status, "active", "复用 call_0 后改 README.md 不得覆盖旧轮 src/app.ts 改动并绕过复核");
+
+  // 真实 Pi 运行时会发 message_end；同批与下一批复用 call_0 跑 bash 不得覆盖有效复核
+  user(sent.at(-1).text);
+  assistant(toolCall("codemode", { code: "review via call_0" }, "call_0"));
+  fireNested("call_0", "call_0/1", "subagent", { agent: "verification-reviewer", task: "审", async: false }, false, "Mission completed", {
+    results: [{ agent: "verification-reviewer", exitCode: 0, finalOutput: pass }],
+  });
+  cmResult("call_0", [{ id: "call_0/1", name: "subagent", status: "ok", arguments: { agent: "verification-reviewer", task: "审", async: false } }]);
+  handlers.message_end({ type: "message_end", message: entries.at(-1).message });
+  await settle();
+
+  user(sent.at(-1).text);
+  assistant(toolCall("codemode", { code: "bash after review via call_0" }, "call_0"));
+  fireNested("call_0", "call_0/1", "bash", { command: "echo ok" }, false, "ok");
+  cmResult("call_0", [{ id: "call_0/1", name: "bash", status: "ok" }]);
+  handlers.message_end({ type: "message_end", message: entries.at(-1).message });
+  assistant(say("GOAL DONE"));
+  await settle();
+  assert.equal(state().status, "done", "审后复用 call_0 跑 bash 不得抹除已通过的 verification-reviewer 记录");
+  step("codemode 嵌套调用：later、后台任务、报错保底与 edit/复核审计");
+
   console.log("\nPASS: goal 扩展");
 } finally {
   rmSync(tmp, { recursive: true, force: true });

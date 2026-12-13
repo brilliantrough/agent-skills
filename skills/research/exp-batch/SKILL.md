@@ -47,13 +47,13 @@ Run this pass before every launch, probe or formal, long or short. It takes seco
   - The researcher drives execution timing, and formal runs follow the project's rules on who launches them: the researcher runs them or grants explicit permission.
 - **Module placement:** put each piece in the module it belongs to, and keep experiment-specific code inside the experiment's own directory with its predictable layout, so the experiment is findable by name.
   - One consumer does not justify a shared abstraction; split into separate modules when sibling branches would otherwise contend on one file.
-- **Loose coupling:** consume stable shared libraries through existing interfaces and leave shared internals free of batch-specific branches. Add non-breaking reversible helper options autonomously and log them in the report; escalate only if the batch needs an irreversible or metric-contract change to shared core.
+- **Loose coupling:** use stable interfaces and keep batch-specific branches out of shared internals. Add non-breaking reversible helper options autonomously only within the agreed write scope and report them. Stop before changing shared code outside that scope, the metric contract or an irreversible setting.
 - **Ponytail research code:** the minimum code that runs the batch correctly, with no speculative validation, "just in case" branches, or swallowed errors. On error, exit with the real error.
 - Watch for this project class's known failure modes: OOM (yours or the machine's), NaN, checkpoint serialization, degenerate metric collapse (e.g. all-same-answer), and eviction, where a neighbour's job or the kernel takes the device mid-run.
   - On failure, preserve the failing artifact/log, isolate minimally, and keep a failure-status row; a failed cell stays empty rather than holding an invented metric or a zero.
 - **Separate environment from code before acting:** the exit code, the log's last lines, and a fresh device read (is my process still alive? who owns the device now?) tell an evicted job apart from a real bug.
   - Suspect the environment first (device contention, full disk, stale cache, conflicting job) and change code only when the evidence says the code is wrong.
-  - An evicted run keeps its evidence, gets a free device chosen from the live read, and is requeued with the deviation recorded.
+  - For eviction, preserve evidence and requeue only on an authorized free device within the original budget. Record the deviation. Never displace another job.
   - Flag any config changed to fit the resources: it can break the metric contract with sibling runs.
 - These shapes are the common pattern. Unforeseen failures are yours to handle on the spot: decide, preserve the evidence, and say what you did. A failure is always recorded as a failure.
 - Negative results are results: record them with the same schema as successes.

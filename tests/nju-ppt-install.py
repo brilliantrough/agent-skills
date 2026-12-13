@@ -74,6 +74,11 @@ def external_checks(tmp, env):
 
     p, text = check()
     assert p.returncode == 0 and "ppt-master" not in text and "dashi-ppt" not in text, (p.stdout, p.stderr, text)
+    assert "add Dammyjay93/interface-design --skill interface-design" in text, text
+    assert "add pbakaus/impeccable --skill impeccable" in text, text
+    assert "nextlevelbuilder" not in text and "ui-ux-pro-max" not in text, text
+    assert (shared / "ui-ux-pro-max/SKILL.md").read_text() == "fixture\n"
+    assert (shared / "huashu-design/SKILL.md").read_text() == "fixture\n"
     assert "nju-ppt" not in text, "本仓ppt条目不得交给第三方更新"
     assert "redesign-existing-projects" not in text, "上游已移除的skill不再代装或代更新"
     assert not (shared / "redesign-existing-projects").exists(), "沿用上游迁移已登记旧副本"
@@ -88,7 +93,7 @@ def external_checks(tmp, env):
     e["SKILLS_EXTERNAL"] = "skip"
     p, text = check("--ppt")
     assert p.returncode == 0 and "add hugohe3/ppt-master --skill ppt-master" in text, (p.stderr, text)
-    assert "add nextlevelbuilder" not in text and "add alchaincyf" not in text
+    assert "add Dammyjay93" not in text and "add pbakaus" not in text and "add nextlevelbuilder" not in text and "add alchaincyf" not in text
     calls.unlink(missing_ok=True)
     e.pop("SKILLS_EXTERNAL")
     write(shared / "ppt-master/SKILL.md", "local custom engine\n")

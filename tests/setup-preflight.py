@@ -1063,6 +1063,18 @@ def check_agents_tail():
     print("AGENTS.tail：写入已安装宿主用户级文件并幂等，项目与覆盖文件不被改写")
 
 
+def check_autonomous_workflow_contracts():
+    """自治执行路径要保持禁令停机与预定验收阈值。"""
+    goal_run = (ROOT / "skills/base/goal-run/SKILL.md").read_text(encoding="utf-8")
+    stage = goal_run.partition("## 阶段 3：全速无人值守执行与收口门禁")[2]
+    run_policy = next(line for line in stage.splitlines() if "已授权且就绪的工作禁止中途停下请示" in line)
+    assert all(term in run_policy for term in ("局部方法失败就换获准的方法", "禁止的动作立即停", "不换入口绕行"))
+    goal_explore = (ROOT / "skills/base/goal-explore/SKILL.md").read_text(encoding="utf-8")
+    loop = goal_explore.partition("### 核心迭代环")[2].partition("### 四类收口出口与交付标准")[0]
+    keep_policy = next(line for line in loop.splitlines() if "标记 **Keep**" in line)
+    assert all(term in keep_policy for term in ("正确性全过", "达到蓝图的保留条件", "净改善超过误差带或达到 MDE"))
+
+
 def check_multi_agent_auto_trigger():
     """用户未点名时也有主动发现入口，但无合格分支或缺 skill 时不委派。"""
     def managed_block(text):
@@ -1103,14 +1115,19 @@ def check_multi_agent_auto_trigger():
     assert "Users may explicitly select light quality for a low-risk task" in tail
     assert "Light is not a risk waiver" in tail and "symlink-escape fix is a security boundary" in tail
     assert "Never modify files the user explicitly excluded" in tail
+    # 换实现与绕过禁令必须同时有明确指引；部署到两端的完整正文在下方核对。
+    assert "try a permitted alternative" in tail and "never retry it through another route" in tail
+    assert "In the final answer, disclose" in tail and "even if reported earlier" in tail
     quick = (ROOT / "skills/base/quick-do/SKILL.md").read_text(encoding="utf-8")
     assert all("New features in either tier need a minimal executable regression" in s for s in (quick, steady))
 
     # 用户在原会话点名执行时，从可发现的 skill 进入执行段，而不是被送去新会话。
     plan = (ROOT / "skills/base/plan-brief/SKILL.md").read_text(encoding="utf-8")
     assert "按计划执行" in plan.split("---", 2)[1] and "Swarm" in description
-    assert "../goal-run/SKILL.md" in plan and "../goal-explore/SKILL.md" in plan
+    assert ("../goal-run/SKILL.md" in plan and "../goal-explore/SKILL.md" in plan
+            and "Preserve the goal, metric, acceptance criteria, contract and authorization. If implementation requires changing any of them, pause affected work and return the decision to the user" in plan)
     goal_run = (ROOT / "skills/base/goal-run/SKILL.md").read_text(encoding="utf-8")
+    check_autonomous_workflow_contracts()
     assert "../goal-explore/SKILL.md" in goal_run
     for research_skill in ("exp-workflow", "exp-campaign", "pytorch-perf-tuning"):
         text = (ROOT / f"skills/research/{research_skill}/SKILL.md").read_text(encoding="utf-8")
@@ -1149,8 +1166,9 @@ def check_multi_agent_auto_trigger():
     assert "vertical slice" in plan and "up to 3 distinct hypotheses" in plan
     ver_rev = (ROOT / "skills/base/verification/references/reviewer.md").read_text(encoding="utf-8")
     assert "必须独立实跑至少 1 条当前改动核心真实路径" in ver_rev
+    assert "验收阈值是否被替换或放宽" in ver_rev and "未授权副作用" in ver_rev
     exp_wf = (ROOT / "skills/research/exp-workflow/SKILL.md").read_text(encoding="utf-8")
-    assert "优化够用即停" not in exp_wf and "热路径非语义诊断守卫" in exp_wf
+    assert "优化够用即停" not in exp_wf and "已确认的纯诊断守卫" in exp_wf
     exp_cal = (ROOT / "skills/research/exp-calibration/SKILL.md").read_text(encoding="utf-8")
     assert "定胜负级" in exp_cal and "淘汰级／筛选级出现了待定胜负的候选时" not in exp_cal
     assert "等待够用就停" not in perf_train

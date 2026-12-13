@@ -48,7 +48,7 @@ Use the round-based method below; it is self-contained and needs no separate ski
 - For ordinary development, use the session todo without a plan, launcher or separate report. When executing someone’s plan, deliver the evidence and artifacts it calls for.
 - Run the project's agreed audits and checks, then continue to the task endpoint without asking about each covered action. A request to open a PR stops short of merge. Neither endpoint requires multiple workers.
 - Work in coherent units: keep current exact source plus callers/contracts available through the edit, group independent lookups, and reuse unchanged evidence. Reread the affected unit after a match failure instead of retrying from a summary. For generated or minified output, find the editable source and generation path first.
-- Pause affected work and realign only when external contracts, scope, or product acceptance change, or you hit an unauthorized irreversible step. If only the internal implementation approach fails while external behavior stays intact, switch directly to a reversible alternative and report the deviation.
+- Change a failing method within scope and report the deviation. If a restriction applies to the action itself, stop that action immediately; never try another route to it. Reversibility is not authorization. Pause affected work if scope, external contracts or acceptance would change. Continue independent authorized work.
 - Before destructive or irreversible actions, show the impact and obtain explicit authorization. Permission to start does not permit overwriting secrets or changing unrelated environments.
 
 ## 4. Keep ponytail taste
@@ -82,7 +82,7 @@ Use the round-based method below; it is self-contained and needs no separate ski
 
 - **先把出口写成一个可判定的谓词**：测试全绿、复现消失、N 个 PR 全部合入、pixel-diff 为零。谓词写在会话里，**不放松它以宣布胜利**。
 - **注册唤醒**：时长已知用 `later` 把下一步指令发回本会话；缺空闲算力卡时用 `gpu_watch`（见 `gpu-idle-watch`）盯卡并在不再等卡时关闭；宿主支持后台 shell／子任务时用它，结束时报告 running 与日志位置。不 sleep、不轮询。收到 `[plugin-message]` 自动唤醒时先结合当前阶段核对，再决定是否继续。
-- **每轮只做证据支持的最小改动**，按谓词验证：推进了就保留并提交，没推进就丢弃，不留“可能有用”的护栏。一个工作单元一个绿灯，不把检查堆到末尾。
-- **途中发现**：支撑当前目标的能力缺口、坏掉的检查、登记漂移自己修，必要时单独提交；只有不可逆动作、产品取舍和真正的死路才交回用户，可回退的事不用提问工具。
+- **每轮只做证据支持的最小改动**，当轮验证。无效时只撤回自己的试探；提交须在约定的交付范围内。
+- **途中发现**：只修影响目标且获准修改的缺口。检查坏了就按原契约修，不能降低验收标准。可逆不等于获准；禁止的动作立即停，不换入口绕行。
 - **每轮一行记录**：追加到本地 `decisions.tsv`（时间、阶段、决定、原因、证据指针、结果），只记决策点和检查点，不记每个动作；默认不入库，需要复核时才提交。交接前按记录回看真实发生的事，不按记忆补写。
-- **停的条件**：谓词满足；或同一阻塞换不同假设**连续 3 轮**无实质进展才熔断交回，禁止中途停下汇报进度或询问是否继续。平台期不是停的理由，原地旋转也不是进展。
+- **停的条件**：验证达标才算完成。同一阻塞只凭新证据或不同的可检验假设重试，连续 3 轮无进展是上限，不凑次数。无有效路径、触及权限或预算就停受影响的工作，说明缺口和恢复条件；有独立且获准的下一步就继续，不问是否继续。

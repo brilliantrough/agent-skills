@@ -36,11 +36,26 @@ const PROTOCOL = [
   "需要长时间等待时用 later / bg_run 排好唤醒再结束本轮，不要 sleep 或轮询；撞到硬边界就写明阻塞并结束，不要空转。",
 ].join("\n");
 
+type NestedLive = { name?: string; args?: any; isError?: boolean; resultText?: string; details?: any };
+
 // Pi 1.7 成功时显式返回 false；工具没执行或返回错误都不算。
 const succeeded = (call: Call) => call.isError === false;
 const callOf = (part: any): Call => ({ id: part.id, name: part.name, args: part.arguments ?? {} });
+function parseNestedArgs(raw: unknown) {
+  if (raw && typeof raw === "object") return raw;
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {}
+  }
+  return {};
+}
 // 调用 ID 只在当前助手批次内有效。供应商可能在下一批重用同一个 ID。
-function callBatches(entries: any[]): Call[][] {
+function callBatches(
+  entries: any[],
+  nestedByMessage?: WeakMap<object, Map<string, NestedLive>>,
+): Call[][] {
   let batch: Call[] = [];
   return entries.map(entry => {
     if (entry.type !== "message") return [];
@@ -56,6 +71,34 @@ function callBatches(entries: any[]): Call[][] {
         call.isError = m.isError;
         call.details = m.details;
         call.resultText = m.content?.find((p: any) => p.type === "text")?.text;
+        const nested = Array.isArray(m.nestedCalls?.calls)
+          ? m.nestedCalls.calls
+          : Array.isArray(m.details?.calls)
+            ? m.details.calls
+            : undefined;
+        if (nested) {
+          const msgMap = nestedByMessage?.get(m);
+          for (const nc of nested) {
+            if (!nc?.name) continue;
+            const candidate = nc.id ? msgMap?.get(nc.id) : undefined;
+            const live = candidate && (!candidate.name || candidate.name === nc.name) ? candidate : undefined;
+            const hasArgs = nc.arguments !== undefined || nc.args !== undefined;
+            batch.push({
+              id: nc.id,
+              name: nc.name,
+              args: hasArgs ? parseNestedArgs(nc.arguments ?? nc.args) : (live?.args ?? {}),
+              isError: live?.isError !== undefined
+                ? live.isError
+                : nc.status === "ok"
+                  ? false
+                  : nc.status === "error" || nc.status === "cancelled"
+                    ? true
+                    : undefined,
+              details: live?.details,
+              resultText: live?.resultText,
+            });
+          }
+        }
       }
     }
     return [];
@@ -201,6 +244,21 @@ export default function goal(pi: ExtensionAPI) {
   let rawAt = 0; // 上一次结算时原始分支的长度
   let resumePending = false; // 忙时执行 /goal resume：等当前这轮结算后再续跑
   let ui: any;
+  const stagedNested = new Map<string, Map<string, NestedLive>>();
+  const nestedParents = new Map<string, string>();
+  const nestedByMessage = new WeakMap<object, Map<string, NestedLive>>();
+  const clearStaged = () => {
+    stagedNested.clear();
+    nestedParents.clear();
+  };
+  const stageMap = (root: string) => {
+    let map = stagedNested.get(root);
+    if (!map) {
+      map = new Map();
+      stagedNested.set(root, map);
+    }
+    return map;
+  };
 
   const render = () => {
     if (!goal || goal.status === "done" || goal.status === "stopped") return ui?.setStatus?.("goal", undefined);
@@ -289,6 +347,7 @@ export default function goal(pi: ExtensionAPI) {
 
       const { name, objective } = splitObjective(arg);
       const text = await kickoff(name, objective);
+      clearStaged();
       // 忙时只登记，首条消息等当前这轮结束再发；旧轮的结果不参与新目标的判定
       save({ id: newId(), objective, status: "active", continues: 0, idle: 0, kickoff: ctx.isIdle() ? undefined : text });
       if (ctx.isIdle()) send(text);
@@ -330,7 +389,15 @@ export default function goal(pi: ExtensionAPI) {
       String(e.message.content?.[0]?.text ?? "").startsWith("<goal>"));
     if (kickoff < 0) return;
     const window = entries.slice(kickoff);
-    const batches = callBatches(window);
+    if (stagedNested.size > 0) {
+      for (const [parentId, map] of stagedNested) {
+        const entry = window.findLast((e: any) =>
+          e.type === "message" && e.message?.role === "toolResult" && e.message.toolCallId === parentId && !nestedByMessage.has(e.message));
+        if (entry) nestedByMessage.set(entry.message, map);
+      }
+      clearStaged();
+    }
+    const batches = callBatches(window, nestedByMessage);
     const turn = lastTurn(window, batches, Math.max(0, waitFrom - kickoff));
     if (turn.stopReason === "error") return pause(current, "出错", "goal 已暂停：本轮以错误结束（重试已用尽）。/goal resume 继续");
     if (turn.waiting) return save({ ...current, status: "waiting", idle: 0 });
@@ -358,6 +425,7 @@ export default function goal(pi: ExtensionAPI) {
   // 计时器随进程消亡：会话启动时读到 waiting，说明等的那次唤醒已经丢了，改为本轮结束后直接续跑。
   const restore = (ctx: any) => {
     ui = ctx.ui;
+    clearStaged();
     const branch = ctx.sessionManager?.getBranch?.() ?? [];
     waitFrom = withoutReceipts(branch, 0).out.length;
     rawAt = branch.length;
@@ -371,9 +439,38 @@ export default function goal(pi: ExtensionAPI) {
     }
     render();
   };
+  pi.on("tool_execution_start", (event: any) => {
+    if (!event?.parentToolCallId || !event.toolCallId) return;
+    const root = nestedParents.get(event.parentToolCallId) ?? event.parentToolCallId;
+    nestedParents.set(event.toolCallId, root);
+    stageMap(root).set(event.toolCallId, { name: event.toolName, args: event.args ?? {} });
+  });
+  pi.on("tool_execution_end", (event: any) => {
+    if (!event?.parentToolCallId || !event.toolCallId) return;
+    const root = nestedParents.get(event.toolCallId) ?? nestedParents.get(event.parentToolCallId) ?? event.parentToolCallId;
+    nestedParents.delete(event.toolCallId);
+    const map = stageMap(root);
+    const prev = map.get(event.toolCallId);
+    map.set(event.toolCallId, {
+      ...prev,
+      name: prev?.name ?? event.toolName,
+      isError: Boolean(event.isError),
+      details: event.result?.details,
+      resultText: event.result?.content?.find((p: any) => p.type === "text")?.text,
+    });
+  });
+  pi.on("message_end", (event: any) => {
+    const m = event?.message;
+    if (m?.role !== "toolResult" || !m.toolCallId) return;
+    const map = stagedNested.get(m.toolCallId);
+    if (!map) return;
+    nestedByMessage.set(m, map);
+    stagedNested.delete(m.toolCallId);
+  });
   pi.on("session_start", (_event, ctx: any) => restore(ctx));
   pi.on("session_tree", (_event, ctx: any) => restore(ctx));
   pi.on("session_shutdown", () => {
     goal = null;
+    clearStaged();
   });
 }
