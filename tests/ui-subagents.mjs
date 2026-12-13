@@ -1411,6 +1411,294 @@ try {
     }
   }
 
+  // V-SUB-06: pi-subagents 统一接入（前台单任务/脱敏任务恢复/流式 partial exitCode:0/durationMs 反推、并行 tasks、异步 status.json+notify+bg_wait、管理 action 过滤）
+  {
+    const {
+      extractSessionSubagents,
+      extractSubagentFromTool,
+      extractSubagentNotifyRuns,
+      readPiSubagentDiskSummaries,
+    } = sourcesMod;
+    const { isSubagentLaunchTool, isSubagentTool } = await loadUi("subagents/types.ts");
+
+    const piCwd = join(tmp, "pi-subagents-cwd");
+    const asyncDir = join(piCwd, "async-runs", "async-run-1");
+    mkdirSync(asyncDir, { recursive: true });
+    const childJsonlPath = join(asyncDir, "child-session.jsonl");
+    writeFileSync(
+      childJsonlPath,
+      [
+        JSON.stringify({ type: "message", message: { role: "user", content: "核对 pi-subagents 会话" } }),
+        JSON.stringify({
+          type: "message",
+          message: { role: "assistant", content: [{ type: "thinking", thinking: "先检查 UI 状态" }, { type: "toolCall", id: "pi-c1", name: "read", arguments: { path: "types.ts" } }] },
+        }),
+        JSON.stringify({
+          type: "message",
+          message: { role: "toolResult", toolCallId: "pi-c1", toolName: "read", content: [{ type: "text", text: "export type SubagentProvider = ..." }], isError: false },
+        }),
+        JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "完成核对。" }] } }),
+      ].join("\n"),
+    );
+
+    const streamRun = extractSubagentFromTool({
+      toolCallId: "pi-fg-1",
+      toolName: "subagent",
+      args: { agent: "verification-reviewer", task: "复核提交变更", async: false },
+      isPartial: true,
+      result: {
+        isError: false,
+        details: {
+          mode: "single",
+          runId: "pi-fg-run-1",
+          results: [{ index: 0, agent: "verification-reviewer", task: "[prompt redacted]", exitCode: 0, progress: { status: "running", currentTool: "bash", currentToolArgs: "git diff", recentTools: [{ tool: "read", args: "a.ts", endMs: 1 }], turnCount: 2, durationMs: 5000 } }],
+        },
+      },
+      timestamp: "2026-12-03T10:00:05.000Z",
+    });
+
+    const endRun = extractSubagentFromTool({
+      toolCallId: "pi-fg-1",
+      toolName: "subagent",
+      args: { agent: "verification-reviewer", task: "复核提交变更", async: false },
+      isPartial: false,
+      result: {
+        isError: false,
+        content: [{ type: "text", text: "GOAL REVIEW PASS" }],
+        details: {
+          mode: "single",
+          runId: "pi-fg-run-1",
+          results: [{
+            index: 0,
+            agent: "verification-reviewer",
+            task: "[prompt redacted]",
+            sessionName: "verification-reviewer: 复核提交变更",
+            exitCode: 0,
+            finalOutput: "GOAL REVIEW PASS",
+            sessionFile: childJsonlPath,
+            model: "codex-newapi/gpt-6.2-sol:max",
+            thinking: "max",
+            usage: { input: 1200, turns: 6, cost: 0.42 },
+            progressSummary: { durationMs: 730875 },
+          }],
+        },
+      },
+      timestamp: "2026-12-03T10:12:15.875Z",
+    });
+
+    const parallelRun = extractSubagentFromTool({
+      toolCallId: "pi-par-1",
+      toolName: "subagent",
+      args: {
+        tasks: [
+          { agent: "explore", task: "检查任务零" },
+          { agent: "explore", task: "检查任务一" },
+          { agent: "explore", task: "被跳过任务二" },
+        ],
+      },
+      isPartial: false,
+      isError: true,
+      result: {
+        isError: true,
+        details: {
+          mode: "parallel",
+          runId: "pi-par-run-1",
+          results: [
+            { index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, finalOutput: "ok-0" },
+            { index: 1, agent: "explore", task: "[prompt redacted]", exitCode: 1, error: "step1 failed" },
+            { index: 2, agent: "explore", task: "[prompt redacted]", exitCode: -1, skipped: true },
+          ],
+        },
+      },
+      timestamp: "2026-12-03T10:15:00.000Z",
+    });
+
+    writeFileSync(
+      join(asyncDir, "status.json"),
+      JSON.stringify({
+        runId: "pi-async-run-1",
+        mode: "single",
+        state: "running",
+        startedAt: Date.parse("2026-12-03T10:20:00.000Z"),
+        lastUpdate: Date.parse("2026-12-03T10:20:10.000Z"),
+        steps: [{
+          agent: "explore",
+          sessionName: "explore: 异步代码排查",
+          status: "running",
+          sessionFile: childJsonlPath,
+          model: "codex-newapi/gpt-6.1-terra",
+          recentTools: [{ tool: "grep", args: "registerToolRenderer", endMs: 1 }],
+          turnCount: 3,
+        }],
+      }),
+    );
+
+    const storePi = new SubagentStore({ cwd: piCwd, scanRecentBgDirs: false });
+    storePi.restoreFromEntries([
+      { type: "message", timestamp: "2026-12-03T10:00:00.000Z", message: { role: "assistant", content: [
+        { type: "toolCall", id: "mgmt-list", name: "subagent", arguments: { action: "list" } },
+        { type: "toolCall", id: "fg-res-1", name: "subagent", arguments: { agent: "verification-reviewer", task: "复核提交变更", async: false } },
+        { type: "toolCall", id: "fg-err-1", name: "subagent", arguments: { agent: "explore", task: "失败的探查", async: false } },
+        { type: "toolCall", id: "async-launch-1", name: "subagent", arguments: { agent: "explore", task: "异步代码排查", async: true } },
+      ] } },
+      { type: "message", timestamp: "2026-12-03T10:00:01.000Z", message: { role: "toolResult", toolCallId: "mgmt-list", toolName: "subagent", isError: false, content: [{ type: "text", text: "Agents: explore" }], details: { mode: "management", agents: [] } } },
+      { type: "message", timestamp: "2026-12-03T10:00:02.000Z", message: { role: "toolResult", toolCallId: "fg-err-1", toolName: "subagent", isError: true, content: [{ type: "text", text: "these child tools were unavailable: agent_list" }], details: {} } },
+      { type: "message", timestamp: "2026-12-03T10:12:15.875Z", message: { role: "toolResult", toolCallId: "fg-res-1", toolName: "subagent", isError: false, content: [{ type: "text", text: "GOAL REVIEW PASS" }], details: { mode: "single", runId: "pi-fg-run-1", results: [{ index: 0, agent: "verification-reviewer", task: "[prompt redacted]", exitCode: 0, finalOutput: "GOAL REVIEW PASS", sessionFile: childJsonlPath, progressSummary: { durationMs: 730875 } }] } } },
+      { type: "message", timestamp: "2026-12-03T10:20:00.000Z", message: { role: "toolResult", toolCallId: "async-launch-1", toolName: "subagent", isError: false, content: [{ type: "text", text: "Launched async" }], details: { mode: "single", runId: "pi-async-run-1", asyncId: "pi-async-run-1", asyncDir, results: [] } } },
+    ]);
+    const diskPi = readPiSubagentDiskSummaries(storePi.listRuns(), piCwd);
+    storePi.refreshFromDisk();
+    const notifyRuns = extractSubagentNotifyRuns({
+      runs: [{
+        runId: "pi-async-run-1",
+        agent: "explore",
+        status: "completed",
+        durationMs: 18000,
+        asyncDir,
+        sessionLabel: "Session file",
+        sessionValue: childJsonlPath,
+      }],
+    }, "2026-12-03T10:20:18.000Z");
+    storePi.ingestNotifyRuns(notifyRuns);
+    const waitIngest = storePi.ingestToolEvent({
+      toolCallId: "bg-wait-1",
+      toolName: "bg_wait",
+      isPartial: false,
+      result: {
+        isError: false,
+        details: {
+          completions: [{
+            runId: "pi-async-run-1",
+            agent: "explore",
+            mode: "single",
+            state: "complete",
+            success: true,
+            results: [{ agent: "explore", sessionFile: childJsonlPath, success: true, model: "codex-newapi/gpt-6.1-terra", usage: { turns: 5, cost: 0.12, input: 900 } }],
+          }],
+        },
+      },
+      timestamp: "2026-12-03T10:20:19.000Z",
+    });
+    const sessionNotifyParsed = extractSessionSubagents([
+      { type: "custom_message", customType: "subagent-notify", timestamp: "2026-12-03T10:21:00.000Z", details: { runs: [{ runId: "notify-only-1", agent: "general", status: "failed", durationMs: 4000, childOutputs: [{ error: "boom" }] }] } },
+    ]);
+    const fgDetail = storePi.loadDetail("pi-fg-run-1");
+    const asyncRunMerged = storePi.getRun("pi-async-run-1");
+    const fgDurationMs =
+      endRun.primary?.startedAt && endRun.primary?.endedAt
+        ? Date.parse(endRun.primary.endedAt) - Date.parse(endRun.primary.startedAt)
+        : 0;
+
+    check(
+      "V-SUB-06 pi-subagents 前台/并行/异步/notify/bg_wait/管理action 过滤全路径",
+      !isSubagentTool("subagent", { action: "list" }) &&
+        !isSubagentLaunchTool("subagent", { action: "doctor" }) &&
+        isSubagentTool("subagent", { action: "status", id: "pi-async-run-1" }) &&
+        isSubagentLaunchTool("subagent", { action: "resume", id: "pi-async-run-1", message: "continue" }) &&
+        streamRun.primary?.status === "running" &&
+        streamRun.primary?.liveTrail?.length === 2 &&
+        endRun.primary?.status === "completed" &&
+        endRun.primary?.task === "复核提交变更" &&
+        fgDurationMs === 730875 &&
+        parallelRun.all.length === 3 &&
+        parallelRun.all[0]?.status === "completed" &&
+        parallelRun.all[1]?.status === "failed" &&
+        parallelRun.all[2]?.status === "cancelled" &&
+        parallelRun.all[1]?.task === "检查任务一" &&
+        diskPi.length === 1 &&
+        diskPi[0]?.liveTrail?.[0]?.includes("grep registerToolRenderer") &&
+        storePi.getRun("tool:mgmt-list") === undefined &&
+        storePi.getRun("tool:fg-err-1")?.status === "failed" &&
+        asyncRunMerged?.status === "completed" &&
+        asyncRunMerged?.title === "explore: 异步代码排查" &&
+        asyncRunMerged?.turns === 5 &&
+        waitIngest?.id === "pi-async-run-1" &&
+        sessionNotifyParsed.length === 1 &&
+        sessionNotifyParsed[0]?.error === "boom" &&
+        fgDetail?.sourceLabel === "subagent:child-session.jsonl" &&
+        fgDetail.items.some((i) => i.kind === "assistant" && i.text.includes("完成核对")),
+      JSON.stringify({
+        streamStatus: streamRun.primary?.status,
+        fgDurationMs,
+        parallelStatuses: parallelRun.all.map((r) => r.status),
+        asyncTitle: asyncRunMerged?.title,
+        asyncStatus: asyncRunMerged?.status,
+        detailSource: fgDetail?.sourceLabel,
+      }),
+    );
+
+    // V-SUB-06b: 前台 tasks/chain 完成不留 running 父卡、paused->interrupted、管理 action 失败不建幽灵卡、durationMs 起点不被占位覆盖
+    const fgMultiStore = new SubagentStore({ cwd: piCwd, scanRecentBgDirs: false });
+    const tasksArgs = { tasks: [{ agent: "explore", task: "子任务A" }, { agent: "explore", task: "子任务B" }] };
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-tasks", toolName: "subagent", args: tasksArgs, isPartial: true, timestamp: "2026-12-03T11:00:00.000Z" });
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-tasks", toolName: "subagent", args: tasksArgs, isPartial: true, result: { details: { mode: "parallel", runId: "fg-par-parent", results: [] } }, timestamp: "2026-12-03T11:00:00.500Z" });
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-tasks", toolName: "subagent", args: tasksArgs, isPartial: true, result: { details: { mode: "parallel", runId: "fg-par-parent", results: [{ index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, progress: { status: "completed" } }] } }, timestamp: "2026-12-03T11:00:01.000Z" });
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-tasks", toolName: "subagent", args: tasksArgs, isPartial: false, result: { details: { mode: "parallel", runId: "fg-par-parent", results: [
+      { index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, finalOutput: "A ok", progressSummary: { durationMs: 2500 } },
+      { index: 1, agent: "explore", task: "[prompt redacted]", exitCode: 0, finalOutput: "B ok", progressSummary: { durationMs: 3100 } },
+    ] } }, timestamp: "2026-12-03T11:00:03.500Z" });
+
+    const chainArgs = { chain: [{ agent: "explore", task: "链一" }, { agent: "general", task: "链二" }] };
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-chain", toolName: "subagent", args: chainArgs, isPartial: true, result: { details: { mode: "chain", runId: "fg-chain-parent", results: [] } }, timestamp: "2026-12-03T11:01:00.000Z" });
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-chain", toolName: "subagent", args: chainArgs, isPartial: false, result: { details: { mode: "chain", runId: "fg-chain-parent", results: [
+      { index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, finalOutput: "C0", progressSummary: { durationMs: 1200 } },
+      { index: 1, agent: "general", task: "[prompt redacted]", exitCode: 0, finalOutput: "C1", progressSummary: { durationMs: 1800 } },
+    ] } }, timestamp: "2026-12-03T11:01:03.000Z" });
+
+    // pi-subagents 0.90.0 真实路径：tasks/chain 转成 mode:"workflow"，中间 update/end 可省略 args，子结果带独立 UUID 且 index 可能重复为 0
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-wf", toolName: "subagent", args: tasksArgs, isPartial: true, timestamp: "2026-12-03T11:01:10.000Z" });
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-wf", toolName: "subagent", isPartial: true, result: { details: { mode: "workflow", runId: "wf-parent-1", results: [] } }, timestamp: "2026-12-03T11:01:10.500Z" });
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-wf", toolName: "subagent", isPartial: false, result: { details: { mode: "workflow", runId: "wf-parent-1", results: [
+      { runId: "child-uuid-a", index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, finalOutput: "WFA", progressSummary: { durationMs: 1500 } },
+      { runId: "child-uuid-b", index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, finalOutput: "WFB", progressSummary: { durationMs: 2200 } },
+    ] } }, timestamp: "2026-12-03T11:01:13.000Z" });
+
+    // 若同一 toolCallId 先以父 runId 入库再收到独立 child UUID，也要清掉活跃父卡；且重复 index:0 时仍按顺序读出 args.tasks[1]
+    fgMultiStore.ingestNotifyRuns([{ id: "wf-parent-pre", provider: "pi-subagents", title: "workflow", agent: "subagent", status: "running", toolCallIds: ["t-wf-pre"], lastActivityAt: "2026-12-03T11:01:20.000Z" }]);
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-wf-pre", toolName: "subagent", args: tasksArgs, isPartial: false, result: { details: { mode: "workflow", runId: "wf-parent-pre", results: [
+      { runId: "pre-child-a", index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, finalOutput: "PA", progressSummary: { durationMs: 1000 } },
+      { runId: "pre-child-b", index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, finalOutput: "PB", progressSummary: { durationMs: 1400 } },
+    ] } }, timestamp: "2026-12-03T11:01:22.000Z" });
+
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-dur", toolName: "subagent", args: { agent: "explore", task: "时长测试", async: false }, isPartial: true, timestamp: "2026-12-03T11:02:04.200Z" });
+    fgMultiStore.ingestToolEvent({ toolCallId: "t-dur", toolName: "subagent", args: { agent: "explore", task: "时长测试", async: false }, isPartial: false, result: { details: { mode: "single", runId: "fg-dur-1", results: [{ index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, progressSummary: { durationMs: 4200 } }] } }, timestamp: "2026-12-03T11:02:04.205Z" });
+    const durRun = fgMultiStore.getRun("fg-dur-1");
+    const durMs = durRun?.startedAt && durRun?.endedAt ? Date.parse(durRun.endedAt) - Date.parse(durRun.startedAt) : -1;
+
+    const pausedNotify = extractSubagentNotifyRuns({ runs: [{ runId: "paused-1", agent: "general", status: "paused", durationMs: 1500 }] }, "2026-12-03T11:03:00.000Z");
+    const replayDoctorErr = extractSessionSubagents([
+      { type: "message", timestamp: "2026-12-03T11:04:00.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "doc-err-1", name: "subagent", arguments: { action: "doctor" } }] } },
+      { type: "message", timestamp: "2026-12-03T11:04:01.000Z", message: { role: "toolResult", toolCallId: "doc-err-1", toolName: "subagent", isError: true, content: [{ type: "text", text: "doctor failed" }], details: {} } },
+    ]);
+
+    check(
+      "V-SUB-06b tasks/chain/workflow 零残留 running 父卡、paused->interrupted、管理错误零幽灵卡、durationMs 合并保留",
+      !fgMultiStore.hasActiveRuns() &&
+        fgMultiStore.getRun("fg-par-parent") === undefined &&
+        fgMultiStore.getRun("fg-chain-parent") === undefined &&
+        fgMultiStore.getRun("wf-parent-1") === undefined &&
+        fgMultiStore.getRun("wf-parent-pre") === undefined &&
+        fgMultiStore.getRun("fg-par-parent:0")?.status === "completed" &&
+        fgMultiStore.getRun("fg-par-parent:1")?.status === "completed" &&
+        fgMultiStore.getRun("fg-chain-parent:0")?.status === "completed" &&
+        fgMultiStore.getRun("fg-chain-parent:1")?.status === "completed" &&
+        fgMultiStore.getRun("child-uuid-a")?.status === "completed" &&
+        fgMultiStore.getRun("child-uuid-b")?.status === "completed" &&
+        fgMultiStore.getRun("pre-child-a")?.task === "子任务A" &&
+        fgMultiStore.getRun("pre-child-b")?.task === "子任务B" &&
+        durMs === 4200 &&
+        pausedNotify[0]?.status === "interrupted" &&
+        replayDoctorErr.length === 0,
+      JSON.stringify({
+        active: fgMultiStore.hasActiveRuns(),
+        ids: fgMultiStore.listRuns().map((r) => `${r.id}:${r.status}`),
+        durMs,
+        pausedStatus: pausedNotify[0]?.status,
+        replayDoctorCount: replayDoctorErr.length,
+      }),
+    );
+  }
+
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

@@ -35,7 +35,7 @@
 #      旧 adapter 配置先预览,确认后备份迁移;~/.agents/mcp.json 不修改
 #      以及共用配置 ~/.claude-mem/settings.json、~/.config/cortexkit/magic-context.jsonc(含 historian.pi/dreamer.pi)
 #   5. claude-mem 官方 runtime 与宿主入口同步——Pi/OpenCode 分别由官方安装器部署，settings 保留本机值
-#   6. subagent 定义 ~/.pi/agent/agents/{explore,general,consolidation-reviewer,verification-reviewer}.md
+#   6. pi-subagents 异步进度默认折叠（保留自定义），subagent 定义 ~/.pi/agent/agents/{explore,general,consolidation-reviewer,verification-reviewer}.md
 #   7. skills:本仓 base/kb 刷新(漂移先备份)、accel 缺才装；补装外部设计依赖、更新第三方;pi 原生读 ~/.agents/skills
 #   8. strictdoc 由 modules/strictdoc 装(.sdoc 校验依赖;uv 的安装/自升级/镜像见 1.3)
 #
@@ -1492,7 +1492,7 @@ merge_cfg() {
   target="$(rpath "$dest")" || return 1
   # 操作员在提示里给了网关/密钥:先把本地文件里的占位符补上(改前存 .bak),再走正常合并
   # (补进去的是敏感键,合并会原样保留)。目标文件不存在时由模板侧的 fill_template_placeholders 负责。
-  if [ -f "$dest" ] && [ -n "$GW_BASE$K_CLAUDE$K_CODEX$K_ANTHROPIC$K_GEMINI$K_EMBED$K_MEM$MCPHUB_HOST" ] && grep -q '<YOUR_' "$dest" 2>/dev/null; then
+  if [ "$mode" != subagent ] && [ -f "$dest" ] && [ -n "$GW_BASE$K_CLAUDE$K_CODEX$K_ANTHROPIC$K_GEMINI$K_EMBED$K_MEM$MCPHUB_HOST" ] && grep -q '<YOUR_' "$dest" 2>/dev/null; then
     cp -p "$dest" "$dest.bak-$(date +%Y%m%d%H%M%S)"
     fill_template_placeholders "$dest"
     echo "filled placeholders: $dest"
@@ -1502,7 +1502,7 @@ merge_cfg() {
   if ! curl -fsSL --connect-timeout 8 -m 30 -o "$tmp" "$url"; then
     rm -f "$tmp"; echo "WARN: $url 下载失败,保留现有 $dest" >&2; return 1
   fi
-  fill_template_placeholders "$tmp"
+  if [ "$mode" != subagent ]; then fill_template_placeholders "$tmp"; fi
   # mintty 首次配置优先原生 scrollback/拖选;已有 tuiMode 在下方合并时保留。
   if [ "$dest" = "$SETTINGS" ] && [ "$IS_WIN" = 1 ] && [ "${TERM_PROGRAM:-}" = mintty ]; then
     python3 - "$tmp" <<'PY_MINTTY_MODE'
@@ -1563,6 +1563,13 @@ try:
 except Exception as e:
     print(f"WARN: {dest} 解析失败({e}),保留原文件不合并", file=sys.stderr)
     sys.exit(1)
+
+# pi-subagents 的异步进度条只补默认值，显式展开也要保留。
+if 'asyncWidgetCollapsed' in new:
+    if not isinstance(cur, dict):
+        sys.exit(f"ERROR: {dest} 必须是 JSON 对象，保留原文件")
+    if 'asyncWidgetCollapsed' in cur:
+        new.pop('asyncWidgetCollapsed')
 
 # UI 模式是用户/终端偏好,重跑不能把已验证的 regular 又覆盖成 fullscreen。
 # 例外:Windows 非 mintty 终端(如 Windows Terminal)里 regular 会让所有鼠标点击失效,
@@ -2589,7 +2596,10 @@ if [ "$PI_OK" -eq 1 ]; then
       deploy_staged_file "$role_stage/explore.md" "$AGENT_DIR/agents/explore.md" "explore 子代理" codex-newapi/gpt-6-astra "$legacy_sed"
       deploy_staged_file "$role_stage/general.md" "$AGENT_DIR/agents/general.md" "general 子代理" codex-newapi/gpt-6-astra "$legacy_sed"
     )
-    if [ "${subagents_new_active:-0}" = 1 ]; then migrate_legacy_agent_frontmatter "$AGENT_DIR/agents"; fi
+    if [ "${subagents_new_active:-0}" = 1 ]; then
+      merge_cfg "$RAW/pi/subagent.json" "$AGENT_DIR/extensions/subagent/config.json" subagent
+      migrate_legacy_agent_frontmatter "$AGENT_DIR/agents"
+    fi
   fi
   if pkg_installed npm:pi-subagents-j0k3r; then
     echo "跳过: 仍登记旧子代理插件，保留其 reviewer 角色定义(迁移后再更新)"

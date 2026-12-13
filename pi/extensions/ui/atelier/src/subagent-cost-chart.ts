@@ -36,14 +36,8 @@ function seriesRgb(index: number): Rgb {
 
 export const costLegendColumns = (width: number): number => (width >= 72 ? 3 : width >= 36 ? 2 : 1);
 
-export interface SubagentCostChartGraphics {
-	/** Stable owner for a cached terminal image; omit to draw characters only. */
+export interface SubagentCostChartOptions {
 	imageOwner?: object | undefined;
-	/** A capturing dialog is open: keep the reserved rows but draw no plot. */
-	suspendPlot?: boolean;
-}
-
-export interface SubagentCostChartOptions extends SubagentCostChartGraphics {
 	height?: number;
 	focusedSeries?: string | undefined;
 	focusedPoint?: number | undefined;
@@ -120,58 +114,45 @@ export function subagentCostChart(
 	const rows = [
 		palette.paint("muted", `Cost per agent · ${selected.length} curves${partial ? " · partial" : ""}`),
 	];
-	if (options.suspendPlot) {
-		// Occlusion is temporary, not a terminal capability failure. Keep the
-		// reserved rows without switching the background to character strokes.
-		for (let y = 0; y < height; y++) {
-			rows.push(
-				y === Math.floor(height / 2)
-					? palette.paint("dim", truncateToWidth("Close dialog to view graph", width, "…"))
-					: "",
-			);
-		}
-		rows.push("");
+	const image = options.imageOwner
+		? renderCostImage(
+				options.imageOwner,
+				curves.map(({ series, index, points }) => ({
+					id: series.id,
+					points,
+					selectedPoint: series.id === options.focusedSeries ? options.focusedPoint : undefined,
+					color: seriesRgb(index),
+					opacity: isDimmed(series.id) ? 0.18 : 0.95,
+				})),
+				columns,
+				height,
+			)
+		: undefined;
+	if (image) {
+		for (let y = 0; y < height; y++)
+			rows.push(palette.paint("dim", `${axisLabel(y)}  `) + (image[y] ?? ""));
 	} else {
-		const image = options.imageOwner
-			? renderCostImage(
-					options.imageOwner,
-					curves.map(({ series, index, points }) => ({
-						id: series.id,
-						points,
-						selectedPoint: series.id === options.focusedSeries ? options.focusedPoint : undefined,
-						color: seriesRgb(index),
-						opacity: isDimmed(series.id) ? 0.18 : 0.95,
-					})),
-					columns,
-					height,
-				)
-			: undefined;
-		if (image) {
-			for (let y = 0; y < height; y++)
-				rows.push(palette.paint("dim", `${axisLabel(y)}  `) + (image[y] ?? ""));
-		} else {
-			rows.push(
-				...textPlot(curves, columns, height, options).map((line, y) => {
-					const painted = line
-						.map((cell) => {
-							if (!cell) return " ";
-							if (cell.marker) return paintSeries(cell.index, unicode ? "●" : "o");
-							const curve = curves[cell.owner];
-							return curve ? paintFocused(curve.index, curve.series.id, glyph(cell.bits, unicode)) : " ";
-						})
-						.join("");
-					return palette.paint("dim", `${axisLabel(y)} ${unicode ? "│" : "|"}`) + painted;
-				}),
-			);
-		}
-		const end = `${(duration / 1000).toFixed(duration < 10000 ? 1 : 0)}s`;
 		rows.push(
-			palette.paint(
-				"dim",
-				`${" ".repeat(label.length + 2)}0s${" ".repeat(Math.max(1, columns - end.length - 2))}${end}`,
-			),
+			...textPlot(curves, columns, height, options).map((line, y) => {
+				const painted = line
+					.map((cell) => {
+						if (!cell) return " ";
+						if (cell.marker) return paintSeries(cell.index, unicode ? "●" : "o");
+						const curve = curves[cell.owner];
+						return curve ? paintFocused(curve.index, curve.series.id, glyph(cell.bits, unicode)) : " ";
+					})
+					.join("");
+				return palette.paint("dim", `${axisLabel(y)} ${unicode ? "│" : "|"}`) + painted;
+			}),
 		);
 	}
+	const end = `${(duration / 1000).toFixed(duration < 10000 ? 1 : 0)}s`;
+	rows.push(
+		palette.paint(
+			"dim",
+			`${" ".repeat(label.length + 2)}0s${" ".repeat(Math.max(1, columns - end.length - 2))}${end}`,
+		),
+	);
 
 	const legendColumns = costLegendColumns(width);
 	const pageSize = legendColumns * Math.max(1, Math.floor(options.legendRows ?? 5));

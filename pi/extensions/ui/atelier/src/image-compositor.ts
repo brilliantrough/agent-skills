@@ -1,12 +1,16 @@
 import { compositeTuiLine, type OverlayOptions, type TUI, visibleWidth } from "@earendil-works/pi-tui";
 
 const RESET = "\u001b[0m\u001b]8;;\u0007";
-const KITTY_IMAGE = "\u001b_G";
-const ITERM_IMAGE = "\u001b]1337;File=";
-// Keep multipart Kitty transmissions together. iTerm2's cursor-up belongs to
-// the image, not the text row: leaving it behind would move the settings panel.
-const IMAGE_COMMAND =
-	/(?:\u001b_G[\s\S]*?\u001b\\)+|(?:\u001b\[\d+A)?\u001b\]1337;File=[^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
+const ESC = "\u001b";
+const BEL = "\u0007";
+const KITTY_IMAGE = `${ESC}_G`;
+const ITERM_IMAGE = `${ESC}]1337;File=`;
+const ITERM_CURSOR_UP = new RegExp(`^${ESC}\\[(\\d+)A`);
+// Keep multipart Kitty transmissions together. iTerm2's cursor-up belongs to the image, not the text row.
+const IMAGE_COMMAND = new RegExp(
+	`(?:${KITTY_IMAGE}[\\s\\S]*?${ESC}\\\\)+|(?:${ESC}\\[\\d+A)?${ITERM_IMAGE}[^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`,
+	"g",
+);
 
 interface OverlayEntry {
 	options?: OverlayOptions;
@@ -23,7 +27,7 @@ interface ImageRenderer {
 interface ImageSidebarFrame {
 	column: number;
 	width: number;
-	lines: string[];
+	lines: readonly string[];
 }
 
 type SidebarFrameReader = (width: number) => ImageSidebarFrame | undefined;
@@ -61,6 +65,7 @@ export function findOwnMethod<T>(start: object | null, name: string): T | undefi
 	return undefined;
 }
 
+// SAFETY: acquireImageCompositor checks Pi's private overlay methods and stack before patching the instance.
 const asRenderer = (tui: TUI): ImageRenderer => tui as unknown as ImageRenderer;
 
 const isImageLine = (line: string): boolean => line.includes(KITTY_IMAGE) || line.includes(ITERM_IMAGE);
@@ -69,7 +74,7 @@ const isImageLine = (line: string): boolean => line.includes(KITTY_IMAGE) || lin
 const hasModal = (renderer: ImageRenderer): boolean =>
 	renderer.overlayStack.some((entry) => !entry.options?.nonCapturing && renderer.isOverlayVisible(entry));
 
-function separateImages(lines: string[]): { text: string[]; images: ImagePlane[] } {
+function separateImages(lines: readonly string[]): { text: string[]; images: ImagePlane[] } {
 	const images: ImagePlane[] = [];
 	const text = lines.map((line, row) => {
 		if (!isImageLine(line)) return line;
@@ -79,7 +84,7 @@ function separateImages(lines: string[]): { text: string[]; images: ImagePlane[]
 			result += line.slice(offset, match.index);
 			const sequence = match[0];
 			const iterm = sequence.includes(ITERM_IMAGE);
-			const up = iterm ? Number(/^\u001b\[(\d+)A/.exec(sequence)?.[1] ?? 0) : 0;
+			const up = iterm ? Number(ITERM_CURSOR_UP.exec(sequence)?.[1] ?? 0) : 0;
 			const rows = iterm ? up + 1 : Number(/(?:^|,)r=(\d+)(?:,|;)/.exec(sequence)?.[1] ?? 1);
 			images.push({
 				row,
@@ -94,13 +99,6 @@ function separateImages(lines: string[]): { text: string[]; images: ImagePlane[]
 		return result + line.slice(offset);
 	});
 	return { text, images };
-}
-
-/** Native sidebar graphics must not paint over a capturing dialog; an unknown renderer counts as one. */
-export function hasCapturingOverlay(tui: TUI): boolean {
-	const renderer = asRenderer(tui);
-	if (!Array.isArray(renderer.overlayStack) || typeof renderer.isOverlayVisible !== "function") return true;
-	return hasModal(renderer);
 }
 
 /**

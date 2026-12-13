@@ -911,7 +911,7 @@ export function createSubagentViewerComponent(options: SubagentViewerOptions): S
 							"dim",
 							isFilteredEmpty
 								? "  Press f to switch filter · esc close"
-								: "  Run bg_delegate / bg_run or press esc to close",
+								: "  Run subagent / bg_run or press esc to close",
 						),
 						safeW,
 						"…",

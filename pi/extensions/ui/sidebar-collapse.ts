@@ -55,7 +55,7 @@ export interface SidebarRowAction {
 const DISCLOSURE = /^[│|\s]*\d+\s*\/\s*\d+\s*active\s*[▸▾][│|\s]*$/;
 
 export interface CollapsibleComponent {
-	render(width: number): string[];
+	render(width: number): readonly string[];
 	invalidate(): void;
 	handleMouse?(event: MouseEventLike): MouseResult | undefined;
 }

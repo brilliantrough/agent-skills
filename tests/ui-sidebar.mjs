@@ -3,7 +3,7 @@
 // 需要 --experimental-strip-types(Node 22.23 自带类型剥离)。
 // 模块是 TS 且 import 了 Pi 运行时包(仓库里没有 node_modules),所以这里做最小改写后再加载:
 // 把 getAgentDir() 换成 $AGENT_DIR,既不改源文件,也不装依赖。
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, cpSync, rmSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -252,6 +252,19 @@ if (dispatchMouseEvent) {
     delegRow === 4 && opened[1]?.taskId === "deleg-1" && !readCollapsedPanels().has("SUBAGENTS"),
     JSON.stringify({ delegRow, opened }),
   );
+  if (dispatchMouseEvent) {
+    writeFileSync(config, JSON.stringify({ clearSelectionOnRelease: true }, null, 2));
+    const liveClicks = [];
+    const liveSub = withCollapsiblePanels({ render: () => mixedLines, invalidate() {} }, {
+      getSections: () => sections,
+      getRowActions: () => rawActions,
+      onRowAction: (action) => liveClicks.push(action),
+    });
+    liveSub.render(40);
+    const pressed = dispatchMouseEvent(liveSub, evt("press", 4));
+    const routed = dispatchMouseEvent(liveSub, evt("click", 4));
+    check("真实 pi-tui 单击子代理行直达对应 run", pressed?.handled === true && routed?.handled === true && liveClicks[0]?.taskId === "sub-1", JSON.stringify({ pressed, routed, liveClicks }));
+  }
 }
 
 // 隔离环境:用临时 settings.json 与包目录验证真实 installedPackages()。
@@ -271,6 +284,119 @@ check("每项都有名字和版本", packages.every((p) => p.name && p.version),
 check("含本仓库包", packages.some((p) => p.name === "agent-skills"), JSON.stringify(packages.map((p) => `${p.name} ${p.version}`)));
 process.env.AGENT_DIR = testDir;
 console.log(`\n插件列表实测(隔离 fixture): ${packages.map((p) => `${p.name} ${p.version}`).join(" · ")}`);
+
+// 离线真实 renderSidebarLines 测试：仅 bg-shell 时标题显示 Background 且保留 SUBAGENTS 折叠键；混排 pi-subagents 时标题显示 Subagents + ── bg shells 分隔。
+{
+  const uiCopy = join(dir, "ui-full-stage");
+  cpSync(join(root, "pi/extensions/ui"), uiCopy, { recursive: true });
+  writeFileSync(
+    join(uiCopy, "host-tui-stub.ts"),
+    [
+      "export const getAgentDir = () => process.env.AGENT_DIR ?? '';",
+      "export const allocateImageId = () => 1;",
+      "export const getCapabilities = () => ({});",
+      "export const getCellDimensions = () => ({ width: 8, height: 16 });",
+      "export const Image = class {};",
+      "export const visibleWidth = (s: string) => s.replace(/\\u001b\\][^\\u0007]*\\u0007|\\u001b\\[[0-9;]*[a-zA-Z]/g, '').length;",
+      "export const truncateToWidth = (s: string, w: number, ellipsis = '') => { const plain = s.replace(/\\u001b\\][^\\u0007]*\\u0007|\\u001b\\[[0-9;]*[a-zA-Z]/g, ''); return plain.length <= w ? s : plain.slice(0, Math.max(0, w - ellipsis.length)) + ellipsis; };",
+      "export const wrapTextWithAnsi = (s: string, _w: number) => [s];",
+      "export const compositeTuiLine = () => '';",
+      "export const HStack = class {};",
+      "export const ScrollView = class {};",
+      "export const isViewportTUI = () => false;",
+      "export const matchesKey = () => false;",
+      "export const sliceByColumn = (s: string, a: number, b: number) => s.slice(a, a + b);",
+    ].join("\n") + "\n",
+  );
+  const rewriteTree = (folder) => {
+    for (const ent of readdirSync(folder, { withFileTypes: true })) {
+      const p = join(folder, ent.name);
+      if (ent.isDirectory()) rewriteTree(p);
+      else if (ent.name.endsWith(".ts")) {
+        const depth = p.slice(uiCopy.length + 1).split(/[/\\]/).length - 1;
+        const relStub = depth > 0 ? "../".repeat(depth) + "host-tui-stub.ts" : "./host-tui-stub.ts";
+        writeFileSync(
+          p,
+          readFileSync(p, "utf8")
+            .replace(/(from\s+["']\.[^"']+)\.js(["'])/g, "$1.ts$2")
+            .replace(/from\s+["']@earendil-works\/pi-(?:coding-agent|tui)["']/g, `from "${relStub}"`),
+        );
+      }
+    }
+  };
+  rewriteTree(uiCopy);
+  const { buildSidebarSnapshot, renderSidebarLines } = await import(pathToFileURL(join(uiCopy, "atelier/src/sidebar.ts")).href);
+  const { DEFAULT_CONFIG } = await import(pathToFileURL(join(uiCopy, "atelier/src/config.ts")).href);
+  const { createInertAtelierState } = await import(pathToFileURL(join(uiCopy, "atelier/src/state.ts")).href);
+  const { createImageCompositorBinding } = await import(pathToFileURL(join(uiCopy, "atelier/src/image-compositor.ts")).href);
+  const imageRenderer = {
+    compositeOverlays: (lines) => lines,
+    isOverlayVisible: () => false,
+    overlayStack: [],
+  };
+  const imageBinding = createImageCompositorBinding(imageRenderer);
+  const kittyImage = "\u001b_Ga=T,f=100,c=1,r=1;AAAA\u001b\\";
+  const itermImage = "\u001b[2A\u001b]1337;File=inline=1;preserveAspectRatio=1:AAAA\u0007";
+  const imageFrame = imageRenderer.compositeOverlays([kittyImage, itermImage], 80, 20);
+  imageBinding.dispose();
+  check("/ui usage 图表 Kitty 与 iTerm2 命令在侧栏合成后仍输出", imageFrame[0].includes(kittyImage) && imageFrame[1].includes(itermImage));
+  const fakeTheme = { fg: (_r, t) => t, bold: (t) => t, getBgAnsi: () => "" };
+  const baseSnap = buildSidebarSnapshot({
+    state: createInertAtelierState(),
+    sessionName: "s",
+    activeToolCount: 1,
+    availableToolCount: 1,
+  });
+  const usageOnly = { ...baseSnap, subagentUsage: { pending: 1, runs: [], costHistory: [] } };
+  const noTasks = renderSidebarLines(usageOnly, DEFAULT_CONFIG, fakeTheme, 36, 40, { colorEnabled: false });
+  check("仅有费用记录不创建空 Subagents 面板", !noTasks.some((line) => /Subagents|Cost curves|expand graph/.test(line)));
+  let shellSections = [];
+  const shellOnlyLines = renderSidebarLines(
+    {
+      ...usageOnly,
+      subagentRuns: [{ id: "sh-1", provider: "bg-shell", title: "sleep 1", agent: "bg_run", status: "running", toolCallIds: [] }],
+    },
+    DEFAULT_CONFIG,
+    fakeTheme,
+    36,
+    40,
+    { colorEnabled: false, onSections: (s) => { shellSections = s; } },
+  );
+  let mixedSections = [];
+  let actions;
+  const mixedSidebarLines = renderSidebarLines(
+    {
+      ...usageOnly,
+      subagentRuns: [
+        { id: "sh-1", provider: "bg-shell", title: "sleep 1", agent: "bg_run", status: "running", toolCallIds: [] },
+        { id: "pi-1", provider: "pi-subagents", title: "explore: 定位", agent: "explore", status: "completed",
+          startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:01:23Z", toolCallIds: [] },
+      ],
+    },
+    DEFAULT_CONFIG,
+    fakeTheme,
+    36,
+    40,
+    { colorEnabled: false, onSections: (s) => { mixedSections = s; }, onRowActions: (rows) => { actions = rows; } },
+  );
+  const shellSubSec = shellSections.find((s) => s.title === "Background");
+  const mixedSubSec = mixedSections.find((s) => s.title === "Subagents");
+  check("右栏每个任务只占一行，点击直达对应任务，不预留费用图区",
+    mixedSubSec?.endRow - mixedSubSec?.headerRow === 3 &&
+      /✓.*explore.*1m23s/.test(mixedSidebarLines[mixedSubSec.headerRow + 1]) &&
+      actions.get(mixedSubSec.headerRow + 1)?.taskId === "pi-1" &&
+      actions.get(mixedSubSec.headerRow + 3)?.taskId === "sh-1");
+  check(
+    "renderSidebarLines：仅 bg-shell 显示 Background（保持 SUBAGENTS 折叠键），含 pi-subagents 显示 Subagents + ── bg shells",
+    Boolean(shellSubSec && shellSubSec.key === "SUBAGENTS") &&
+      shellOnlyLines.some((l) => l.includes("Background")) &&
+      !shellOnlyLines.some((l) => l.includes("Subagents")) &&
+      Boolean(mixedSubSec && mixedSubSec.key === "SUBAGENTS") &&
+      mixedSidebarLines.some((l) => l.includes("Subagents")) &&
+      mixedSidebarLines.some((l) => l.includes("── bg shells")),
+    JSON.stringify({ shellSubSec, mixedSubSec, shellOnlyLines: shellOnlyLines.slice(0, 12) }),
+  );
+}
 
 rmSync(dir, { recursive: true, force: true });
 console.log(failures ? `\nFAIL: ${failures} 项未通过` : "\nPASS: 侧栏折叠 + 插件列表");

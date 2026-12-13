@@ -18,7 +18,6 @@ import { sanitizeInlineText } from "../../transcript-state.js";
 import { DEFAULT_CONFIG } from "./config.js";
 import { contextRole, FOOTER_ICONS } from "./footer.js";
 import { type PrefillSnapshot, formatPrefillRows } from "./prefill.js";
-import { hasCapturingOverlay } from "./image-compositor.js";
 import { formatTokens } from "./metrics.js";
 import { type AtelierPalette, createPalette, type PaletteRole, type ThemeLike } from "./palette.js";
 import {
@@ -33,7 +32,6 @@ import { isBuiltinSidebarPanelId, type SidebarPanelData } from "./sidebar-panels
 import { formatAge, formatRecapCost, type SessionRecapView } from "./session-recap.js";
 import { createSplitPaneController, type SidebarMode, type SidebarStatus } from "./split-pane.js";
 import { createInertAtelierState } from "./state.js";
-import { type SubagentCostChartGraphics, subagentCostChart } from "./subagent-cost-chart.js";
 import { errorMessage, fitToWidth, PLACEHOLDER, sanitizeInline } from "./text.js";
 import type {
 	AtelierConfig,
@@ -94,7 +92,6 @@ export function buildSidebarSnapshot(input: SidebarSnapshotInput): SidebarSnapsh
 	};
 }
 
-const COMPACT_SIDEBAR_MAX_WIDTH = 39;
 const LABEL_COLUMN_WIDTH = 12;
 /** A lit frame's jewel alternates once per animation tick while the agent works. */
 const SIDEBAR_ANIMATION_INTERVAL_MS = 1_000;
@@ -315,8 +312,15 @@ function statusRow(
 ): string {
 	const working = snapshot.activity === "working";
 	const failed = snapshot.activity === "error";
-	const glyph = working ? glyphs.working : failed ? glyphs.error : glyphs.ready;
-	const label = working ? "Working" : failed ? "Error" : "Ready";
+	let glyph = glyphs.ready;
+	let label = "Ready";
+	if (working) {
+		glyph = glyphs.working;
+		label = "Working";
+	} else if (failed) {
+		glyph = glyphs.error;
+		label = "Error";
+	}
 	const status = `${palette.paint(snapshot.activity, glyph)} ${theme.bold(palette.paint(snapshot.activity, label))}`;
 	const summary = runSummary(snapshot.runActivity, now);
 	if (!summary) return splitRow(status, "", width);
@@ -701,6 +705,8 @@ function agentRows(
 ): string[] {
 	const knownModel = Boolean(snapshot.modelId || snapshot.provider);
 	const value = (text: string | undefined) => (text ? sanitizeInline(text) || PLACEHOLDER : PLACEHOLDER);
+	let billing = PLACEHOLDER;
+	if (knownModel) billing = snapshot.metrics.subscription ? "Subscription" : "Metered";
 	return [
 		splitRow(
 			palette.paint("muted", "Model"),
@@ -717,7 +723,7 @@ function agentRows(
 		),
 		labeledRow(
 			"Billing",
-			knownModel ? (snapshot.metrics.subscription ? "Subscription" : "Metered") : PLACEHOLDER,
+			billing,
 			width,
 			palette,
 			knownModel ? "primary" : "dim",
@@ -761,18 +767,18 @@ function sessionSection(
 	now: number,
 ): SectionContent & { goal: string[]; status: string[] } {
 	const recap = snapshot.sessionRecap;
-	const goal = recap.goal
-		? wrapLines(recap.goal.text, width, SESSION_GOAL_MAX_LINES).map((line) =>
-				// A goal the user or a recap wrote is the headline; a session name is only a stand-in.
-				recap.goal?.source === "name"
-					? palette.paint("primary", line)
-					: theme.bold(palette.paint("primary", line)),
-			)
-		: wrapLines(
-				config.sessionRecap ? "Goal is written once the task is clear" : "Set a goal with /ui goal",
-				width,
-				SESSION_GOAL_MAX_LINES,
-			).map((line) => palette.paint("dim", line));
+	let goal: string[];
+	if (recap.goal) {
+		const goalSource = recap.goal.source;
+		goal = wrapLines(recap.goal.text, width, SESSION_GOAL_MAX_LINES).map((line) =>
+			goalSource === "name"
+				? palette.paint("primary", line)
+				: theme.bold(palette.paint("primary", line)),
+		);
+	} else {
+		const emptyGoal = config.sessionRecap ? "Goal is written once the task is clear" : "Set a goal with /ui goal";
+		goal = wrapLines(emptyGoal, width, SESSION_GOAL_MAX_LINES).map((line) => palette.paint("dim", line));
+	}
 	const status: string[] = [];
 	if (recap.status) {
 		const todo = recap.status.source === "todo";
@@ -790,11 +796,10 @@ function sessionSection(
 			status.push(`${index === 0 ? `${mark} ` : " ".repeat(indent)}${palette.paint(role, line)}`);
 		}
 	}
-	const summary = recap.summarizing
-		? palette.paint("dim", "updating…")
-		: snapshot.activity !== "working" && recap.lastRunAt !== undefined
-			? palette.paint("dim", formatAge(now - recap.lastRunAt))
-			: undefined;
+	let summary: string | undefined;
+	if (recap.summarizing) summary = palette.paint("dim", "updating…");
+	else if (snapshot.activity !== "working" && recap.lastRunAt !== undefined)
+		summary = palette.paint("dim", formatAge(now - recap.lastRunAt));
 	return {
 		...(summary ? { summary } : {}),
 		// A narrow frame still shows that a recap is being written.
@@ -867,48 +872,37 @@ function usageRows(
 
 const MAX_SIDEBAR_SUBAGENTS = 8;
 
-function subagentRunGroups(
-	snapshot: SidebarSnapshot,
-	config: AtelierConfig,
-	width: number,
-	palette: AtelierPalette,
-	chartGraphics: SubagentCostChartGraphics,
-): SidebarGroup[] {
-	const runs = snapshot.subagentRuns ?? [];
-	const usage = snapshot.subagentUsage;
-	const hasUsage = Boolean(usage && (usage.runs.length || usage.unavailable || usage.pending || usage.limited));
-	if (runs.length === 0 && !hasUsage) return [];
+function subagentRunGroups(snapshot: SidebarSnapshot, width: number, palette: AtelierPalette): SidebarGroup[] {
+	const runs = snapshot.subagentRuns;
+	if (!runs?.length) return [];
 
 	const activeCount = runs.filter((run) => isActiveSubagentStatus(run.status)).length;
-	const failedCount = runs.filter((run) => run.status === "failed").length;
+	const failed = runs.some((run) => run.status === "failed");
 	const agentCount = runs.filter((run) => !isBackgroundShellProvider(run.provider)).length;
 	const shellCount = runs.length - agentCount;
-	const summary =
-		activeCount > 0
-			? `${activeCount} live`
-			: agentCount > 0 && shellCount > 0
-				? `${agentCount}a · ${shellCount}bg`
-				: shellCount > 0 && agentCount === 0
-					? `${shellCount} bg`
-					: runs.length > 0
-						? `${runs.length} ${runs.length === 1 ? "run" : "runs"}`
-						: undefined;
-	const lit: PaletteRole | undefined = activeCount > 0 ? "working" : failedCount > 0 ? "error" : undefined;
+	let summary = `${runs.length} ${runs.length === 1 ? "run" : "runs"}`;
+	let lit: PaletteRole | undefined = failed ? "error" : undefined;
+	if (activeCount > 0) {
+		summary = `${activeCount} live`;
+		lit = "working";
+	} else if (agentCount && shellCount) {
+		summary = `${agentCount}a · ${shellCount}bg`;
+	}
 	const section: Section = {
 		id: "subagents",
-		title: "Subagents",
-		...(summary ? { summary } : {}),
+		title: agentCount === 0 ? "Background" : "Subagents",
+		summary,
 		summaryOptional: true,
 		...(lit ? { lit } : {}),
 	};
 
 	const groups: SidebarGroup[] = [];
+	// The store limits active runs first; keep background shells after agent rows in that slice.
 	const listed = runs.slice(0, MAX_SIDEBAR_SUBAGENTS);
+	listed.sort((a, b) => Number(isBackgroundShellProvider(a.provider)) - Number(isBackgroundShellProvider(b.provider)));
 	const firstShellIdx = listed.findIndex((run) => isBackgroundShellProvider(run.provider));
-	const showShellDivider =
-		firstShellIdx > 0 && listed.slice(firstShellIdx).every((run) => isBackgroundShellProvider(run.provider));
 	for (const [index, run] of listed.entries()) {
-		if (showShellDivider && index === firstShellIdx) {
+		if (index === firstShellIdx && agentCount > 0) {
 			groups.push({
 				name: "subagentShellDivider",
 				section,
@@ -917,16 +911,15 @@ function subagentRunGroups(
 			});
 		}
 		const glyph = palette.paint(subagentStatusColor(run.status) as PaletteRole, subagentStatusGlyph(run.status));
-		const badge = subagentProviderBadge(run.provider);
-		const prefix = badge ? `${palette.paint("dim", `${badge}:`)}` : "";
+		const badge = isBackgroundShellProvider(run.provider) ? "" : subagentProviderBadge(run.provider);
+		const prefix = badge ? palette.paint("dim", `${badge}:`) : "";
 		const dur = formatSubagentDuration(run);
 		const right = dur ? palette.paint("dim", dur) : "";
 		const left = `${glyph} ${prefix}${palette.paint(isActiveSubagentStatus(run.status) ? "primary" : "muted", sanitizeInlineText(run.title) || sanitizeInlineText(run.id) || "subagent")}`;
-		const row = right ? splitRow(left, right, width) : truncateToWidth(left, width, "…");
 		groups.push({
 			name: `subagentRun:${index}`,
 			section,
-			rows: [row],
+			rows: [splitRow(left, right, width)],
 			dropRank: DROP_RANK.subagents + (listed.length - index) / 100,
 			rowActions: new Map([[0, { kind: "open-subagent", taskId: run.id }]]),
 		});
@@ -940,22 +933,6 @@ function subagentRunGroups(
 			rows: [palette.paint("dim", `+${extra} more · /agents`)],
 			dropRank: DROP_RANK.subagents - 2,
 			rowActions: new Map([[0, { kind: "open-subagent" }]]),
-		});
-	}
-
-	if (hasUsage && usage) {
-		groups.push({
-			name: "subagentCostChart",
-			section,
-			rows: [
-				...subagentCostChart(usage, width, config.currencyDecimals, config.nerdFont, palette, chartGraphics),
-				...(usage.pending ? [palette.paint("dim", "Running · curves update on reply")] : []),
-				...(usage.unavailable || usage.limited
-					? [palette.paint("warning", "Partial · metadata unavailable")]
-					: []),
-				...(runs.length === 0 ? [palette.paint("dim", "/ui usage · expand graph")] : []),
-			],
-			dropRank: runs.length > 0 ? DROP_RANK.subagents - 3 : DROP_RANK.subagents,
 		});
 	}
 
@@ -1083,12 +1060,9 @@ function activityGroups(
 	now: number,
 	glyphs: SidebarGlyphs,
 ): SidebarGroup[] {
-	const lit: PaletteRole | undefined =
-		snapshot.activity !== "ready"
-			? snapshot.activity
-			: isCompletionGlowing(snapshot.runActivity, now)
-				? "success"
-				: undefined;
+	let lit: PaletteRole | undefined;
+	if (snapshot.activity !== "ready") lit = snapshot.activity;
+	else if (isCompletionGlowing(snapshot.runActivity, now)) lit = "success";
 	const section: Section = { id: "activity", title: "Activity", ...(lit ? { lit } : {}) };
 	const activity = snapshot.runActivity;
 	const running = activity.phase === "running";
@@ -1288,11 +1262,10 @@ function panelRows(
 	const jewelRole: PaletteRole = section.lit ?? section.hue ?? "muted";
 	// A working frame's jewel pulses: ✦ hollows to ✧, and an icon, whose shape carries meaning, dims instead.
 	const breathing = section.lit === "working" && pulse;
-	const jewel = section.icon
-		? breathing
-			? palette.paintTint(jewelRole, section.icon, 0.3)
-			: palette.paint(jewelRole, section.icon)
-		: palette.paint(jewelRole, breathing ? "✧" : "✦");
+	let jewel: string;
+	if (section.icon && breathing) jewel = palette.paintTint(jewelRole, section.icon, 0.3);
+	else if (section.icon) jewel = palette.paint(jewelRole, section.icon);
+	else jewel = palette.paint(jewelRole, breathing ? "✧" : "✦");
 	const crown = `${paintFrame(section, palette, "╭─ ")}${jewel} ${title} ${paintFrame(section, palette, "─".repeat(fill))}${tail}`;
 	const edge = paintFrame(section, palette, "│");
 	return [
@@ -1363,7 +1336,10 @@ function renderGroups(
 				: headingRows(section, rows, width, palette, theme);
 		rendered.push(...lines);
 		if (sections) {
-			const key = (section.title.split(/[\s·]+/)[0] || section.title).toUpperCase();
+			const key =
+				section.id === "subagents"
+					? "SUBAGENTS"
+					: (section.title.split(/[\s·]+/)[0] || section.title).toUpperCase();
 			// 末尾空行留作分节间距，endRow 只覆盖标题到最后一个正文行。
 			sections.push({ key, title: section.title, headerRow, endRow: Math.max(headerRow, rendered.length - 2) });
 		}
@@ -1375,7 +1351,6 @@ export interface SidebarRenderOptions {
 	colorEnabled?: boolean;
 	now?: number;
 	resizing?: boolean;
-	chartGraphics?: SubagentCostChartGraphics;
 	dockHeight?: number;
 	onSections?(sections: PanelBlock[]): void;
 	onRowActions?(actions: ReadonlyMap<number, SidebarRowAction>): void;
@@ -1391,7 +1366,6 @@ export function renderSidebarLines(
 		colorEnabled = true,
 		now = Date.now(),
 		resizing = false,
-		chartGraphics = {},
 		dockHeight = height,
 		onSections,
 		onRowActions,
@@ -1551,7 +1525,7 @@ export function renderSidebarLines(
 				dropRank: DROP_RANK.usage,
 			},
 		],
-		subagents: () => subagentRunGroups(snapshot, config, contentWidth, palette, chartGraphics),
+		subagents: () => subagentRunGroups(snapshot, contentWidth, palette),
 		tools: () => {
 			const showToolNames = config.showSidebarToolNames;
 			const nameRows = showToolNames ? activeToolNameRows(snapshot, contentWidth, palette) : [];
@@ -1669,7 +1643,6 @@ export interface SidebarComponentOptions {
 	getConfig(): AtelierConfig;
 	getHeight(): number;
 	isResizing?(): boolean;
-	canRenderImages?(): boolean;
 	isScrollable?: boolean;
 	onSections?(sections: PanelBlock[]): void;
 	onRowActions?(actions: ReadonlyMap<number, SidebarRowAction>): void;
@@ -1697,7 +1670,6 @@ function renderSidebarError(error: unknown, width: number, height: number, resiz
 }
 
 export function createSidebarComponent(options: SidebarComponentOptions): Component {
-	const imageOwner = {};
 	return {
 		render(width) {
 			const height = options.getHeight();
@@ -1711,10 +1683,6 @@ export function createSidebarComponent(options: SidebarComponentOptions): Compon
 					resizing,
 					onSections: options.onSections,
 					onRowActions: options.onRowActions,
-					chartGraphics: {
-						imageOwner: options.canRenderImages ? imageOwner : undefined,
-						suspendPlot: options.canRenderImages?.() === false,
-					},
 				});
 			} catch (error) {
 				return renderSidebarError(error, width, height, resizing);
@@ -1940,7 +1908,6 @@ export function createSidebarController(options: SidebarControllerOptions): Side
 						onRowActions: (next) => {
 							rowActions = next;
 						},
-						canRenderImages: () => !hasCapturingOverlay(tui),
 						theme,
 						...(options.colorEnabled === undefined ? {} : { colorEnabled: options.colorEnabled }),
 					}), {

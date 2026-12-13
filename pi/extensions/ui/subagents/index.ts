@@ -1,5 +1,6 @@
 import { getMarkdownTheme, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Markdown } from "@earendil-works/pi-tui";
+import { extractSubagentNotifyRuns } from "./sources.js";
 import { SubagentStore } from "./store.js";
 import {
 	renderSubagentAuxExpanded,
@@ -72,8 +73,12 @@ function createHostMarkdownRenderer(theme: SubagentThemeLike | undefined): (text
 
 export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 	const store = new SubagentStore();
+	const argsByToolCallId = new Map<string, unknown>();
 	let activeCtx: ExtensionContext | undefined;
-	let tuiActive = false;	let backgroundRefreshTimer: ReturnType<typeof setInterval> | undefined;
+	let tuiActive = false;
+	let seenBranchLen = 0;
+	let smHookCleanup: (() => void) | undefined;
+	let backgroundRefreshTimer: ReturnType<typeof setInterval> | undefined;
 	let activeViewer:
 		| {
 				component: SubagentViewerComponent;
@@ -99,10 +104,67 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 				stopBackgroundTimer();
 				return;
 			}
+			syncBranchNotifies();
 			store.refreshFromDisk();
 			if (activeViewer) activeViewer.requestRender();
 		}, 2000);
 		backgroundRefreshTimer.unref?.();
+	};
+
+	const ingestNotifyDetails = (details: unknown, timestamp?: string): readonly SubagentRunSummary[] => {
+		const runs = extractSubagentNotifyRuns(details, timestamp);
+		if (runs.length === 0) return [];
+		store.ingestNotifyRuns(runs);
+		syncBackgroundTimer();
+		return runs.map((r) => store.getRun(r.id) ?? r);
+	};
+
+	const syncBranchNotifies = () => {
+		if (!tuiActive) return;
+		const getBranch = (activeCtx?.sessionManager as { getBranch?: () => readonly unknown[] } | undefined)?.getBranch;
+		if (typeof getBranch !== "function") return;
+		const branch = getBranch.call(activeCtx!.sessionManager);
+		if (!Array.isArray(branch)) return;
+		if (branch.length < seenBranchLen) seenBranchLen = 0;
+		for (let i = seenBranchLen; i < branch.length; i += 1) {
+			const entry = branch[i] as { type?: unknown; customType?: unknown; details?: unknown; timestamp?: unknown } | undefined;
+			if (entry?.type === "custom_message" && entry.customType === "subagent-notify") {
+				const ts = typeof entry.timestamp === "string" && entry.timestamp ? entry.timestamp : undefined;
+				ingestNotifyDetails(entry.details, ts);
+			}
+		}
+		seenBranchLen = branch.length;
+	};
+
+	const unhookSessionManager = () => {
+		if (!smHookCleanup) return;
+		try {
+			smHookCleanup();
+		} finally {
+			smHookCleanup = undefined;
+		}
+	};
+
+	const hookSessionManager = (ctx: ExtensionContext) => {
+		unhookSessionManager();
+		const sm = ctx.sessionManager as unknown as Record<string, unknown> | undefined;
+		if (!sm || typeof sm.appendCustomMessageEntry !== "function") return;
+		const origFn = sm.appendCustomMessageEntry as (...fnArgs: unknown[]) => unknown;
+		const ownDesc = Object.getOwnPropertyDescriptor(sm, "appendCustomMessageEntry");
+		const wrapped = function (this: unknown, customType: unknown, _content: unknown, _display: unknown, details: unknown) {
+			const ret = origFn.apply(this, arguments as never);
+			if (tuiActive && customType === "subagent-notify") {
+				const runs = ingestNotifyDetails(details, new Date().toISOString());
+				if (runs.length > 0) activeCtx?.ui?.requestRender?.();
+			}
+			return ret;
+		};
+		sm.appendCustomMessageEntry = wrapped;
+		smHookCleanup = () => {
+			if (sm.appendCustomMessageEntry !== wrapped) return;
+			if (ownDesc) Object.defineProperty(sm, "appendCustomMessageEntry", ownDesc);
+			else Reflect.deleteProperty(sm, "appendCustomMessageEntry");
+		};
 	};
 
 	const closeActiveViewer = () => {
@@ -248,8 +310,12 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 	const teardownTui = () => {
 		tuiActive = false;
 		activeCtx = undefined;
+		seenBranchLen = 0;
+		unhookSessionManager();
+		argsByToolCallId.clear();
 		stopBackgroundTimer();
-		closeActiveViewer();	};
+		closeActiveViewer();
+	};
 
 	const branchSessionStartMs = (entries: readonly unknown[]): number => {
 		let earliest = Infinity;
@@ -266,6 +332,8 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 	const restoreCurrentSession = (ctx: ExtensionContext, clearStore: boolean) => {
 		activeCtx = ctx;
 		const entries = ctx.sessionManager.getBranch();
+		seenBranchLen = entries.length;
+		hookSessionManager(ctx);
 		store.setSessionContext({
 			cwd: ctx.cwd,
 			sessionId: sessionIdOf(ctx),
@@ -324,7 +392,11 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 	pi.on("tool_execution_start", (event) => {
 		if (!tuiActive) return;
 		const ev = event as { toolCallId?: string; toolName?: string; args?: unknown };
-		if (!ev.toolCallId || !ev.toolName || !isSubagentTool(ev.toolName)) return;
+		if (!ev.toolCallId || !ev.toolName) return;
+		if (ev.toolName.toLowerCase() === "subagent" && ev.args !== undefined) {
+			argsByToolCallId.set(ev.toolCallId, ev.args);
+		}
+		if (!isSubagentTool(ev.toolName, ev.args)) return;
 		store.ingestToolEvent({
 			toolCallId: ev.toolCallId,
 			toolName: ev.toolName,
@@ -338,11 +410,16 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 	pi.on("tool_execution_update", (event) => {
 		if (!tuiActive) return;
 		const ev = event as { toolCallId?: string; toolName?: string; args?: unknown; partialResult?: unknown };
-		if (!ev.toolCallId || !ev.toolName || !isSubagentTool(ev.toolName)) return;
+		if (!ev.toolCallId || !ev.toolName) return;
+		if (ev.toolName.toLowerCase() === "subagent" && ev.args !== undefined) {
+			argsByToolCallId.set(ev.toolCallId, ev.args);
+		}
+		const resolvedArgs = ev.args ?? argsByToolCallId.get(ev.toolCallId);
+		if (!isSubagentTool(ev.toolName, resolvedArgs)) return;
 		store.ingestToolEvent({
 			toolCallId: ev.toolCallId,
 			toolName: ev.toolName,
-			args: ev.args,
+			args: resolvedArgs,
 			isPartial: true,
 			result: ev.partialResult,
 			timestamp: new Date().toISOString(),
@@ -353,11 +430,14 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 	pi.on("tool_execution_end", (event) => {
 		if (!tuiActive) return;
 		const ev = event as { toolCallId?: string; toolName?: string; args?: unknown; result?: unknown; isError?: boolean };
-		if (!ev.toolCallId || !ev.toolName || !isSubagentTool(ev.toolName)) return;
+		if (!ev.toolCallId || !ev.toolName) return;
+		const resolvedArgs = ev.args ?? argsByToolCallId.get(ev.toolCallId);
+		argsByToolCallId.delete(ev.toolCallId);
+		if (!isSubagentTool(ev.toolName, resolvedArgs)) return;
 		store.ingestToolEvent({
 			toolCallId: ev.toolCallId,
 			toolName: ev.toolName,
-			args: ev.args,
+			args: resolvedArgs,
 			isPartial: false,
 			isError: Boolean(ev.isError),
 			result: ev.result,
@@ -367,8 +447,22 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 		syncBackgroundTimer();
 	});
 
+	pi.on("message_end", (event) => {
+		if (!tuiActive) return;
+		const msg = (event as {
+			message?: { role?: unknown; customType?: unknown; details?: unknown; timestamp?: unknown };
+		})?.message;
+		if (!msg || msg.role !== "custom" || msg.customType !== "subagent-notify") return;
+		const ts =
+			typeof msg.timestamp === "number" && Number.isFinite(msg.timestamp) && msg.timestamp > 0
+				? new Date(msg.timestamp).toISOString()
+				: new Date().toISOString();
+		ingestNotifyDetails(msg.details, ts);
+	});
+
 	pi.on("agent_settled", () => {
 		if (!tuiActive) return;
+		syncBranchNotifies();
 		store.refreshFromDisk();
 		syncBackgroundTimer();
 	});
@@ -376,15 +470,17 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 	return {
 		isSubagentTool,
 		isLaunchTool: isSubagentLaunchTool,
+		ingestNotifyDetails,
 		resolveForCall(toolCallId, toolName, args, result): SubagentRunSummary | undefined {
-			if (!isSubagentTool(toolName)) return undefined;
+			const resolvedArgs = args ?? argsByToolCallId.get(toolCallId);
+			if (!isSubagentTool(toolName, resolvedArgs)) return undefined;
 			const existing = store.resolveByToolCallId(toolCallId);
 			if (existing && result === undefined) return existing;
-			if (args !== undefined || result !== undefined) {
+			if (resolvedArgs !== undefined || result !== undefined) {
 				const ingested = store.ingestToolEvent({
 					toolCallId,
 					toolName,
-					args,
+					args: resolvedArgs,
 					...(result !== undefined ? { result } : {}),
 					silent: true,
 				});
@@ -400,6 +496,7 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 		subscribe: (listener) => store.subscribe(listener),
 		refreshNow: () => {
 			if (!tuiActive) return;
+			syncBranchNotifies();
 			store.refreshFromDisk();
 			syncBackgroundTimer();
 		},

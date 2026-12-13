@@ -4,6 +4,8 @@ import {
 	extractSubagentFromTool,
 	readBgTaskDetail,
 	readBgTaskSummaries,
+	readPiSubagentDetail,
+	readPiSubagentDiskSummaries,
 } from "./sources.js";
 import type {
 	SubagentRunDetail,
@@ -12,7 +14,7 @@ import type {
 } from "./types.js";
 import { isActiveSubagentStatus, isBackgroundShellProvider } from "./types.js";
 
-const GENERIC_FALLBACK_TITLES = new Set(["bg", "delegate", "fusion", "bg_run", "bg_delegate", "bg_run_pi_attested"]);
+const GENERIC_FALLBACK_TITLES = new Set(["bg", "delegate", "fusion", "subagent", "bg_run", "bg_delegate", "bg_run_pi_attested"]);
 
 export interface SubagentStoreOptions {
 	cwd?: string;
@@ -73,9 +75,16 @@ function mergeSummary(existing: SubagentRunSummary, incoming: SubagentRunSummary
 
 	const finalStatus = keepExistingStatus ? existing.status : newer.status;
 	const finalActive = isActiveSubagentStatus(finalStatus);
-	const startedAt = incomingIsNewerAttempt
-		? (incoming.startedAt ?? existing.startedAt)
-		: (existing.startedAt ?? incoming.startedAt);
+	const promotingProvisional = existing.id.startsWith("tool:") && !incoming.id.startsWith("tool:");
+	const incomingEarlierAuthoritativeStart =
+		existingActive &&
+		incomingTerminal &&
+		incomingStartMs > 0 &&
+		(existingStartMs === 0 || incomingStartMs < existingStartMs);
+	const startedAt =
+		incomingIsNewerAttempt || promotingProvisional || incomingEarlierAuthoritativeStart
+			? (incoming.startedAt ?? existing.startedAt)
+			: (existing.startedAt ?? incoming.startedAt);
 	const startBoundaryMs = timestampMs(startedAt);
 	const olderEndedBeforeStart =
 		timestampMs(older.endedAt) > 0 && startBoundaryMs > 0 && timestampMs(older.endedAt) < startBoundaryMs;
@@ -238,6 +247,8 @@ export class SubagentStore {
 
 	private upsertMany(incomingList: readonly SubagentRunSummary[]): boolean {
 		let touched = false;
+		const incomingIds = new Set(incomingList.map((item) => item.id));
+		const firstMappedCalls = new Set<string>();
 		for (const incoming of incomingList) {
 			let targetId = incoming.id;
 			let merged = incoming;
@@ -250,7 +261,10 @@ export class SubagentStore {
 					}
 				}
 			} else {
-				// Promote any provisional `tool:<toolCallId>` placeholder cleanly to the real task ID.
+				// Promote any provisional `tool:<toolCallId>` placeholder cleanly to the real task ID,
+				// and drop any superseded parent run (`<parent>:<step>` or active single-call workflow parent).
+				const colonIdx = incoming.id.lastIndexOf(":");
+				const prefixParent = colonIdx > 0 ? incoming.id.slice(0, colonIdx) : undefined;
 				for (const callId of incoming.toolCallIds) {
 					const mappedId = this.taskIdByToolCallId.get(callId);
 					const provisionalId = `tool:${callId}`;
@@ -261,6 +275,22 @@ export class SubagentStore {
 						this.runsById.delete(provisional.id);
 						merged = mergeSummary(provisional, merged);
 					}
+					for (const candidate of [mappedId, prefixParent]) {
+						if (!candidate || candidate === incoming.id || candidate.startsWith("tool:") || incomingIds.has(candidate)) {
+							continue;
+						}
+						const parentRun = this.runsById.get(candidate);
+						if (!parentRun || !parentRun.toolCallIds.includes(callId)) continue;
+						const isStepChild = incoming.id.startsWith(`${candidate}:`);
+						const isSupersededMultiStepParent =
+							candidate === mappedId &&
+							parentRun.provider === "pi-subagents" &&
+							isActiveSubagentStatus(parentRun.status) &&
+							parentRun.toolCallIds.length === 1;
+						if (isStepChild || isSupersededMultiStepParent) {
+							this.runsById.delete(candidate);
+						}
+					}
 				}
 			}
 
@@ -268,7 +298,10 @@ export class SubagentStore {
 			const finalRun = existing ? mergeSummary(existing, merged) : merged;
 			this.runsById.set(finalRun.id, finalRun);
 			for (const callId of finalRun.toolCallIds) {
-				this.taskIdByToolCallId.set(callId, finalRun.id);
+				if (!firstMappedCalls.has(callId)) {
+					this.taskIdByToolCallId.set(callId, finalRun.id);
+					firstMappedCalls.add(callId);
+				}
 			}
 			touched = true;
 		}
@@ -300,14 +333,23 @@ export class SubagentStore {
 	}
 
 	refreshFromDisk(): boolean {
+		const known = [...this.runsById.values()];
 		const bgRuns = readBgTaskSummaries({
 			cwd: this.cwd,
-			knownRuns: [...this.runsById.values()],
+			knownRuns: known,
 			sessionStartedAtMs: this.sessionStartedAtMs,
 			...(this.sessionId ? { sessionId: this.sessionId } : {}),
 			scanRecentDirs: this.scanRecentBgDirs,
 		});
-		if (bgRuns.length > 0) this.upsertMany(bgRuns);
+		const piRuns = readPiSubagentDiskSummaries(known, this.cwd);
+		const diskRuns = [...bgRuns, ...piRuns];
+		if (diskRuns.length > 0) this.upsertMany(diskRuns);
+		return this.emitIfChanged();
+	}
+
+	ingestNotifyRuns(runs: readonly SubagentRunSummary[]): boolean {
+		if (runs.length === 0) return false;
+		this.upsertMany(runs);
 		return this.emitIfChanged();
 	}
 
@@ -363,10 +405,13 @@ export class SubagentStore {
 		const existing = this.runsById.get(taskId);
 		if (!existing) return undefined;
 
-		const bgDetail = readBgTaskDetail({ run: existing, cwd: this.cwd });
-		this.upsertMany([bgDetail.summary]);
+		const detail =
+			existing.provider === "pi-subagents"
+				? readPiSubagentDetail({ run: existing, cwd: this.cwd })
+				: readBgTaskDetail({ run: existing, cwd: this.cwd });
+		this.upsertMany([detail.summary]);
 		this.emitIfChanged();
-		return { ...bgDetail, summary: this.runsById.get(existing.id) ?? bgDetail.summary };
+		return { ...detail, summary: this.runsById.get(existing.id) ?? detail.summary };
 	}
 
 	private computeFingerprint(runs: readonly SubagentRunSummary[]): string {

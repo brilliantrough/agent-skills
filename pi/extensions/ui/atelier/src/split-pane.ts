@@ -256,11 +256,13 @@ export function createSplitPaneController(options: SplitPaneControllerOptions = 
 				visible: ({ width }) => observeWidth(width) && !fullscreenSidebarHidden,
 			},
 		]);
+		// SAFETY: HStack stores supplied children in order; entry 1 is the sidebar basis updated below.
 		const sidebarEntry = (splitRoot as unknown as { entries?: Array<{ basis?: number }> }).entries?.[1];
 		return { splitRoot, sidebarScrollView: sidebar, sidebarEntry };
 	};
 
 	const invalidateSplitRoots = () => {
+		// SAFETY: this symbol is installed only on the adapted Pi fullscreen renderer.
 		(tui as unknown as AdaptedTui | undefined)?.[PI_084_FULLSCREEN_LAYOUT_ADAPTER]?.originalRoot.invalidate?.();
 		fullscreenSidebarComponent?.invalidate?.();
 	};

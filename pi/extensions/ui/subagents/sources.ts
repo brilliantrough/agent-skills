@@ -8,7 +8,7 @@ import type {
 	SubagentRunSummary,
 	SubagentTimelineItem,
 } from "./types.js";
-import { isActiveSubagentStatus, isSubagentTool } from "./types.js";
+import { isActiveSubagentStatus, isSubagentAuxTool, isSubagentTool } from "./types.js";
 
 const MAX_JSONL_BYTES = 1024 * 1024;
 const MAX_ITEM_TEXT_CHARS = 8000;
@@ -64,7 +64,7 @@ export function normalizeSubagentStatus(raw: unknown, fallback: SubagentRunStatu
 	}
 	if (s === "failed" || s === "error") return "failed";
 	if (s === "cancelled" || s === "canceled" || s === "killed" || s === "stopped") return "cancelled";
-	if (s === "interrupted" || s === "aborted") return "interrupted";
+	if (s === "interrupted" || s === "aborted" || s === "paused") return "interrupted";
 	return fallback;
 }
 
@@ -289,6 +289,397 @@ export interface ToolSubagentExtraction {
 	readonly all: readonly SubagentRunSummary[];
 }
 
+function deriveStartIso(
+	startedAtRaw: unknown,
+	referenceIso: string | undefined,
+	durationMs: number | undefined,
+	fallbackIso: string | undefined,
+): string | undefined {
+	const explicit = isoFromEpochOrString(startedAtRaw);
+	if (explicit) return explicit;
+	if (referenceIso && durationMs !== undefined && durationMs > 0) {
+		const refMs = Date.parse(referenceIso);
+		if (Number.isFinite(refMs) && refMs > durationMs) {
+			return new Date(refMs - durationMs).toISOString();
+		}
+	}
+	return fallbackIso;
+}
+
+function formatPiRecentTools(source: Record<string, unknown> | undefined): { trail: string[]; current?: string } {
+	const trail: string[] = [];
+	if (source && Array.isArray(source.recentTools)) {
+		for (const item of source.recentTools) {
+			const formatted =
+				typeof item === "string"
+					? asInline(item, 80)
+					: isRecord(item) && typeof item.tool === "string"
+						? asInline(`${item.tool} ${typeof item.args === "string" ? item.args : ""}`, 80)
+						: undefined;
+			if (formatted) trail.push(formatted);
+		}
+	}
+	const curTool = source ? asNonEmptyString(source.currentTool) : undefined;
+	const curArgs = source && typeof source.currentToolArgs === "string" ? source.currentToolArgs : "";
+	const current = curTool ? asInline(`${curTool} ${curArgs}`, 80) : undefined;
+	if (current && trail[trail.length - 1] !== current) trail.push(current);
+	return { trail, current };
+}
+
+function piSubagentArgField(
+	argsObj: Record<string, unknown> | undefined,
+	stepIndex: number,
+	key: "task" | "agent",
+	fallbackKey?: "message",
+): string | undefined {
+	if (!argsObj) return undefined;
+	const list = Array.isArray(argsObj.tasks) ? argsObj.tasks : Array.isArray(argsObj.chain) ? argsObj.chain : undefined;
+	if (list && isRecord(list[stepIndex])) {
+		const stepVal = asNonEmptyString(list[stepIndex]![key]);
+		if (stepVal) return stepVal;
+	}
+	return asNonEmptyString(argsObj[key]) ?? (fallbackKey ? asNonEmptyString(argsObj[fallbackKey]) : undefined);
+}
+
+function resolvePiSubagentTask(
+	rawTask: unknown,
+	argsObj: Record<string, unknown> | undefined,
+	stepIndex: number,
+): string | undefined {
+	const raw = asNonEmptyString(rawTask);
+	if (raw && raw !== "[prompt redacted]") return raw;
+	return piSubagentArgField(argsObj, stepIndex, "task", "message");
+}
+
+function formatPiSubagentTitle(
+	sessionName: unknown,
+	agent: string | undefined,
+	taskPrompt: string | undefined,
+	fallback = "subagent",
+): string {
+	const explicit = asInline(sessionName, 72);
+	if (explicit) return explicit;
+	const snippet = asInline(taskPrompt, 48);
+	if (agent && snippet) return asInline(`${agent}: ${snippet}`, 72) ?? agent;
+	return asInline(agent, 72) ?? fallback;
+}
+
+function resolvePiResultStatus(
+	entry: Record<string, unknown>,
+	isPartial: boolean | undefined,
+	parentFailed: boolean,
+	totalResults: number,
+): SubagentRunStatus {
+	const prog = isRecord(entry.progress) ? entry.progress : undefined;
+	const progStatus = asNonEmptyString(prog?.status)?.toLowerCase();
+	if (progStatus === "running" || (isPartial === true && progStatus !== "completed" && progStatus !== "failed")) {
+		return "running";
+	}
+	if (entry.skipped === true) return "cancelled";
+	if (entry.detached === true) return "running";
+	if (asNonEmptyString(entry.stopReason) === "aborted") return "interrupted";
+	const exitCode = asFiniteNumber(entry.exitCode);
+	const hasOwnError = Boolean(asNonEmptyString(entry.error));
+	const inheritParentFailure = parentFailed && (totalResults === 1 || (exitCode === undefined && !progStatus));
+	if (inheritParentFailure || progStatus === "failed" || hasOwnError || (exitCode !== undefined && exitCode !== 0)) {
+		return "failed";
+	}
+	return "completed";
+}
+
+function extractPiSubagentRuns(input: {
+	toolCallId: string;
+	toolName: string;
+	args?: unknown;
+	isPartial?: boolean;
+	isError?: boolean;
+	result?: unknown;
+	timestamp?: string;
+}): ToolSubagentExtraction {
+	const { toolCallId, toolName, args, isPartial, result, timestamp } = input;
+	const resultObj = isRecord(result) ? result : undefined;
+	const details = isRecord(resultObj?.details) ? resultObj.details : undefined;
+	const argsObj = isRecord(args) ? args : undefined;
+	const failed = Boolean(input.isError || resultObj?.isError);
+	const lower = toolName.toLowerCase();
+
+	if (lower === "bg_wait") {
+		const completions = details && Array.isArray(details.completions) ? details.completions.filter(isRecord) : [];
+		const out: SubagentRunSummary[] = [];
+		for (const comp of completions) {
+			const runId = asNonEmptyString(comp.runId);
+			if (!runId) continue;
+			const resultsArr = Array.isArray(comp.results) ? comp.results.filter(isRecord) : [];
+			const single = resultsArr.length === 1 ? resultsArr[0] : undefined;
+			const usage = single && isRecord(single.usage) ? single.usage : undefined;
+			const artifactPaths = single && isRecord(single.artifactPaths) ? single.artifactPaths : undefined;
+			const status = normalizeSubagentStatus(comp.state, comp.success === false ? "failed" : "completed");
+			const agent = asNonEmptyString(comp.agent) ?? asNonEmptyString(single?.agent) ?? "subagent";
+			let totalCost = 0;
+			let hasCost = false;
+			let totalTurns = 0;
+			let hasTurns = false;
+			for (const r of resultsArr) {
+				if (isRecord(r.usage)) {
+					const c = asFiniteNumber(r.usage.cost);
+					if (c !== undefined) {
+						totalCost += c;
+						hasCost = true;
+					}
+					const t = asFiniteNumber(r.usage.turns);
+					if (t !== undefined) {
+						totalTurns += t;
+						hasTurns = true;
+					}
+				}
+			}
+			const errText = resultsArr.map((r) => asNonEmptyString(r.error)).find(Boolean);
+			out.push({
+				id: runId,
+				provider: "pi-subagents",
+				title: formatPiSubagentTitle(undefined, agent, undefined),
+				agent,
+				status,
+				...(asNonEmptyString(comp.mode) ? { mode: asNonEmptyString(comp.mode) } : {}),
+				...(single && asNonEmptyString(single.model) ? { model: asNonEmptyString(single.model) } : {}),
+				...(!isActiveSubagentStatus(status) && timestamp ? { endedAt: timestamp } : {}),
+				...(timestamp ? { lastActivityAt: timestamp } : {}),
+				...(hasTurns ? { turns: totalTurns } : {}),
+				...(hasCost ? { cost: totalCost } : {}),
+				...(asFiniteNumber(usage?.input) !== undefined ? { contextTokens: asFiniteNumber(usage?.input) } : {}),
+				...(asNonEmptyString(single?.sessionFile) ? { sessionPath: asNonEmptyString(single?.sessionFile) } : {}),
+				...(asNonEmptyString(artifactPaths?.outputPath)
+					? { outputPath: asNonEmptyString(artifactPaths?.outputPath) }
+					: {}),
+				...(errText ? { error: errText } : {}),
+				toolCallIds: [toolCallId],
+			});
+		}
+		return out.length > 0 ? { primary: out[0], all: out } : { all: [] };
+	}
+
+	const detailsRunId = asNonEmptyString(details?.runId);
+	const asyncDir = asNonEmptyString(details?.asyncDir);
+	const mode = asNonEmptyString(details?.mode);
+	const resultsList = details && Array.isArray(details.results) ? details.results.filter(isRecord) : [];
+	const isMultiStep =
+		mode === "parallel" ||
+		mode === "chain" ||
+		mode === "workflow" ||
+		resultsList.length > 1 ||
+		Array.isArray(argsObj?.tasks) ||
+		Array.isArray(argsObj?.chain) ||
+		argsObj?.workflow !== undefined ||
+		argsObj?.workflowScript !== undefined;
+
+	if (
+		args === undefined &&
+		details &&
+		resultsList.length === 0 &&
+		!detailsRunId &&
+		!asNonEmptyString(details.asyncId) &&
+		!asyncDir &&
+		(mode === "management" || Array.isArray(details.agents))
+	) {
+		return { all: [] };
+	}
+
+	if (resultsList.length > 0) {
+		const out: SubagentRunSummary[] = [];
+		const contentText = extractToolContentText(result);
+		const rawIndices = resultsList.map((r) => asFiniteNumber(r.index));
+		const hasUniqueIndices =
+			rawIndices.every((v) => v !== undefined) && new Set(rawIndices).size === resultsList.length;
+		for (const [idx, r] of resultsList.entries()) {
+			const stepIndex = hasUniqueIndices ? rawIndices[idx]! : idx;
+			const runId =
+				asNonEmptyString(r.runId) ??
+				(isMultiStep
+					? detailsRunId
+						? `${detailsRunId}:${stepIndex}`
+						: `tool:${toolCallId}:${stepIndex}`
+					: detailsRunId ?? `tool:${toolCallId}`);
+			const status = resolvePiResultStatus(r, isPartial, failed, resultsList.length);
+			const agent = asNonEmptyString(r.agent) ?? piSubagentArgField(argsObj, stepIndex, "agent") ?? "subagent";
+			const taskPrompt = resolvePiSubagentTask(r.task, argsObj, stepIndex);
+			const title = formatPiSubagentTitle(r.sessionName, agent, taskPrompt);
+			const prog = isRecord(r.progress) ? r.progress : undefined;
+			const progSum = isRecord(r.progressSummary) ? r.progressSummary : undefined;
+			const usage = isRecord(r.usage) ? r.usage : undefined;
+			const artifactPaths = isRecord(r.artifactPaths) ? r.artifactPaths : undefined;
+			const durationMs =
+				asFiniteNumber(progSum?.durationMs) ?? asFiniteNumber(prog?.durationMs) ?? asFiniteNumber(details?.durationMs);
+			const endedAt = !isActiveSubagentStatus(status) ? timestamp : undefined;
+			const startedAt = deriveStartIso(r.startedAt, endedAt ?? timestamp, durationMs, timestamp);
+			const lastActivityAt = endedAt ?? timestamp ?? startedAt;
+			const recent = formatPiRecentTools(prog);
+			const exitCode = asFiniteNumber(r.exitCode);
+			const lastActivity = isActiveSubagentStatus(status)
+				? recent.current ?? (asFiniteNumber(prog?.turnCount) !== undefined ? `turn ${prog?.turnCount}` : undefined)
+				: exitCode !== undefined && status !== "completed"
+					? `exit ${exitCode}`
+					: undefined;
+			const sessionPath = asNonEmptyString(r.sessionFile);
+			const outputPath =
+				asNonEmptyString(artifactPaths?.outputPath) ??
+				asNonEmptyString(r.outputFile) ??
+				asNonEmptyString(r.savedOutputPath);
+			const runArtifactDir = asNonEmptyString(r.asyncDir) ?? asyncDir;
+			const model = asNonEmptyString(r.model) ?? asNonEmptyString(r.requestedModel);
+			const effort = asNonEmptyString(r.thinking);
+			const turns = asFiniteNumber(usage?.turns) ?? asFiniteNumber(prog?.turnCount);
+			const cost = asFiniteNumber(usage?.cost);
+			const contextTokens = asFiniteNumber(usage?.input) ?? asFiniteNumber(prog?.tokens);
+			const summaryText =
+				asNonEmptyString(r.finalOutput) ??
+				(resultsList.length === 1 && !failed && !isActiveSubagentStatus(status) && contentText ? contentText : undefined);
+			const errText =
+				asNonEmptyString(r.error) ??
+				(status === "failed" && resultsList.length === 1 ? contentText || "subagent failed" : undefined);
+			out.push({
+				id: runId,
+				provider: "pi-subagents",
+				title,
+				agent,
+				status,
+				...(mode ? { mode } : {}),
+				...(model ? { model } : {}),
+				...(effort ? { effort } : {}),
+				...(taskPrompt ? { task: taskPrompt } : {}),
+				...(startedAt ? { createdAt: startedAt, startedAt } : {}),
+				...(endedAt ? { endedAt } : {}),
+				...(lastActivityAt ? { lastActivityAt } : {}),
+				...(lastActivity ? { lastActivity } : {}),
+				...(turns !== undefined ? { turns } : {}),
+				...(cost !== undefined ? { cost } : {}),
+				...(contextTokens !== undefined ? { contextTokens } : {}),
+				...(errText ? { error: errText } : {}),
+				...(summaryText ? { summary: summaryText } : {}),
+				...(outputPath ? { outputPath } : {}),
+				...(sessionPath ? { sessionPath } : {}),
+				...(runArtifactDir ? { artifactDir: runArtifactDir } : {}),
+				...(recent.trail.length > 0 ? { liveTrail: recent.trail } : {}),
+				toolCallIds: [toolCallId],
+			});
+		}
+		return { primary: out[0], all: out };
+	}
+
+	if (isSubagentAuxTool(toolName, args)) {
+		const targetRunId = detailsRunId ?? asNonEmptyString(argsObj?.id) ?? asNonEmptyString(argsObj?.runId);
+		if (!targetRunId) return { all: [] };
+		const action = asNonEmptyString(argsObj?.action);
+		const fallbackStatus: SubagentRunStatus = failed
+			? "failed"
+			: action === "stop"
+				? "cancelled"
+				: action === "interrupt"
+					? "interrupted"
+					: "running";
+		const status = normalizeSubagentStatus(details?.state ?? details?.status, fallbackStatus);
+		const contentText = extractToolContentText(result);
+		const agent = asNonEmptyString(details?.agent) ?? "subagent";
+		const run: SubagentRunSummary = {
+			id: targetRunId,
+			provider: "pi-subagents",
+			title: asInline(targetRunId, 72) ?? "subagent",
+			agent,
+			status,
+			...(asyncDir ? { artifactDir: asyncDir } : {}),
+			...(!isActiveSubagentStatus(status) && timestamp ? { endedAt: timestamp } : {}),
+			...(timestamp ? { lastActivityAt: timestamp } : {}),
+			...(failed && contentText ? { error: contentText } : !failed && contentText ? { summary: contentText } : {}),
+			toolCallIds: [toolCallId],
+		};
+		return { primary: run, all: [run] };
+	}
+
+	const asyncId = detailsRunId ?? asNonEmptyString(details?.asyncId);
+	const isAsync = Boolean(asyncDir || asNonEmptyString(details?.asyncId) || argsObj?.async === true);
+	const firstAgent =
+		piSubagentArgField(argsObj, 0, "agent") ??
+		(Array.isArray(argsObj?.tasks) ? "parallel" : Array.isArray(argsObj?.chain) ? "chain" : "subagent");
+	const firstTask = piSubagentArgField(argsObj, 0, "task", "message");
+	const title = formatPiSubagentTitle(details?.sessionName, firstAgent, firstTask);
+	const inferredMode =
+		mode ??
+		(argsObj?.async === true
+			? "async"
+			: Array.isArray(argsObj?.tasks)
+				? "parallel"
+				: Array.isArray(argsObj?.chain)
+					? "chain"
+					: "single");
+	const status: SubagentRunStatus = failed
+		? "failed"
+		: isAsync
+			? normalizeSubagentStatus(details?.state ?? details?.status, "running")
+			: isPartial === false
+				? "completed"
+				: "running";
+	const contentText = extractToolContentText(result);
+	const run: SubagentRunSummary = {
+		id: isAsync || !isMultiStep || isPartial === false ? asyncId ?? `tool:${toolCallId}` : `tool:${toolCallId}`,
+		provider: "pi-subagents",
+		title,
+		agent: firstAgent,
+		status,
+		mode: inferredMode,
+		...(firstTask ? { task: firstTask } : {}),
+		...(timestamp ? { createdAt: timestamp, startedAt: timestamp, lastActivityAt: timestamp } : {}),
+		...(!isActiveSubagentStatus(status) && timestamp ? { endedAt: timestamp } : {}),
+		...(asyncDir ? { artifactDir: asyncDir } : {}),
+		...(failed
+			? { error: contentText || "subagent failed" }
+			: !isAsync && isPartial === false && contentText
+				? { summary: contentText }
+				: {}),
+		toolCallIds: [toolCallId],
+	};
+	return { primary: run, all: [run] };
+}
+
+export function extractSubagentNotifyRuns(details: unknown, timestamp?: string): SubagentRunSummary[] {
+	if (!isRecord(details) || !Array.isArray(details.runs)) return [];
+	const out: SubagentRunSummary[] = [];
+	for (const entry of details.runs) {
+		if (!isRecord(entry)) continue;
+		const runId = asNonEmptyString(entry.runId) ?? asNonEmptyString(entry.workflowRunId);
+		if (!runId) continue;
+		const agent = asNonEmptyString(entry.agent) ?? "subagent";
+		const status = normalizeSubagentStatus(entry.status, "completed");
+		const durationMs = asFiniteNumber(entry.durationMs);
+		const endedAt = !isActiveSubagentStatus(status) ? timestamp : undefined;
+		const startedAt = deriveStartIso(undefined, endedAt ?? timestamp, durationMs, undefined);
+		const sessionPath =
+			entry.sessionLabel === "Session file" ? asNonEmptyString(entry.sessionValue) : undefined;
+		const asyncDir = asNonEmptyString(entry.asyncDir);
+		const childOutputs = Array.isArray(entry.childOutputs) ? entry.childOutputs.filter(isRecord) : [];
+		const singleOutput = childOutputs.length === 1 ? childOutputs[0] : undefined;
+		const outputPath =
+			asNonEmptyString(singleOutput?.savedOutputPath) ?? asNonEmptyString(singleOutput?.outputArtifactPath);
+		const errText = childOutputs.map((child) => asNonEmptyString(child.error)).find(Boolean);
+		const summaryText = asNonEmptyString(entry.resultPreview);
+		out.push({
+			id: runId,
+			provider: "pi-subagents",
+			title: formatPiSubagentTitle(undefined, agent, undefined),
+			agent,
+			status,
+			...(startedAt ? { createdAt: startedAt, startedAt } : {}),
+			...(endedAt ? { endedAt } : {}),
+			...(timestamp ? { lastActivityAt: timestamp } : {}),
+			...(summaryText ? { summary: summaryText } : {}),
+			...(errText ? { error: errText } : {}),
+			...(sessionPath ? { sessionPath } : {}),
+			...(outputPath ? { outputPath } : {}),
+			...(asyncDir ? { artifactDir: asyncDir } : {}),
+			toolCallIds: [],
+		});
+	}
+	return out;
+}
+
 export function extractSubagentFromTool(input: {
 	toolCallId: string;
 	toolName: string;
@@ -299,8 +690,11 @@ export function extractSubagentFromTool(input: {
 	timestamp?: string;
 }): ToolSubagentExtraction {
 	const { toolCallId, toolName, args, isPartial, isError, result, timestamp } = input;
-	if (!isSubagentTool(toolName)) return { all: [] };
+	if (!isSubagentTool(toolName, args)) return { all: [] };
 	const lower = toolName.toLowerCase();
+	if (lower === "subagent" || lower === "bg_wait") {
+		return extractPiSubagentRuns(input);
+	}
 	const resultObj = isRecord(result) ? result : undefined;
 	const details = isRecord(resultObj?.details) ? resultObj.details : undefined;
 	const argsObj = isRecord(args) ? args : undefined;
@@ -440,28 +834,45 @@ export function extractSubagentFromTool(input: {
 
 export function extractSessionSubagents(entries: readonly unknown[]): SubagentRunSummary[] {
 	const callById = new Map<string, { toolName: string; args?: unknown; timestamp?: string }>();
+	const ignoredCallIds = new Set<string>();
 	const out: SubagentRunSummary[] = [];
 
 	for (const rawEntry of entries) {
 		if (!isRecord(rawEntry)) continue;
 		const entryTs = asNonEmptyString(rawEntry.timestamp);
+		if (rawEntry.type === "custom_message" && rawEntry.customType === "subagent-notify") {
+			out.push(...extractSubagentNotifyRuns(rawEntry.details, entryTs));
+			continue;
+		}
 		if (rawEntry.type !== "message" || !isRecord(rawEntry.message)) continue;
 		const msg = rawEntry.message;
+		if (msg.role === "custom" && msg.customType === "subagent-notify") {
+			out.push(...extractSubagentNotifyRuns(msg.details, entryTs ?? isoFromEpochOrString(msg.timestamp)));
+			continue;
+		}
 		if (msg.role === "assistant" && Array.isArray(msg.content)) {
 			for (const part of msg.content) {
 				if (!isRecord(part) || part.type !== "toolCall") continue;
 				const id = asNonEmptyString(part.id);
 				const name = asNonEmptyString(part.name);
-				if (!id || !name || !isSubagentTool(name)) continue;
+				if (!id || !name) continue;
+				if (!isSubagentTool(name, part.arguments)) {
+					if (name.toLowerCase() === "subagent") ignoredCallIds.add(id);
+					continue;
+				}
 				callById.set(id, { toolName: name, args: part.arguments, timestamp: entryTs });
 			}
 			continue;
 		}
 		if (msg.role === "toolResult") {
 			const toolCallId = asNonEmptyString(msg.toolCallId);
+			if (toolCallId && ignoredCallIds.has(toolCallId)) {
+				ignoredCallIds.delete(toolCallId);
+				continue;
+			}
 			const meta = toolCallId ? callById.get(toolCallId) : undefined;
 			const toolName = asNonEmptyString(msg.toolName) ?? meta?.toolName;
-			if (!toolCallId || !toolName || !isSubagentTool(toolName)) continue;
+			if (!toolCallId || !toolName || !isSubagentTool(toolName, meta?.args)) continue;
 			const extracted = extractSubagentFromTool({
 				toolCallId,
 				toolName,
@@ -873,4 +1284,169 @@ export function readBgTaskDetail(options: {
 	}
 	if (summary.error) items.push({ kind: "error", text: boundText(summary.error) });
 	return { summary, items, sourceLabel: summary.outputPath ? "bg:output" : "memory" };
+}
+
+function parsePiStatusSummary(run: SubagentRunSummary, statusJson: Record<string, unknown>): SubagentRunSummary {
+	const steps = Array.isArray(statusJson.steps) ? statusJson.steps.filter(isRecord) : [];
+	const firstStep = steps[0];
+	const activeStep = steps.find((step) => step.status === "running") ?? firstStep;
+	const status = normalizeSubagentStatus(statusJson.state, run.status);
+	const agent = asNonEmptyString(firstStep?.agent) ?? run.agent;
+	const title = formatPiSubagentTitle(firstStep?.sessionName, agent, run.task, run.title);
+	const startedAt = isoFromEpochOrString(statusJson.startedAt) ?? run.startedAt;
+	const endedAt = !isActiveSubagentStatus(status)
+		? isoFromEpochOrString(statusJson.endedAt) ?? isoFromEpochOrString(statusJson.lastUpdate) ?? run.endedAt
+		: undefined;
+	const lastActivityAt =
+		isoFromEpochOrString(statusJson.lastUpdate) ?? endedAt ?? startedAt ?? run.lastActivityAt;
+	const recent = formatPiRecentTools(activeStep);
+	const lastActivity = isActiveSubagentStatus(status)
+		? recent.current ?? (asFiniteNumber(activeStep?.turnCount) !== undefined ? `turn ${activeStep?.turnCount}` : undefined)
+		: undefined;
+	let totalTurns = 0;
+	let hasTurns = false;
+	for (const step of steps) {
+		const t = asFiniteNumber(step.turnCount);
+		if (t !== undefined) {
+			totalTurns += t;
+			hasTurns = true;
+		}
+	}
+	const singleStep = steps.length === 1 ? firstStep : undefined;
+	const sessionPath = asNonEmptyString(singleStep?.sessionFile) ?? run.sessionPath;
+	const outputPath = asNonEmptyString(singleStep?.outputFile) ?? run.outputPath;
+	const model = asNonEmptyString(activeStep?.model) ?? asNonEmptyString(activeStep?.requestedModel) ?? run.model;
+	const effort = asNonEmptyString(activeStep?.thinking) ?? run.effort;
+	const errText = steps.map((step) => asNonEmptyString(step.error)).find(Boolean) ?? asNonEmptyString(statusJson.error) ?? run.error;
+	return {
+		...run,
+		id: asNonEmptyString(statusJson.runId) ?? run.id,
+		provider: "pi-subagents",
+		title,
+		agent,
+		status,
+		...(asNonEmptyString(statusJson.mode) ? { mode: asNonEmptyString(statusJson.mode) } : {}),
+		...(model ? { model } : {}),
+		...(effort ? { effort } : {}),
+		...(startedAt ? { startedAt } : {}),
+		...(endedAt ? { endedAt } : {}),
+		...(lastActivityAt ? { lastActivityAt } : {}),
+		...(lastActivity ? { lastActivity } : {}),
+		...(hasTurns ? { turns: totalTurns } : {}),
+		...(errText ? { error: errText } : {}),
+		...(sessionPath ? { sessionPath } : {}),
+		...(outputPath ? { outputPath } : {}),
+		...(recent.trail.length > 0 ? { liveTrail: recent.trail } : {}),
+	};
+}
+
+function resolvePiArtifactDir(artifactDir: string | undefined, baseCwd: string): string | undefined {
+	if (!artifactDir) return undefined;
+	return isAbsolute(artifactDir) ? artifactDir : resolve(baseCwd, artifactDir);
+}
+
+export function readPiSubagentDiskSummaries(knownRuns: readonly SubagentRunSummary[], cwd: string): SubagentRunSummary[] {
+	const out: SubagentRunSummary[] = [];
+	const seenDirs = new Set<string>();
+	for (const run of knownRuns) {
+		if (run.provider !== "pi-subagents") continue;
+		const dirAbs = resolvePiArtifactDir(run.artifactDir, run.cwd ?? cwd);
+		if (!dirAbs || seenDirs.has(dirAbs)) continue;
+		seenDirs.add(dirAbs);
+		const statusJson = readJsonFileSafe(join(dirAbs, "status.json"));
+		if (!statusJson) continue;
+		out.push(parsePiStatusSummary(run, statusJson));
+	}
+	return out;
+}
+
+export function readPiSubagentDetail(options: {
+	run: SubagentRunSummary;
+	cwd: string;
+	maxLogBytes?: number;
+}): SubagentRunDetail {
+	const baseCwd = options.run.cwd ?? options.cwd;
+	const resolvePath = (p: string): string => (isAbsolute(p) ? p : resolve(baseCwd, p));
+	const dirAbs = resolvePiArtifactDir(options.run.artifactDir, baseCwd);
+	const statusJson = dirAbs ? readJsonFileSafe(join(dirAbs, "status.json")) : undefined;
+	const summary = statusJson ? parsePiStatusSummary(options.run, statusJson) : options.run;
+	const maxLogBytes = options.maxLogBytes ?? MAX_LOG_TAIL_BYTES;
+
+	if (summary.sessionPath) {
+		const sessionAbs = resolvePath(summary.sessionPath);
+		if (existsSync(sessionAbs)) {
+			try {
+				const raw = readBoundedUtf8(sessionAbs, MAX_JSONL_BYTES, false).text;
+				const items = parsePiSessionJsonl(raw);
+				if (items.length > 0) {
+					if (summary.task && !items.some((item) => item.kind === "user")) {
+						items.unshift({ kind: "user", label: "task", text: boundText(summary.task) });
+					}
+					if (summary.error && !items.some((item) => item.kind === "error")) {
+						items.push({ kind: "error", text: boundText(summary.error) });
+					}
+					return { summary, items, sourceLabel: `subagent:${basename(sessionAbs)}` };
+				}
+			} catch {
+				// Fall back below.
+			}
+		}
+	}
+
+	const items: SubagentTimelineItem[] = [];
+	let sourceLabel = "memory";
+	if (summary.task) items.push({ kind: "user", label: "task", text: boundText(summary.task) });
+	if (summary.outputPath) {
+		const outAbs = resolvePath(summary.outputPath);
+		if (existsSync(outAbs)) {
+			try {
+				const { text, truncated } = readBoundedUtf8(outAbs, maxLogBytes, true);
+				if (truncated) items.push({ kind: "status", text: `output tail (last ${Math.round(maxLogBytes / 1024)} KiB)`, severity: "info" });
+				if (text.trim()) {
+					items.push({ kind: "assistant", text: boundText(text.trimEnd(), maxLogBytes) });
+					sourceLabel = "subagent:output";
+				}
+			} catch {
+				// Ignore unreadable output file.
+			}
+		}
+	}
+	if (sourceLabel === "memory" && statusJson && Array.isArray(statusJson.steps)) {
+		const steps = statusJson.steps.filter(isRecord);
+		if (steps.length > 1) {
+			for (const [idx, step] of steps.entries()) {
+				const stepAgent = asNonEmptyString(step.agent) ?? `step ${idx + 1}`;
+				const stepStatus = asNonEmptyString(step.status) ?? "pending";
+				const stepFile = asNonEmptyString(step.outputFile);
+				let stepOutput = "";
+				if (stepFile && existsSync(resolvePath(stepFile))) {
+					try {
+						stepOutput = readBoundedUtf8(resolvePath(stepFile), maxLogBytes, true).text.trim();
+					} catch {
+						// Ignore unreadable step output.
+					}
+				}
+				items.push({
+					kind: "tool",
+					name: stepAgent,
+					...(asNonEmptyString(step.sessionName) ? { argsSummary: asInline(step.sessionName, 72) } : {}),
+					status: stepStatus === "failed" ? "failed" : stepStatus === "running" || stepStatus === "pending" ? "running" : "completed",
+					...(stepOutput ? { output: boundText(stepOutput, maxLogBytes) } : {}),
+				});
+			}
+			sourceLabel = "subagent:status";
+		}
+	}
+	if (sourceLabel === "memory" && summary.summary) {
+		items.push({ kind: "assistant", text: boundText(summary.summary) });
+	}
+	if (isActiveSubagentStatus(summary.status) && summary.liveTrail && summary.liveTrail.length > 0 && items.length <= 1) {
+		for (const step of summary.liveTrail) {
+			items.push({ kind: "status", text: step, severity: "info" });
+		}
+	}
+	if (summary.error && !items.some((item) => item.kind === "error")) {
+		items.push({ kind: "error", text: boundText(summary.error) });
+	}
+	return { summary, items, sourceLabel };
 }

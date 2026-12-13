@@ -462,14 +462,35 @@ const hasBoxChars = (s) => /[╭╮╰╯│]/.test(s);
   const compactRow = renderSubagentCompactRow(subExt.primary, "bg_delegate", {}, undefined, 50, { indent: "  " });
   const expandedRows = renderSubagentInlineExpanded(bgExt.primary, "bg_delegate", {}, undefined, true, undefined, 50);
   const auxRows = renderSubagentAuxExpanded("bg_status", subExt.primary, { content: [{ type: "text", text: "status ok" }] }, undefined, 50);
-  const allSubLines = [compactRow, ...expandedRows, ...auxRows];
+  const { isSubagentTool, isSubagentLaunchTool } = await import(pathToFileURL(join(tmpSubStage, "subagents/types.ts")).href);
+  const piLaunchExt = extractSubagentFromTool({
+    toolCallId: "pi-tr-1",
+    toolName: "subagent",
+    args: { agent: "explore", task: "定位入口" },
+    isPartial: false,
+    result: { details: { mode: "single", runId: "pi-tr-run-1", results: [{ index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, finalOutput: "ok" }] } },
+  });
+  const piMgmtIgnored = extractSubagentFromTool({
+    toolCallId: "pi-tr-list",
+    toolName: "subagent",
+    args: { action: "list" },
+    isPartial: false,
+    result: { details: { mode: "management", agents: [] } },
+  });
+  const piCompactRow = renderSubagentCompactRow(piLaunchExt.primary, "subagent", { agent: "explore", task: "定位入口" }, undefined, 50, { indent: "  " });
+  const allSubLines = [compactRow, piCompactRow, ...expandedRows, ...auxRows];
   check(
-    "Subagent 提取、无边框卡片行宽 <= width 且 padDisplayWidth 按终端列数对齐",
+    "Subagent 提取、无边框卡片行宽 <= width 且 padDisplayWidth 按终端列数对齐（含 pi-subagents 与管理 action 过滤）",
     subExt.primary?.id === "subtask_exp_1" &&
       bgExt.primary?.provider === "bg-delegate" &&
+      piLaunchExt.primary?.provider === "pi-subagents" &&
+      piCompactRow.includes("[查看 ↗]") &&
+      !isSubagentTool("subagent", { action: "list" }) &&
+      !isSubagentLaunchTool("subagent", { action: "list" }) &&
+      piMgmtIgnored.all.length === 0 &&
       displayWidth(padded) === 8 &&
       allSubLines.every((l) => displayWidth(l) <= 50 && !hasBoxChars(l)),
-    JSON.stringify({ paddedWidth: displayWidth(padded), compactRow, subId: subExt.primary?.id }),
+    JSON.stringify({ paddedWidth: displayWidth(padded), compactRow, piCompactRow, subId: subExt.primary?.id }),
   );
 
   const { sanitizeTerminalText } = stateMod;

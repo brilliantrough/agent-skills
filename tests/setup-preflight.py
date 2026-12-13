@@ -1318,11 +1318,15 @@ def check_pi_role_deployment():
     pi = script.read_text(encoding="utf-8")
     start = pi.index("\n", pi.index('  deploy_file "$RAW/pi/keybindings.json"'))
     end = pi.index('  if pkg_installed npm:pi-subagents-j0k3r; then\n    echo "跳过: 仍登记旧子代理插件', start)
-    body = "\n".join(function(script, name)[0] for name in ("npath", "rpath", "pkg_installed", "deploy_staged_file", "migrate_legacy_agent_frontmatter")) + pi[start:end]
+    body = "\n".join(function(script, name)[0] for name in (
+        "npath", "rpath", "pkg_installed", "merge_cfg", "deploy_staged_file", "migrate_legacy_agent_frontmatter",
+    )) + pi[start:end]
     with tempfile.TemporaryDirectory(prefix="setup-pi-agents-") as d:
         tmp = pathlib.Path(d)
         templates = tmp / "templates"
         shutil.copytree(ROOT / "templates/pi/agents", templates / "pi/agents")
+        shutil.copyfile(ROOT / "templates/pi/subagent.json", templates / "pi/subagent.json")
+        widget = tmp / "home/extensions/subagent/config.json"
         files = tmp / "home/agents"
         files.mkdir(parents=True)
         # 只登记新子代理包：角色部署段据此按新插件改写旧 frontmatter；旧包仍在时门控关闭
@@ -1356,12 +1360,17 @@ def check_pi_role_deployment():
         migrated = run()
         assert migrated.returncode == 0, migrated.stdout + migrated.stderr
         assert explore.read_bytes() == new_explore and general.read_bytes() == new_general
+        assert json.loads(widget.read_bytes()) == {"asyncWidgetCollapsed": True}
+        widget.write_bytes(b'{"fleetView":false}')
         backup, = files.glob("explore.md.bak-*")
         assert backup.read_bytes() == old_explore
         # general 的旧插件模板同样整文件迁移（靠 legacy_sed 反推识别），备份保留旧内容
         general.write_bytes(old_general)
         migrated_general = run()
         assert migrated_general.returncode == 0 and general.read_bytes() == new_general, migrated_general.stdout + migrated_general.stderr
+        assert json.loads(widget.read_bytes()) == {"asyncWidgetCollapsed": True, "fleetView": False}
+        expanded = b'{"asyncWidgetCollapsed":false}'
+        widget.write_bytes(expanded)
         general_backup, = list(files.glob("general.md.bak-*"))
         assert general_backup.read_bytes() == old_general
         # 本机定制的旧模型变体（正文多一行）：模板不覆盖，但受管字段要补齐——缺 advertise 就补 true，正文原样保留并留备份
@@ -1375,6 +1384,10 @@ def check_pi_role_deployment():
         edits_head, edits_sep, edits_body = edits.partition(b"\n---\n")
         assert general.read_bytes() == edits_head + b"\nadvertise: true" + edits_sep + edits_body, "只补 advertise，正文原样保留"
         assert explore.stat().st_mtime_ns == mtime
+        assert widget.read_bytes() == expanded, "保留用户显式展开偏好"
+        widget.write_bytes(b'[]')
+        assert run().returncode != 0 and widget.read_bytes() == b'[]', "非对象配置必须保留并报错"
+        widget.unlink()
         edits_backup, = list(files.glob("general.md.bak-*"))
         assert edits_backup.read_bytes() == edits
         (templates / "pi/agents/explore.md").unlink()
@@ -1390,6 +1403,7 @@ def check_pi_role_deployment():
         settings.write_text(json.dumps({"packages": ["npm:pi-subagents", "npm:pi-subagents-j0k3r"]}), encoding="utf-8")
         old_pkg = run()
         assert old_pkg.returncode == 0 and "保留本机自定义" in old_pkg.stdout and general.read_bytes() == legacy, old_pkg.stdout + old_pkg.stderr
+        assert not widget.exists(), "旧插件仍登记或跳过写配置时不部署异步组件偏好"
         settings.write_text(json.dumps({"packages": ["npm:pi-subagents"]}), encoding="utf-8")
         rewritten = run()
         rewritten_bytes = general.read_bytes()
@@ -2586,7 +2600,8 @@ def check_playwright_cli_module():
                 answered = True
     finally:
         os.close(master)
-    pty_out = pty_proc.stdout.read().decode("utf-8")
+    pty_output, _ = pty_proc.communicate(timeout=5)
+    pty_out = (pty_output or b"").decode("utf-8")
     assert pty_proc.wait(timeout=5) == 0, buf.decode("utf-8", "replace")
     prompt_text = buf.decode("utf-8", "replace")
     assert "playwright-cli" in prompt_text

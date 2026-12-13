@@ -79,10 +79,6 @@ export class AtelierRuntime {
 	#enabled: boolean;
 	#lastWorkspaceData: WorkspacePulseData | undefined;
 	#state: AtelierState;
-	#subagentRefresh: Promise<void> | undefined;
-	#subagentRefreshTimer: ReturnType<typeof setTimeout> | undefined;
-	#subagentDirty = false;
-	#subagentEntries: readonly unknown[] = [];
 	#subagentAbort = new AbortController();
 	#subagentUnsubscribe: (() => void) | undefined;
 
@@ -122,15 +118,13 @@ export class AtelierRuntime {
 				this.#pi.events.on(channel, (data: unknown) => {
 					if (!this.#isLiveAndTrusted()) return;
 					if (
-						!isSubagentUsageEventForSession(
+						isSubagentUsageEventForSession(
 							data,
 							this.#ctx.sessionManager.getEntries(),
 							this.#subagentSessionIdentity(),
 						)
 					)
-						return;
-					if ((data as { sessionId?: unknown }).sessionId === undefined) this.#scheduleSubagentRefresh();
-					else this.observeSubagentMetadata(data);
+						this.observeSubagentMetadata(data);
 				}),
 		);
 		this.#subagentUnsubscribe = () => {
@@ -159,17 +153,6 @@ export class AtelierRuntime {
 				return;
 			}
 		}
-		this.#scheduleSubagentRefresh();
-	}
-
-	#scheduleSubagentRefresh(delay = 100): void {
-		if (!this.#subagentRefreshTimer) {
-			this.#subagentRefreshTimer = setTimeout(() => {
-				this.#subagentRefreshTimer = undefined;
-				void this.refreshSubagentUsage();
-			}, delay);
-			this.#subagentRefreshTimer.unref();
-		}
 	}
 
 	/** Suspend producers without losing the session's small activity/configuration state. */
@@ -179,8 +162,6 @@ export class AtelierRuntime {
 		this.#workspacePulseRefresh.setEnabled(enabled);
 		if (!enabled) {
 			this.#subagentAbort.abort();
-			clearTimeout(this.#subagentRefreshTimer);
-			this.#subagentRefreshTimer = undefined;
 			return;
 		}
 		this.#subagentAbort = new AbortController();
@@ -303,7 +284,6 @@ export class AtelierRuntime {
 			}),
 		};
 		this.#invalidate();
-		void this.refreshSubagentUsage(entries);
 	}
 
 	#subagentSessionIdentity(): { sessionFile?: string; sessionId?: string } {
@@ -312,41 +292,16 @@ export class AtelierRuntime {
 		return { ...(sessionFile ? { sessionFile } : {}), ...(sessionId ? { sessionId } : {}) };
 	}
 
-	/** Serialized accounting reads; active background work refreshes until it settles. */
-	async refreshSubagentUsage(entries?: readonly unknown[]): Promise<void> {
+	async loadSubagentUsage() {
 		if (!this.#isLiveAndTrusted()) return;
-		clearTimeout(this.#subagentRefreshTimer);
-		this.#subagentRefreshTimer = undefined;
-		this.#subagentEntries = entries ?? this.#ctx.sessionManager.getEntries();
-		this.#subagentDirty = true;
-		if (this.#subagentRefresh) return this.#subagentRefresh;
-		this.#subagentRefresh = (async () => {
-			while (this.#subagentDirty && this.#isLiveAndTrusted()) {
-				this.#subagentDirty = false;
-				const signal = this.#subagentAbort.signal;
-				const session = this.#subagentSessionIdentity();
-				try {
-					const subagentUsage = await readSubagentUsage({
-						entries: this.#subagentEntries,
-						cwd: this.#ctx.cwd,
-						...session,
-						signal,
-					});
-					if (!signal.aborted && this.#isLiveAndTrusted())
-						this.#replaceState({ ...this.#state, subagentUsage });
-				} catch {
-					if (!signal.aborted && this.#isLiveAndTrusted())
-						this.#replaceState({
-							...this.#state,
-							subagentUsage: { ...emptySubagentUsage(), unavailable: 1 },
-						});
-				}
-			}
-		})().finally(() => {
-			this.#subagentRefresh = undefined;
-			if (this.#isLiveAndTrusted() && this.#state.subagentUsage?.pending) this.#scheduleSubagentRefresh(1500);
-		});
-		return this.#subagentRefresh;
+		const { signal } = this.#subagentAbort;
+		const snapshot = await readSubagentUsage({
+			entries: this.#ctx.sessionManager.getEntries(),
+			cwd: this.#ctx.cwd,
+			...this.#subagentSessionIdentity(),
+			signal,
+		}).catch(() => ({ ...emptySubagentUsage(), unavailable: 1 }));
+		if (!signal.aborted && this.#isLiveAndTrusted()) return snapshot;
 	}
 
 	/** Workspace and subagent inspection run only for a live, enabled, trusted session. */
@@ -407,8 +362,6 @@ export class AtelierRuntime {
 	dispose(): void {
 		this.#disposed = true;
 		this.#subagentAbort.abort();
-		clearTimeout(this.#subagentRefreshTimer);
-		this.#subagentRefreshTimer = undefined;
 		this.#subagentUnsubscribe?.();
 		this.#workspacePulseRefresh.dispose();
 		this.#lastWorkspaceData = undefined;

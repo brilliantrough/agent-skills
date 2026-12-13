@@ -2,7 +2,7 @@
  * Subagent UI 模块共享契约与工具分类（零运行时依赖）。
  */
 
-export type SubagentProvider = "bg-delegate" | "bg-shell" | "bg-fusion";
+export type SubagentProvider = "pi-subagents" | "bg-delegate" | "bg-shell" | "bg-fusion";
 
 export type SubagentRunStatus =
 	| "queued"
@@ -102,18 +102,61 @@ export const SUBAGENT_AUX_TOOLS: ReadonlySet<string> = new Set([
 	"bg_status",
 	"bg_logs",
 	"bg_kill",
+	"bg_wait",
 ]);
 
-export function isSubagentLaunchTool(name: string): boolean {
-	return SUBAGENT_LAUNCH_TOOLS.has(name.toLowerCase());
+const PI_SUBAGENT_AUX_ACTIONS: ReadonlySet<string> = new Set([
+	"status",
+	"debug.run",
+	"steer",
+	"stop",
+	"interrupt",
+	"dismiss",
+]);
+
+function piSubagentActionOf(args: unknown): string | undefined {
+	if (!args || typeof args !== "object" || Array.isArray(args)) return undefined;
+	const raw = (args as { action?: unknown }).action;
+	return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
 }
 
-export function isSubagentAuxTool(name: string): boolean {
-	return SUBAGENT_AUX_TOOLS.has(name.toLowerCase());
+export function isPiSubagentLaunchArgs(args?: unknown): boolean {
+	if (args === undefined) return true;
+	if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+	const action = piSubagentActionOf(args);
+	if (action) return action === "resume";
+	const rec = args as Record<string, unknown>;
+	return (
+		typeof rec.agent === "string" ||
+		Array.isArray(rec.tasks) ||
+		Array.isArray(rec.chain) ||
+		rec.workflow !== undefined ||
+		typeof rec.workflowScript === "string" ||
+		typeof rec.resume === "string" ||
+		Object.keys(rec).length === 0
+	);
 }
 
-export function isSubagentTool(name: string): boolean {
+export function isPiSubagentAuxArgs(args?: unknown): boolean {
+	const action = piSubagentActionOf(args);
+	return Boolean(action && PI_SUBAGENT_AUX_ACTIONS.has(action));
+}
+
+export function isSubagentLaunchTool(name: string, args?: unknown): boolean {
 	const key = name.toLowerCase();
+	if (key === "subagent") return isPiSubagentLaunchArgs(args);
+	return SUBAGENT_LAUNCH_TOOLS.has(key);
+}
+
+export function isSubagentAuxTool(name: string, args?: unknown): boolean {
+	const key = name.toLowerCase();
+	if (key === "subagent") return isPiSubagentAuxArgs(args);
+	return SUBAGENT_AUX_TOOLS.has(key);
+}
+
+export function isSubagentTool(name: string, args?: unknown): boolean {
+	const key = name.toLowerCase();
+	if (key === "subagent") return isPiSubagentLaunchArgs(args) || isPiSubagentAuxArgs(args);
 	return SUBAGENT_LAUNCH_TOOLS.has(key) || SUBAGENT_AUX_TOOLS.has(key);
 }
 
@@ -126,10 +169,11 @@ export function isBackgroundShellProvider(provider: SubagentProvider): boolean {
 }
 
 export interface SubagentTranscriptBridge {
-	isSubagentTool(name: string): boolean;
-	isLaunchTool(name: string): boolean;
+	isSubagentTool(name: string, args?: unknown): boolean;
+	isLaunchTool(name: string, args?: unknown): boolean;
 	subscribe(listener: () => void): () => void;
 	resolveForCall(toolCallId: string, toolName: string, args?: unknown, result?: unknown): SubagentRunSummary | undefined;
+	ingestNotifyDetails?(details: unknown, timestamp?: string): readonly SubagentRunSummary[];
 	openViewer(target: SubagentInspectTarget | string): Promise<void>;
 	renderCompactRow(
 		run: SubagentRunSummary | undefined,

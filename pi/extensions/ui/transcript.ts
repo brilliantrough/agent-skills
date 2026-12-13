@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import {
 	AssistantMessageComponent,
+	CustomMessageComponent,
 	getAgentDir,
 	type ExtensionAPI,
 	type ExtensionContext,
@@ -392,6 +393,7 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 		}
 	>();
 	const errorDisclosureRows = new WeakMap<object, { startRow: number; endRow: number }>();
+	const notifyBarsByComponent = new WeakMap<object, ComponentLike>();
 	const componentHitTests = new WeakMap<object, (localY: number) => boolean>();
 	let expandedErrorRuns = new WeakSet<object>();
 	const assistantSeen = new WeakSet<object>();
@@ -468,7 +470,7 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 		const subagentRows = new Map<number, SubagentInspectTarget>();
 		if (!subagents) return subagentRows;
 		for (const gItem of group.items) {
-			if (!subagents.isLaunchTool(gItem.toolName)) continue;
+			if (!subagents.isLaunchTool(gItem.toolName, gItem.args)) continue;
 			const run = subagents.resolveForCall(gItem.toolCallId, gItem.toolName, gItem.args);
 			subagentRows.set(out.length, { taskId: run?.id, toolCallId: gItem.toolCallId });
 			out.push(
@@ -716,7 +718,7 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 		if (!subagents) return;
 		for (const grp of timeline.getAllGroups()) {
 			for (const item of grp.items) {
-				if (subagents.isSubagentTool(item.toolName)) subagentCallIds.add(item.toolCallId);
+				if (subagents.isSubagentTool(item.toolName, item.args)) subagentCallIds.add(item.toolCallId);
 			}
 		}
 	};
@@ -904,6 +906,70 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 
 	const installAssistantPatches = () => {
 		removePatches();
+		const customProto = CustomMessageComponent?.prototype as unknown as Record<string, unknown> | undefined;
+		if (customProto && typeof customProto.rebuild === "function") {
+			patchCleanups.push(
+				installPrototypePatch(
+					customProto,
+					"rebuild",
+					"transcript-subagent-notify",
+					({ predecessor, receiver, args }) => {
+						const res = predecessor.apply(receiver, args);
+						const rec = receiver as {
+							message?: { customType?: unknown; details?: unknown; timestamp?: unknown };
+							timestamp?: unknown;
+							addChild?: (child: unknown) => void;
+							removeChild?: (child: unknown) => void;
+						};
+						const prevBar = notifyBarsByComponent.get(receiver);
+						if (prevBar) {
+							notifyBarsByComponent.delete(receiver);
+							rec.removeChild?.(prevBar);
+						}
+						if (!tuiActive || !subagents || rec.message?.customType !== "subagent-notify") {
+							return res;
+						}
+						const rawTs = rec.message.timestamp ?? rec.timestamp;
+						const tsIso =
+							typeof rawTs === "number" && Number.isFinite(rawTs) && rawTs > 0
+								? new Date(rawTs).toISOString()
+								: typeof rawTs === "string" && rawTs.trim()
+									? rawTs.trim()
+									: undefined;
+						const runs = subagents.ingestNotifyDetails?.(rec.message.details, tsIso) ?? [];
+						if (runs.length === 0 || typeof rec.addChild !== "function") return res;
+						const notifyBar: ComponentLike = {
+							invalidate() {},
+							render: (width: number) => {
+								const safeW = Math.max(8, width);
+								const theme = activeCtx?.ui?.theme;
+								return runs.map((run) =>
+									subagents.renderCompactRow(run, "subagent", {}, theme as SubagentThemeLike | undefined, safeW, {
+										indent: "  ",
+										includeInspectHint: true,
+									}),
+								);
+							},
+							handleMouse(event: unknown) {
+								const ev = event as MouseEventLike | undefined;
+								if (!isLeftMouseEvent(ev) || ev?.y === undefined || ev.y < 0 || ev.y >= runs.length) return undefined;
+								if (ev.type === "press") return { handled: true };
+								if (ev.type === "click") {
+									const targetRun = runs[ev.y];
+									if (targetRun) void subagents.openViewer({ taskId: targetRun.id });
+									return { handled: true };
+								}
+								return undefined;
+							},
+						};
+						componentHitTests.set(notifyBar, (localY) => localY >= 0 && localY < runs.length);
+						notifyBarsByComponent.set(receiver, notifyBar);
+						rec.addChild(notifyBar);
+						return res;
+					},
+				),
+			);
+		}
 		const proto = AssistantMessageComponent.prototype as unknown as Record<string, unknown>;
 		if (!proto || typeof proto.updateContent !== "function" || typeof proto.render !== "function") return;
 
@@ -1564,8 +1630,8 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 		nextComponent?: ComponentLike,
 		callTheme?: unknown,
 	): ComponentLike => {
-		const isSubagent = Boolean(subagents?.isSubagentTool(toolName));
-		const isSubagentLaunch = Boolean(isSubagent && subagents?.isLaunchTool(toolName));
+		const isSubagent = Boolean(subagents?.isSubagentTool(toolName, args));
+		const isSubagentLaunch = Boolean(isSubagent && subagents?.isLaunchTool(toolName, args));
 		if (isSubagent) subagentCallIds.add(toolCallId);
 		const itemGroup = syncGroupOnToolUpsert({ toolCallId, toolName, args }, toolCallId);
 		if (itemGroup) registerInvalidator(itemGroup.id, toolCallId, contextInvalidate);
@@ -1802,8 +1868,6 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 	pi.registerToolRenderer((toolName, next): ToolRenderers | undefined => {
 		const upstream = next();
 		if (hostPhase === "inactive") return upstream;
-		const isSubagent = Boolean(subagents?.isSubagentTool(toolName));
-		const isSubagentLaunch = Boolean(isSubagent && subagents?.isLaunchTool(toolName));
 		return {
 			renderShell: "self",
 			renderCall(args, theme, context) {
@@ -1817,6 +1881,7 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 				};
 				const toolCallId = ctxRecord.toolCallId ?? `call:${toolName}`;
 				const expandedByHost = Boolean(ctxRecord.expanded);
+				const isSubagent = Boolean(subagents?.isSubagentTool(toolName, args));
 				syncHostExpansionTransition(toolCallId, expandedByHost);
 				let nextComp: ComponentLike | undefined;
 				if (expandedByHost && upstream?.renderCall && !isSubagent) {
@@ -1858,7 +1923,6 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 				};
 				const toolCallId = ctxRecord.toolCallId ?? `call:${toolName}`;
 				allToolInvalidators.set(toolCallId, () => ctxRecord.invalidate?.());
-				if (isSubagent) subagentCallIds.add(toolCallId);
 				const isError = Boolean(ctxRecord.isError || (result as { isError?: boolean })?.isError);
 				syncGroupOnToolUpsert({
 					toolCallId,
@@ -1871,6 +1935,10 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 				}, toolCallId);
 				const group = timeline.getGroupForCall(toolCallId);
 				const item = group?.items.find((candidate) => candidate.toolCallId === toolCallId);
+				const effectiveArgs = ctxRecord.args ?? item?.args;
+				const isSubagent = Boolean(subagents?.isSubagentTool(toolName, effectiveArgs));
+				const isSubagentLaunch = Boolean(isSubagent && subagents?.isLaunchTool(toolName, effectiveArgs));
+				if (isSubagent) subagentCallIds.add(toolCallId);
 				const expandedByHost = Boolean(options.expanded || ctxRecord.expanded);
 				const resDetails = (result as { details?: { calls?: unknown } } | undefined)?.details;
 				if (resDetails && Array.isArray(resDetails.calls) && nestedTools.count(toolCallId) === 0) {
@@ -2103,9 +2171,9 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 			});
 		}
 
-		if (item && subagents?.isSubagentTool(item.toolName)) {
+		if (item && subagents?.isSubagentTool(item.toolName, item.args)) {
 			upstreamResultComponents.delete(toolCallId);
-			const isLaunch = subagents.isLaunchTool(item.toolName);
+			const isLaunch = subagents.isLaunchTool(item.toolName, item.args);
 			return wrapResultComponent({
 				invalidate() {},
 				handleMouse: (event: unknown) => handleResultMouse(undefined, event) as undefined,
@@ -2376,7 +2444,10 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 				isPartial: true,
 				result: ev.partialResult as never,
 			});
-			if (subagents?.isSubagentTool(ev.toolName)) {
+			const resolvedArgs =
+				ev.args ??
+				timeline.getGroupForCall(ev.toolCallId)?.items.find((candidate) => candidate.toolCallId === ev.toolCallId)?.args;
+			if (subagents?.isSubagentTool(ev.toolName, resolvedArgs)) {
 				const grp = timeline.getGroupForCall(ev.toolCallId);
 				if (grp) invalidateGroup(grp.id);
 				else invalidateTool(ev.toolCallId);

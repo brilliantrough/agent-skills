@@ -2018,6 +2018,10 @@ try {
   const subHarness = createMockPi();
   uiFactory(subHarness.api);
   const subCtx = makeCtx("tui");
+  const origAppendCustom = (customType, content, display, details) => {
+    subCtx.branch.push({ type: "custom_message", customType, content, display, details, timestamp: new Date().toISOString() });
+  };
+  subCtx.sessionManager.appendCustomMessageEntry = origAppendCustom;
   const openedOverlays = [];
   let sidebarOverlayComp = null;
   subCtx.ui.custom = (factory, opts) => {
@@ -2159,9 +2163,151 @@ try {
   tcSub1.setExpanded(false);
   const cleanAfterBgDone = tcSub1.render(90).map(stripAnsi);
 
+  // pi-subagents 工具动态判别：action="list" 走普通工具渲染，launch call 走 Subagent 卡片与查看器
+  const piSubRenderer = subHarness.resolveToolRenderer("subagent", {
+    renderShell: "default",
+    renderResult: () => ({ render: () => ["normal list output"], invalidate() {} }),
+  });
+  const piListMsg = {
+    role: "assistant",
+    id: "pi-sub-list-msg",
+    timestamp: 10003,
+    content: [{ type: "toolCall", id: "pi-sub-list-1", name: "subagent", arguments: { action: "list" } }],
+  };
+  const piListRes = {
+    role: "toolResult",
+    toolCallId: "pi-sub-list-1",
+    toolName: "subagent",
+    isError: false,
+    content: [{ type: "text", text: "Agents: explore" }],
+    details: { mode: "management", agents: [] },
+  };
+  const piLaunchMsg = {
+    role: "assistant",
+    id: "pi-sub-launch-msg",
+    timestamp: 10004,
+    content: [{ type: "toolCall", id: "pi-sub-launch-1", name: "subagent", arguments: { agent: "explore", task: "排查主机 subagent", async: false } }],
+  };
+  const piLaunchRes = {
+    role: "toolResult",
+    toolCallId: "pi-sub-launch-1",
+    toolName: "subagent",
+    isError: false,
+    content: [{ type: "text", text: "已定位主机路径" }],
+    details: {
+      mode: "single",
+      runId: "pi-sub-host-1",
+      results: [{
+        index: 0,
+        agent: "explore",
+        task: "[prompt redacted]",
+        sessionName: "explore: 排查主机 subagent",
+        exitCode: 0,
+        finalOutput: "已定位主机路径",
+        model: "codex-newapi/gpt-6.1-terra",
+        progressSummary: { durationMs: 4200 },
+      }],
+    },
+  };
+  const piListErrArgs = { action: "list" };
+  const piListErrRes = {
+    role: "toolResult",
+    toolCallId: "pi-sub-list-err-1",
+    toolName: "subagent",
+    isError: true,
+    content: [{ type: "text", text: "list failed" }],
+    details: {},
+  };
+  await subHarness.emit("agent_start", {}, subCtx);
+  await subHarness.emit("message_update", { message: piListMsg }, subCtx);
+  await subHarness.emit("tool_execution_start", { toolCallId: "pi-sub-list-1", toolName: "subagent", args: piListMsg.content[0].arguments }, subCtx);
+  await subHarness.emit("tool_execution_end", { toolCallId: "pi-sub-list-1", toolName: "subagent", result: piListRes, isError: false }, subCtx);
+  await subHarness.emit("tool_execution_start", { toolCallId: "pi-sub-list-err-1", toolName: "subagent", args: piListErrArgs }, subCtx);
+  await subHarness.emit("tool_execution_end", { toolCallId: "pi-sub-list-err-1", toolName: "subagent", result: piListErrRes, isError: true }, subCtx);
+  await subHarness.emit("agent_end", {}, subCtx);
+
+  await subHarness.emit("agent_start", {}, subCtx);
+  await subHarness.emit("message_update", { message: piLaunchMsg }, subCtx);
+  await subHarness.emit("tool_execution_start", { toolCallId: "pi-sub-launch-1", toolName: "subagent", args: piLaunchMsg.content[0].arguments }, subCtx);
+  await subHarness.emit("tool_execution_end", { toolCallId: "pi-sub-launch-1", toolName: "subagent", result: piLaunchRes, isError: false }, subCtx);
+  await subHarness.emit("agent_end", {}, subCtx);
+
+  const tcPiList = new ToolExecutionComponent("subagent", "pi-sub-list-1", piListMsg.content[0].arguments, { outputPad: 0 }, piSubRenderer, fakeTcUi, workDir);
+  tcPiList.updateResult(piListRes, false);
+  const piListCompact = tcPiList.render(90).map(stripAnsi);
+  tcPiList.setExpanded(true);
+  const piListExpanded = tcPiList.render(90).map(stripAnsi);
+  const tcPiLaunch = new ToolExecutionComponent("subagent", "pi-sub-launch-1", piLaunchMsg.content[0].arguments, { outputPad: 0 }, piSubRenderer, fakeTcUi, workDir);
+  tcPiLaunch.updateResult(piLaunchRes, false);
+  const piLaunchCompact = tcPiLaunch.render(90).map(stripAnsi);
+
+  // 前台 tasks / chain（end 省略 args）：完成后不留 running 父卡
+  const piTasksArgs = { tasks: [{ agent: "explore", task: "并行任务一" }, { agent: "explore", task: "并行任务二" }] };
+  const piChainArgs = { chain: [{ agent: "explore", task: "串行步一" }, { agent: "general", task: "串行步二" }] };
+  await subHarness.emit("tool_execution_start", { toolCallId: "pi-tasks-call", toolName: "subagent", args: piTasksArgs }, subCtx);
+  await subHarness.emit("tool_execution_update", { toolCallId: "pi-tasks-call", toolName: "subagent", partialResult: { details: { mode: "parallel", runId: "host-par-1", results: [{ index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, progress: { status: "running" } }] } } }, subCtx);
+  await subHarness.emit("tool_execution_end", { toolCallId: "pi-tasks-call", toolName: "subagent", isError: false, result: { details: { mode: "parallel", runId: "host-par-1", results: [{ index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, progressSummary: { durationMs: 1200 } }, { index: 1, agent: "explore", task: "[prompt redacted]", exitCode: 0, progressSummary: { durationMs: 2100 } }] } } }, subCtx);
+
+  await subHarness.emit("tool_execution_start", { toolCallId: "pi-chain-call", toolName: "subagent", args: piChainArgs }, subCtx);
+  await subHarness.emit("tool_execution_end", { toolCallId: "pi-chain-call", toolName: "subagent", isError: false, result: { details: { mode: "chain", runId: "host-chain-1", results: [{ index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, progressSummary: { durationMs: 1100 } }, { index: 1, agent: "general", task: "[prompt redacted]", exitCode: 0, progressSummary: { durationMs: 1400 } }] } } }, subCtx);
+
+  // pi-subagents 0.90.0 real mode:"workflow" sequence (update/end omit args; children carry independent runIds)
+  await subHarness.emit("tool_execution_start", { toolCallId: "pi-wf-call", toolName: "subagent", args: piTasksArgs }, subCtx);
+  await subHarness.emit("tool_execution_update", { toolCallId: "pi-wf-call", toolName: "subagent", partialResult: { details: { mode: "workflow", runId: "host-wf-1", results: [] } } }, subCtx);
+  await subHarness.emit("tool_execution_end", { toolCallId: "pi-wf-call", toolName: "subagent", isError: false, result: { details: { mode: "workflow", runId: "host-wf-1", results: [{ runId: "host-wf-child-1", index: 0, agent: "explore", sessionName: "workflow子一", task: "[prompt redacted]", exitCode: 0, progressSummary: { durationMs: 1300 } }, { runId: "host-wf-child-2", index: 0, agent: "general", sessionName: "workflow子二", task: "[prompt redacted]", exitCode: 0, progressSummary: { durationMs: 1600 } }] } } }, subCtx);
+
+  // triggerTurn=false 的 subagent-notify（仅 appendCustomMessageEntry，无 message_end）+ CustomMessageComponent 点击直开 Viewer + paused->interrupted
+  const notifyDetails = { runs: [{ runId: "pi-notify-live-1", agent: "general", status: "paused", durationMs: 6500 }] };
+  subCtx.sessionManager.appendCustomMessageEntry("subagent-notify", "后台任务暂停", true, notifyDetails);
+  const cmNotify = new CustomMessageComponent(
+    { role: "custom", customType: "subagent-notify", content: "后台任务暂停", display: true, timestamp: Date.now(), details: notifyDetails },
+    undefined,
+    subCtx.ui.theme,
+    0,
+  );
+  const cmNotifyLines = cmNotify.render(90).map(stripAnsi);
+  const notifyInspectRow = cmNotifyLines.findIndex((l) => l.includes("[查看 ↗]") && l.includes("interrupted"));
+  if (notifyInspectRow >= 0) {
+    cmNotify.handleMouse({ type: "click", button: "left", x: 10, y: notifyInspectRow, width: 90, height: cmNotifyLines.length });
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  const notifyOverlay = openedOverlays.pop();
+  const notifyViewerLines = notifyOverlay?.comp?.render?.(110)?.map(stripAnsi) ?? [];
+  notifyOverlay?.done?.();
+  await new Promise((r) => setTimeout(r, 10));
+  const piLaunchSidebarLines = (sidebarOverlayComp?.render?.(34) ?? []).map(stripAnsi);
+
   await subHarness.emit("session_shutdown", {}, subCtx);
+  const smHookRestored = subCtx.sessionManager.appendCustomMessageEntry === origAppendCustom;
   const cleanAfterSubShutdown = allPrototypesRestored();
+
+  // 同一条异步记录：右栏只显示任务，费用曲线由 /ui usage 单独打开。
+  const asyncDir = join(workDir, "async-usage");
+  mkdirSync(asyncDir);
+  const runId = "async-usage";
+  writeFileSync(join(asyncDir, "status.json"), JSON.stringify({
+    runId, sessionId: subCtx.sessionManager.getSessionId(), state: "completed", startedAt: 1000, endedAt: 6000,
+    steps: [{ agent: "explore", sessionName: "侧栏测试", status: "completed" }],
+  }));
+  writeFileSync(join(asyncDir, "events.jsonl"), JSON.stringify({
+    type: "message_end", subagentSource: "child", subagentRunId: runId, subagentStepIndex: 0,
+    subagentAgent: "explore", observedAt: 6000, message: { role: "assistant", usage: { cost: { total: 0.25 } } },
+  }) + "\n");
+  subCtx.branch.push({ type: "message", message: { role: "toolResult", toolCallId: "async-test", toolName: "subagent",
+    details: { mode: "single", runId, asyncId: runId, asyncDir, agent: "explore" } } });
   await subHarness.emit("session_start", { reason: "resume" }, subCtx);
+  const asyncRows = sidebarOverlayComp.render(44).map(stripAnsi);
+  let graph = [];
+  subCtx.ui.custom = async (factory) => {
+    const overlay = factory(subCtx.fakeTui, subCtx.ui.theme, {}, () => {});
+    graph = overlay.render(80).map(stripAnsi);
+    overlay.handleInput("\x1b");
+  };
+  await subHarness.runCommand("ui", "usage", subCtx);
+  check("异步恢复：右栏一行任务且不显示费用图，/ui usage 保留曲线",
+    asyncRows.filter((line) => line.includes("侧栏测试")).length === 1 &&
+      !asyncRows.some((line) => /Cost per agent|expand graph/.test(line)) &&
+      graph.some((line) => line.includes("Cost per agent · 1")), JSON.stringify({ asyncRows, graph }));
   await subHarness.emit("session_shutdown", {}, subCtx);
   const cleanBeforePreBind = allPrototypesRestored();
 
@@ -2244,6 +2390,20 @@ try {
       cleanAfterSubShutdown &&
       allPrototypesRestored(),
     JSON.stringify({ cleanRow1Idx, cleanRow2Idx, overlayCount: openedOverlays.length, amSubRowIdx, subRequestRenders, cleanAfterSubShutdown, cleanBeforePreBind }),
+  );
+  check(
+    "宿主 subagent 工具按 args 动态区分：管理错误无幽灵卡、4s 时长保留、tasks/chain 零 running 残留与 notify [查看 ↗]",
+    piListCompact.every((l) => !l.includes("[查看 ↗]")) &&
+      piListExpanded.some((l) => l.includes("normal list output")) &&
+      piLaunchCompact.some((l) => l.includes("explore: 排查主机 subagent") && l.includes("4s") && l.includes("[查看 ↗]")) &&
+      piLaunchSidebarLines.some((l) => l.includes("explore: 排查主机") && l.includes("4s")) &&
+      piLaunchSidebarLines.every((l) => !l.includes("✗ subagent") && !l.includes("◐")) &&
+      notifyInspectRow >= 0 &&
+      notifyViewerLines.some((l) => l.includes("pi-notify-live-1") || l.includes("interrupted")) &&
+      smHookRestored &&
+      cleanAfterSubShutdown &&
+      allPrototypesRestored(),
+    JSON.stringify({ piListCompact, piLaunchCompact, piLaunchSidebarLines, cmNotifyLines, notifyInspectRow, notifyViewerLines: notifyViewerLines.slice(0, 4), smHookRestored }),
   );
 
   for (const [rel, pkg] of [

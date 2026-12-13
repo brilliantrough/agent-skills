@@ -63,7 +63,6 @@ import {
 } from "../src/session-recap.js";
 import { createRecapRunner, type RecapRunner } from "../src/session-recap-runner.js";
 import { AtelierRuntime, createInertAtelierState } from "../src/state.js";
-import { emptySubagentUsage } from "../src/subagent-usage.js";
 import { openSubagentUsage } from "../src/subagent-usage-view.js";
 import { errorMessage, isColorEnabled, isRecord } from "../src/text.js";
 import { reconstructTodos, todosFromDetails } from "../src/todos.js";
@@ -495,14 +494,9 @@ export default function atelierExtension(
 			ctx.ui.notify("Subagent metadata requires a trusted project", "info");
 			return;
 		}
-		await current.runtime.refreshSubagentUsage();
-		if (activeSession !== current || !enabled || !ctx.isProjectTrusted()) return;
-		await openSubagentUsage(
-			ctx,
-			current.runtime.getState().subagentUsage ?? emptySubagentUsage(),
-			current.runtime.getConfig().currencyDecimals,
-			current.overlayLifetime,
-		);
+		const usage = await current.runtime.loadSubagentUsage();
+		if (!usage || activeSession !== current || !enabled || !ctx.isProjectTrusted()) return;
+		await openSubagentUsage(ctx, usage, current.runtime.getConfig().currencyDecimals, current.overlayLifetime);
 	}
 
 	function sidebarControls(ctx: ExtensionContext, current: ActiveSession): SidebarControls {
@@ -920,7 +914,7 @@ export default function atelierExtension(
 				const current = activeSession;
 				if (!current || current.token !== token) return;
 				if (action.kind === "open-subagent") {
-					void dependencies.subagents?.openViewer(action.taskId);
+					void dependencies.subagents?.openViewer(action.taskId ?? {});
 				}
 			},
 			initialWidth: config.sidebarWidth,
@@ -1065,7 +1059,6 @@ export default function atelierExtension(
 		if (!enabled || !current) return;
 		current.todos = reconstructTodos(ctx);
 		current.sessionRecapStale = true;
-		void current.runtime.refreshSubagentUsage();
 		requestAllRenders(current);
 	});
 	pi.on("agent_start", (_event, ctx) => {
