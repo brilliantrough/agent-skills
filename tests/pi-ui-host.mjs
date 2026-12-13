@@ -509,12 +509,61 @@ try {
     JSON.stringify(retryRunning),
   );
   await harness.emit("agent_end", {}, tuiCtx);
-  const retryDone = retryComp.render(80).map(stripAnsi);
+  const originalTheme = tuiCtx.ui.theme;
+  const oneDarkTheme = themeMod.loadThemeFromPath(join(root, "pi/themes/onedark.json"));
+  tuiCtx.ui.theme = oneDarkTheme;
+  const retryDoneRaw = retryComp.render(80);
+  tuiCtx.ui.theme = originalTheme;
+  const retryDone = retryDoneRaw.map(stripAnsi);
+  const errorColor = oneDarkTheme.fg("error", "x").match(/\u001b\[[0-9;]*m/)?.[0];
+  const retryGroupHeader = retryDoneRaw.find((line) => stripAnsi(line).includes("Done ("));
   check(
-    "最终结算后组头为中性色 Done，单次失败不扩散为红色摘要",
-    retryDone.some((line) => line.includes("Done (")) && !retryDone.some((line) => line.includes("✗") || line.includes("failed")),
-    JSON.stringify(retryDone),
+    "最终结算后的 Done 组头不使用错误红色",
+    retryDone.some((line) => line.includes("Done (")) &&
+      !retryDone.some((line) => line.includes("✗") || line.includes("failed")) &&
+      Boolean(errorColor) && !retryGroupHeader?.includes(errorColor),
+    JSON.stringify({ retryDone, retryGroupHeader, errorColor }),
   );
+
+  await harness.emit("before_agent_start", { messageType: "user", prompt: "failed anchor tool" }, tuiCtx);
+  await harness.emit("agent_start", {}, tuiCtx);
+  themeMod.setThemeInstance(oneDarkTheme);
+  const failedAnchorOriginalTheme = tuiCtx.ui.theme;
+  tuiCtx.ui.theme = oneDarkTheme;
+  const failedAnchorTool = new ToolExecutionComponent(
+    "read",
+    "failed-anchor-call",
+    { path: "a.ts" },
+    { outputPad: 0 },
+    harness.resolveToolRenderer("read", undefined),
+    { requestRender() {} },
+    workDir,
+  );
+  failedAnchorTool.updateResult({ content: [{ type: "text", text: "failed" }], isError: true }, false);
+  await harness.emit("tool_execution_start", { toolCallId: "failed-anchor-call", toolName: "read", args: { path: "a.ts" } }, tuiCtx);
+  await harness.emit("tool_execution_end", { toolCallId: "failed-anchor-call", toolName: "read", result: { content: [{ type: "text", text: "failed" }] }, isError: true }, tuiCtx);
+  await harness.emit("agent_end", {}, tuiCtx);
+  const failedAnchorRaw = failedAnchorTool.render(80);
+  const failedAnchorHeader = failedAnchorRaw.find((line) => stripAnsi(line).includes("Done ("));
+  const errorBackground = oneDarkTheme.getBgAnsi("toolErrorBg");
+  const dimColor = oneDarkTheme.fg("dim", "x").match(/\u001b\[[0-9;]*m/)?.[0];
+  check(
+    "失败工具作为组锚点时 Done 组头保持中性色",
+    Boolean(failedAnchorHeader) && Boolean(dimColor) && failedAnchorHeader?.includes(dimColor) &&
+      !failedAnchorHeader?.includes(errorColor) &&
+      Boolean(errorBackground) && !failedAnchorHeader?.includes(errorBackground),
+    JSON.stringify({ failedAnchorHeader, errorColor, errorBackground }),
+  );
+  failedAnchorTool.handleMouse({ type: "click", x: 0, y: 1, width: 80, height: 4, button: "left" });
+  const failedAnchorExpanded = failedAnchorTool.render(80);
+  const failedToolRow = failedAnchorExpanded.find((line) => stripAnsi(line).includes("Read a.ts"));
+  check(
+    "展开后失败仍只在对应工具行显示红色",
+    Boolean(failedToolRow) && stripAnsi(failedToolRow).includes("✗") && failedToolRow.includes(errorColor),
+    JSON.stringify(failedToolRow),
+  );
+  tuiCtx.ui.theme = failedAnchorOriginalTheme;
+  themeMod.initTheme(undefined, false);
 
   await harness.emit("before_agent_start", { messageType: "user", prompt: "compact and continue" }, tuiCtx);
   await harness.emit("agent_start", {}, tuiCtx);
