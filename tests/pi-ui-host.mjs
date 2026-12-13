@@ -223,9 +223,12 @@ function createMockPi() {
     },
   };
 
-  const emit = async (event, payload, ctx) => {
+  const emit = async (event, payload, ctx, { settleAgentEnd = true } = {}) => {
     for (const fn of handlers.get(event) ?? []) {
       await fn(payload, ctx);
+    }
+    if (event === "agent_end" && settleAgentEnd) {
+      await emit("agent_settled", { type: "agent_settled", aborted: Boolean(payload?.aborted) }, ctx);
     }
   };
 
@@ -467,6 +470,114 @@ try {
   msgComp.setHideThinkingBlock(true);
   const rAfterRoundtrip = msgComp.render(80).map(stripAnsi);
   check("Ctrl+T 往返切换后旧单条展开覆盖自动清理", rAfterRoundtrip.some((l) => l.includes("◇ Thought (3 lines) ▸")) && !rAfterRoundtrip.some((l) => l.includes("  first step")), JSON.stringify(rAfterRoundtrip));
+
+  // Retry/queued recovery must keep the same activity group live across low-level agent_end.
+  await harness.emit("before_agent_start", { messageType: "user", prompt: "retry tool" }, tuiCtx);
+  await harness.emit("agent_start", {}, tuiCtx);
+  const retryMsg = {
+    role: "assistant",
+    id: "retry-run-1",
+    timestamp: 2001,
+    content: [
+      { type: "thinking", thinking: "first attempt" },
+      { type: "toolCall", id: "retry-call-1", name: "read", arguments: { path: "a.ts" } },
+    ],
+  };
+  const retryComp = new AssistantMessageComponent(retryMsg, true);
+  await harness.emit("message_update", { message: retryMsg }, tuiCtx);
+  retryComp.updateContent(retryMsg, false);
+  await harness.emit("tool_execution_start", { toolCallId: "retry-call-1", toolName: "read", args: { path: "a.ts" } }, tuiCtx);
+  await harness.emit("tool_execution_end", { toolCallId: "retry-call-1", toolName: "read", result: { content: [{ type: "text", text: "invalid args" }] }, isError: true }, tuiCtx);
+  await harness.emit("agent_end", {}, tuiCtx, { settleAgentEnd: false });
+  await harness.emit("agent_start", {}, tuiCtx);
+  const retryMsg2 = {
+    role: "assistant",
+    id: "retry-run-2",
+    timestamp: 2002,
+    content: [
+      { type: "thinking", thinking: "retry attempt" },
+      { type: "toolCall", id: "retry-call-2", name: "read", arguments: { path: "a.ts" } },
+    ],
+  };
+  await harness.emit("message_update", { message: retryMsg2 }, tuiCtx);
+  await harness.emit("tool_execution_start", { toolCallId: "retry-call-2", toolName: "read", args: { path: "a.ts" } }, tuiCtx);
+  await harness.emit("tool_execution_end", { toolCallId: "retry-call-2", toolName: "read", result: { content: [{ type: "text", text: "ok" }] }, isError: false }, tuiCtx);
+  const retryRunning = retryComp.render(80).map(stripAnsi);
+  check(
+    "agent_end 后自动重试期间旧工具组仍显示 Running",
+    retryRunning.some((line) => line.includes("Running")) && !retryRunning.some((line) => line.includes("Done (")),
+    JSON.stringify(retryRunning),
+  );
+  await harness.emit("agent_end", {}, tuiCtx);
+  const retryDone = retryComp.render(80).map(stripAnsi);
+  check(
+    "最终结算后组头为中性色 Done，单次失败不扩散为红色摘要",
+    retryDone.some((line) => line.includes("Done (")) && !retryDone.some((line) => line.includes("✗") || line.includes("failed")),
+    JSON.stringify(retryDone),
+  );
+
+  await harness.emit("before_agent_start", { messageType: "user", prompt: "compact and continue" }, tuiCtx);
+  await harness.emit("agent_start", {}, tuiCtx);
+  const compactionUi = { requestRender() {} };
+  const completeTool = async (toolName, toolCallId, args, text) => {
+    const tool = new ToolExecutionComponent(
+      toolName,
+      toolCallId,
+      args,
+      { outputPad: 0 },
+      harness.resolveToolRenderer(toolName, undefined),
+      compactionUi,
+      workDir,
+    );
+    tool.updateResult({ content: [{ type: "text", text }] }, false);
+    await harness.emit("tool_execution_start", { toolCallId, toolName, args }, tuiCtx);
+    await harness.emit("tool_execution_end", { toolCallId, toolName, result: { content: [{ type: "text", text }] }, isError: false }, tuiCtx);
+    return tool;
+  };
+  const preCompactTool = await completeTool("read", "pre-compact-call", { path: "a.ts" }, "before");
+  await harness.emit("session_before_compact", {}, tuiCtx);
+  await harness.emit("session_compact", {}, tuiCtx);
+  const postCompactTool = await completeTool("bash", "post-compact-call", { command: "echo after" }, "after");
+  const preCompactRunning = preCompactTool.render(80).map(stripAnsi);
+  const postCompactRunning = postCompactTool.render(80).map(stripAnsi);
+  check(
+    "实时 compaction 切开活动组但两侧都保持 Running",
+    preCompactRunning.some((line) => line.includes("Running (read 1)")) &&
+      postCompactRunning.some((line) => line.includes("Running (bash 1)")),
+    JSON.stringify({ preCompactRunning, postCompactRunning }),
+  );
+  await harness.emit("agent_end", {}, tuiCtx);
+  const preCompactDone = preCompactTool.render(80).map(stripAnsi);
+  const postCompactDone = postCompactTool.render(80).map(stripAnsi);
+  check(
+    "实时 compaction 两侧组在 Agent 最终结算后分别 Done",
+    preCompactDone.some((line) => line.includes("Done (read 1)")) &&
+      postCompactDone.some((line) => line.includes("Done (bash 1)")),
+    JSON.stringify({ preCompactDone, postCompactDone }),
+  );
+
+  await harness.emit("before_agent_start", { messageType: "user", prompt: "queue follow-up" }, tuiCtx);
+  await harness.emit("agent_start", {}, tuiCtx);
+  const beforeQueuedUser = await completeTool("read", "before-queued-user", { path: "a.ts" }, "first turn");
+  await harness.emit("message_end", { message: { role: "user", content: "steering continuation" } }, tuiCtx);
+  const afterQueuedUser = await completeTool("bash", "after-queued-user", { command: "echo follow-up" }, "continued");
+  const beforeQueuedRunning = beforeQueuedUser.render(80).map(stripAnsi);
+  const afterQueuedRunning = afterQueuedUser.render(80).map(stripAnsi);
+  check(
+    "运行中的排队用户消息切开工具组但旧组仍保持 Running",
+    beforeQueuedRunning.some((line) => line.includes("Running (read 1)")) &&
+      afterQueuedRunning.some((line) => line.includes("Running (bash 1)")),
+    JSON.stringify({ beforeQueuedRunning, afterQueuedRunning }),
+  );
+  await harness.emit("agent_end", {}, tuiCtx);
+  const beforeQueuedDone = beforeQueuedUser.render(80).map(stripAnsi);
+  const afterQueuedDone = afterQueuedUser.render(80).map(stripAnsi);
+  check(
+    "排队消息前后两组仅在 Agent 最终结算后分别 Done",
+    beforeQueuedDone.some((line) => line.includes("Done (read 1)")) &&
+      afterQueuedDone.some((line) => line.includes("Done (bash 1)")),
+    JSON.stringify({ beforeQueuedDone, afterQueuedDone }),
+  );
 
   // ---- C. ToolExecutionComponent 真实宿主内置 bash/read 分组折叠与点击 + 单工具点开 + Ctrl+O upstream 复用 ----
   const fakeUi = { requestRender() {} };
@@ -952,7 +1063,6 @@ try {
   const ftLocalCollapsed = fullThinkComp.render(80).map(stripAnsi);
 
   const fBashExpanded = tcCompactBash.render(80).map(stripAnsi);
-  const fEditExpanded = tcCompactEdit.render(80).map(stripAnsi);
   tcCompactBash.handleMouse({ type: "click", x: 2, y: 1, width: 80, height: fBashExpanded.length, button: "left" });
   const fBashLocalCollapsed = tcCompactBash.render(80).map(stripAnsi);
   const fEditStillOpen = tcCompactEdit.render(80).map(stripAnsi);
@@ -1991,7 +2101,8 @@ try {
   check(
     "/resume (renderBeforeBind: true) 补救历史 Thinking/codemode/Markdown 且多行参数压平、剥离样板头并全宽零换行溢出",
     Boolean(preCmDef) &&
-      preCleanAm1.some((l) => l.includes("Done (codemode 3 · context_output_read 1 · read 1 · 1 thought · 1 failed) ▸")) &&
+      preCleanAm1.some((l) => l.includes("Done (codemode 3 · context_output_read 1 · read 1 · 1 thought) ▸")) &&
+      !preCleanAm1.some((l) => l.includes("failed")) &&
       !preCleanAm1.some((l) => l.includes("Thinking...")) &&
       preCleanSiblings.length === 0 &&
       preBindMarkdownStyled &&

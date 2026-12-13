@@ -589,32 +589,23 @@ export function formatToolSummaryRow(item: TranscriptToolItem, options?: ToolSum
 export function formatGroupSummary(group: TranscriptGroup, expanded: boolean): string {
 	if (group.members.length === 0 && group.items.length === 0) return "";
 	const counts = new Map<string, number>();
-	let failed = 0;
-	let running = 0;
 	const runningNames: string[] = [];
 	for (const item of group.items) {
 		const label = item.toolName.toLowerCase();
 		counts.set(label, (counts.get(label) ?? 0) + 1);
-		if (item.status === "error") failed += 1;
-		else if (item.status === "running") {
-			running += 1;
-			if (!runningNames.includes(label)) runningNames.push(label);
-		}
+		if (item.status === "running" && !runningNames.includes(label)) runningNames.push(label);
 	}
-	const streamingThought = group.members.some((m) => m.kind === "thinking" && m.streaming);
 	const thoughtLabel =
 		group.thoughtCount > 0 ? `${group.thoughtCount} ${group.thoughtCount === 1 ? "thought" : "thoughts"}` : "";
 	const toolBreakdown = [...counts.entries()].map(([name, n]) => `${name} ${n}`).join(" · ");
 	const breakdown = [toolBreakdown, thoughtLabel].filter(Boolean).join(" · ");
 	const arrow = expanded ? "▾" : "▸";
-	if (!group.settled && (running > 0 || streamingThought)) {
+	if (!group.settled) {
 		const active = [runningNames.join(", "), thoughtLabel].filter(Boolean).join(" · ") || breakdown;
 		const head = `◐ Running (${active}) ${arrow}`;
 		return expanded ? `${head}  [↑ Collapse]` : head;
 	}
-	const leadGlyph = failed > 0 ? "✗" : "●";
-	const statusWord = failed > 0 ? `${breakdown} · ${failed} failed` : breakdown;
-	const head = `${leadGlyph} Done (${statusWord}) ${arrow}`;
+	const head = `● Done (${breakdown}) ${arrow}`;
 	return expanded ? `${head}  [↑ Collapse]` : head;
 }
 
@@ -651,14 +642,14 @@ export class TranscriptTimeline {
 		this.expandedThoughts.clear();
 	}
 
-	beginAgentRun(): void {
-		this.settleRun();
+	splitActiveGroup(): void {
+		this.activeGroupId = undefined;
 	}
 
-	onUserMessage(): void {
-		this.settleRun();
+	onUserMessage(settlePrevious = true): void {
+		if (settlePrevious) this.settleRun();
+		else this.splitActiveGroup();
 		this.turnIndex += 1;
-		this.activeGroupId = undefined;
 	}
 
 	private ensureActiveGroup(): TranscriptGroup {
@@ -719,7 +710,7 @@ export class TranscriptTimeline {
 	}
 
 	/** 按转录顺序吸纳思考、正式文本断组边界与 toolCall，避免重复流式文本撕裂同轮工具组。 */
-	ingestAssistantMessage(message: unknown, streaming = false): void {
+	ingestAssistantMessage(message: unknown, streaming = false, settleAtBoundaries = true): void {
 		if (!isRecord(message) || !Array.isArray(message.content)) return;
 		const key = assistantMessageKey(message);
 		const extracted = extractThinkingBlocks(message);
@@ -728,7 +719,8 @@ export class TranscriptTimeline {
 		}
 		if (extracted.hasVisibleText && !this.sealedByMessageKey.has(key)) {
 			this.sealedByMessageKey.add(key);
-			this.settleRun(false);
+			if (settleAtBoundaries) this.settleRun(false);
+			else this.splitActiveGroup();
 		}
 		const calls = message.content.filter(
 			(part): part is ContentBlockLike => isRecord(part) && part.type === "toolCall",
@@ -740,6 +732,7 @@ export class TranscriptTimeline {
 			if (id) this.upsertToolCall({ toolCallId: id, toolName: name, args });
 		}
 		if (
+			settleAtBoundaries &&
 			typeof message.stopReason === "string" &&
 			(message.stopReason === "error" || message.stopReason === "aborted" || message.stopReason === "length")
 		) {

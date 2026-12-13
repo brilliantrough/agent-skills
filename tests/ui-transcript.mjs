@@ -110,7 +110,6 @@ const hasBoxChars = (s) => /[╭╮╰╯│]/.test(s);
 // 2) 网关高频混合消息形态（thinking+text+toolCall）与分组生命周期、工具徽章区分。
 {
   const timeline = new TranscriptTimeline();
-  timeline.beginAgentRun();
   check("空消息不产生空 () 分组", timeline.getAllGroups().length === 0);
 
   const mixed = {
@@ -138,7 +137,11 @@ const hasBoxChars = (s) => /[╭╮╰╯│]/.test(s);
   timeline.settleRun(false);
 
   const doneText = formatGroupSummary(g, true);
-  check("结束摘要无 Running 残留且标明 failed", doneText.includes("Done") && doneText.includes("1 failed") && doneText.includes("[↑ Collapse]"), doneText);
+  check(
+    "折叠组头不汇总工具错误，单项仍保留错误状态",
+    doneText.includes("Done") && !doneText.includes("✗") && !doneText.includes("failed") && doneText.includes("[↑ Collapse]") && g.items[2].status === "error",
+    doneText,
+  );
 
   const rows = g.items.map((item) => formatToolSummaryRow(item));
   check("Bash 行含 $ 前缀、▸ 标记且无框线", rows[2].includes("$ npm test") && rows[2].endsWith(" ▸") && !hasBoxChars(rows[2]), rows[2]);
@@ -147,6 +150,35 @@ const hasBoxChars = (s) => /[╭╮╰╯│]/.test(s);
   check("Read 行含 Read 与范围", rows[0].includes("Read") && rows[0].includes("1-40"), rows[0]);
   check("Edit 行含 +A -D 计数", rows[1].includes("Edit") && rows[1].includes("+3 -2"), rows[1]);
   check("MCP/自定义工具含 ⚙ 标识", rows[3].includes("⚙ mcp_web_search") && !hasBoxChars(rows[3]), rows[3]);
+}
+
+// 2.1) 活动组跨模型请求间隙保持 Running，流式正文不提前结算同组工具。
+{
+  const timeline = new TranscriptTimeline();
+  timeline.upsertToolCall({ toolCallId: "gap-call", toolName: "read", args: { path: "a.ts" } });
+  const gapGroup = timeline.getGroupForCall("gap-call");
+  timeline.onToolEnd("gap-call", "read", { content: [{ type: "text", text: "ok" }], isError: false }, false);
+  const waitingForModel = formatGroupSummary(gapGroup, false);
+  check("工具完成但 Agent 仍在请求模型时，折叠组保持 Running", waitingForModel.includes("Running"), waitingForModel);
+
+  const streamingTimeline = new TranscriptTimeline();
+  streamingTimeline.upsertToolCall({ toolCallId: "stream-call", toolName: "read", args: { path: "a.ts" } });
+  const streaming = {
+    role: "assistant",
+    id: "mixed-active",
+    timestamp: 1500,
+    content: [{ type: "toolCall", id: "stream-call", name: "read", arguments: { path: "a.ts" } }],
+  };
+  streamingTimeline.ingestAssistantMessage(streaming, true);
+  streaming.content.unshift({ type: "text", text: "Checking the result" });
+  streamingTimeline.ingestAssistantMessage(streaming, true, false);
+  const resumedGroup = streamingTimeline.getGroupForCall("stream-call");
+  const whileToolStarts = formatGroupSummary(resumedGroup, false);
+  check(
+    "流式正文不会把同一组的后续工具提前标成 Done",
+    !resumedGroup.settled && resumedGroup.items[0].status === "running" && whileToolStarts.includes("Running"),
+    whileToolStarts,
+  );
 }
 
 // 3) 分支恢复（/resume, /tree）与点击展开状态切换。

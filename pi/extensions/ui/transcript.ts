@@ -262,9 +262,6 @@ function colorGroupSummary(summary: string, theme: Theme | undefined): string {
 	if (summary.startsWith("◐ ")) {
 		return `${themeFg(theme, "accent", "◐ ")}${themeFg(theme, "accent", themeBold(theme, summary.slice(2)))}`;
 	}
-	if (summary.startsWith("✗ ")) {
-		return `${themeFg(theme, "error", "✗ ")}${themeFg(theme, "error", themeBold(theme, summary.slice(2)))}`;
-	}
 	if (summary.startsWith("● ")) {
 		const role = collapsedDone ? "dim" : "toolTitle";
 		return `${themeFg(theme, role, "● ")}${themeFg(theme, role, collapsedDone ? summary.slice(2) : themeBold(theme, summary.slice(2)))}`;
@@ -1037,7 +1034,7 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 							.getAllGroups()
 							.filter((g) => !g.settled)
 							.map((g) => ({ id: g.id, count: g.memberIds.length }));
-						timeline.ingestAssistantMessage(rawMessage, isStreaming);
+						timeline.ingestAssistantMessage(rawMessage, isStreaming, !runStreaming);
 						const thoughtGroup = timeline.getGroupForThinking(msgKey);
 						if (thoughtGroup) {
 							registerAssistantInGroup(thoughtGroup.id, `thinking:${msgKey}`, receiver);
@@ -2364,19 +2361,25 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 
 	pi.on("before_agent_start", () => {
 		if (!tuiActive) return;
-		timeline.onUserMessage();
+		timeline.onUserMessage(!runStreaming);
 	});
+
+	const splitTranscriptGroup = () => {
+		if (!tuiActive) return;
+		timeline.splitActiveGroup();
+	};
+	pi.on("session_before_compact", splitTranscriptGroup);
+	pi.on("session_compact", splitTranscriptGroup);
 
 	pi.on("agent_start", () => {
 		if (!tuiActive) return;
 		runStreaming = true;
-		timeline.beginAgentRun();
 	});
 
 	pi.on("message_update", (event) => {
 		if (!tuiActive) return;
 		const msg = (event as { message?: unknown }).message;
-		if (msg) timeline.ingestAssistantMessage(msg, true);
+		if (msg) timeline.ingestAssistantMessage(msg, true, false);
 	});
 
 	pi.on("message_end", (event) => {
@@ -2385,27 +2388,14 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 		if (!msg) return;
 		if (msg.role !== "assistant") {
 			appendTimelineBreak();
-			if (msg.role === "user") timeline.onUserMessage();
+			if (msg.role === "user") timeline.onUserMessage(!runStreaming);
 			return;
 		}
 		if (msg.role === "assistant") {
 			const prevOpen = timeline.getAllGroups().filter((g) => !g.settled).map((g) => g.id);
-			timeline.ingestAssistantMessage(msg, false);
-			if (typeof msg.stopReason === "string" && msg.stopReason !== "toolUse") {
-				timeline.settleRun(msg.stopReason === "aborted" || msg.stopReason === "error");
-			}
+			timeline.ingestAssistantMessage(msg, false, false);
 			for (const gid of prevOpen) invalidateGroup(gid);
 		}
-	});
-
-	pi.on("session_before_compact", () => {
-		if (!tuiActive) return;
-		timeline.settleRun(false);
-	});
-
-	pi.on("session_compact", () => {
-		if (!tuiActive) return;
-		timeline.settleRun(false);
 	});
 
 	pi.on("tool_execution_start", (event) => {
@@ -2483,10 +2473,14 @@ export function installTranscript(pi: ExtensionAPI, options?: { subagents?: Suba
 
 	pi.on("agent_end", () => {
 		if (!tuiActive) return;
-		runStreaming = false;
 		nestedTools.finishAll();
+	});
+
+	pi.on("agent_settled", (event) => {
+		if (!tuiActive) return;
+		runStreaming = false;
 		const openIds = timeline.getAllGroups().filter((g) => !g.settled).map((g) => g.id);
-		timeline.settleRun(false);
+		timeline.settleRun(Boolean((event as { aborted?: unknown }).aborted));
 		for (const gid of openIds) invalidateGroup(gid);
 	});
 }
