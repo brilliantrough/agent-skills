@@ -7,7 +7,7 @@ description: "在开启工程开发或科研课题前，先剖析问题、与用
 
 用于开启重要工程开发或科研课题之前（也适用于给已有项目系统补课）：先剖析任务本身与代码／实验现场，与用户对齐并搭好统一的 **验证与评价体系（Verification / Evaluation）** 与静态快拦截，再由这把校准过的尺子反推科学规划，指导后续 Agent 迭代推进。
 
-在面向 Agent 的工作流里，Verification（确定性正反例）与 Evaluation（定量指标、对比基线与质量判据）属于**同一层级的反馈体系**，按任务性质并用。日常单次改动的增量回归与独立复核归 [`verification`](../verification/SKILL.md)；单项规则配方查 [`trust-pyramid`](../trust-pyramid/SKILL.md)。**完整流程只是默认标准档，不是所有任务的必经门槛**；小任务随时走轻量做法或直接跳过，避免无谓仪式感。
+在面向 Agent 的工作流里，Verification（确定性正反例）与 Evaluation（定量指标、对比基线与质量判据）属于**同一层级的反馈体系**，按任务性质并用。项目长期架构、兼容、模块边界和静态检查资产组织规则由 [`project-rules-setup`](../project-rules-setup/SKILL.md) 建立；本 Skill 只设置任务反馈尺子。日常单次改动的增量回归与独立复核归 [`verification`](../verification/SKILL.md)；单项质量规则查 [`trust-pyramid`](../trust-pyramid/SKILL.md)。**完整流程只是默认标准档，不是所有任务的必经门槛**；小任务随时走轻量做法或直接跳过，避免无谓仪式感。
 
 ## 先判轻重：什么时候跳过或走轻量版
 

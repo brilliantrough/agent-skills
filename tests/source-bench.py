@@ -73,7 +73,10 @@ def make_source(tmp):
     for skill in ("verification", "consolidator"):
         (repo / "skills/base" / skill).mkdir()
         (repo / "skills/base" / skill / "SKILL.md").write_text(f"{skill}\n", encoding="utf-8")
-    for skill in ("load-mem", "deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
+    for skill in (
+        "load-mem", "deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute",
+        "verification-setup", "project-rules-setup", "goal-run", "goal-explore", "multi-agent",
+    ):
         shutil.copytree(ROOT / "skills/base" / skill, repo / "skills/base" / skill)
     (repo / "templates/pi").mkdir(parents=True)
     (repo / "templates/pi/settings.json").write_text('{"demo": true}\n', encoding="utf-8")
@@ -597,8 +600,24 @@ def main():
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "codeload" not in proc.stdout and "tarball" not in proc.stdout, proc.stdout
         assert (sync_home / ".agents/skills/demo/SKILL.md").read_text() == "demo skill\n"
-        for skill in ("load-mem", "deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute", "verification-setup", "goal-run", "goal-explore", "multi-agent"):
+        skills = ("load-mem", "deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute",
+                  "verification-setup", "project-rules-setup", "goal-run", "goal-explore", "multi-agent")
+        for skill in skills:
             assert (sync_home / f".agents/skills/{skill}/SKILL.md").read_bytes() == (ROOT / f"skills/base/{skill}/SKILL.md").read_bytes()
+        rules_skill = (sync_home / ".agents/skills/project-rules-setup/SKILL.md").read_text(encoding="utf-8")
+        for token in (
+            "**兼容**：对外承诺的 API、CLI", "**隔离**：哪些状态、文件、数据库",
+            "**独立**：需要独立测试、构建", "**模块化**：谁拥有状态和职责",
+            "**Codebase**：调整 API、类型", "**Static Analysis**：适用于可机械、确定地判断",
+            "**Verification**：行为、隔离、兼容、故障传播和资源副作用须由真实入口",
+            "**Prose**：只有需要上下文判断的原则、原因",
+            "**Human Review**：保留对需求是否合理、风险是否可接受",
+            "先认项目已有约定；成熟的 `tools/lint/`、`scripts/checks/`、monorepo package-local config 等优先沿用",
+            "持久 checker 统一放在 `scripts/checks/`", "Python 可用 `test_*.py`", "JavaScript 常用 `*.test.ts`",
+            "`.tsx` 是 JSX/TSX 源模块", "静态检查器实现随手写成 `.sh`",
+            "合法例通过和一个违规例失败",
+        ):
+            assert token in rules_skill, token
         recall = (sync_home / ".agents/skills/load-mem/SKILL.md").read_text(encoding="utf-8")
         assert "上次做到哪了" in recall.split("---", 2)[1]
         assert "Before writing a brief for a named topic, search that topic unless the user supplied a complete handoff." in recall
