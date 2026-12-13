@@ -9,7 +9,7 @@
 
 ## Project Memory System
 
-Use claude-mem for routine capture and cross-session recall. Keep Magic Context primary on Pi/OpenCode; DSH uses its own Magic Context store. Billion Context is an optional session-compression/search layer on hosts without Magic Context (e.g., Codex/Claude Code), not the shared project-memory store. Use one context transformer per host/session and the equivalent memory tools installed there.
+Use claude-mem for routine capture and cross-session recall. Keep Magic Context on Pi/OpenCode and the existing DSH adapter. Billion Context is an optional session-compression/search tool for other supported agents; follow the host-specific launcher/plugin path and use one session compressor per host/session.
 
 - Start with project instructions and user discipline. Use `load-mem` when context is missing; if an earlier decision matters, use the official `mem-search` skill or available claude-mem tools before repeating work or asking the user. Stop when the evidence suffices.
 - Routine completion needs no manual save. Use `save-mem` for explicit requests, changed norms or consequential milestones; do not mirror entries. StrictDoc is the human-readable project record: keep the project profile, active decisions, consequential open risks and phase conclusions current. Below user instructions and discipline, its current norms take precedence over historical observations.

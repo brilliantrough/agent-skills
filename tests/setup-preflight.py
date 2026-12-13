@@ -1084,12 +1084,12 @@ def check_multi_agent_auto_trigger():
 
     tail = managed_block((ROOT / "AGENTS.tail.md").read_text(encoding="utf-8"))
     assert all(term in tail for term in (
-        "Keep Magic Context primary on Pi/OpenCode",
-        "DSH uses its own Magic Context store",
-        "Billion Context is an optional session-compression/search layer",
-        "on hosts without Magic Context (e.g., Codex/Claude Code)",
-        "not the shared project-memory store",
-        "Use one context transformer per host/session",
+        "Keep Magic Context on Pi/OpenCode",
+        "existing DSH adapter",
+        "Billion Context is an optional session-compression/search tool",
+        "other supported agents",
+        "host-specific launcher/plugin path",
+        "one session compressor per host/session",
     ))
     steady = (ROOT / "skills/base/steady-do/SKILL.md").read_text(encoding="utf-8")
     skill = (ROOT / "skills/base/multi-agent/SKILL.md").read_text(encoding="utf-8")
