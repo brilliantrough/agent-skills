@@ -1938,12 +1938,15 @@ def check_unified_update():
             stub.chmod(0o755)
         (src / "skills-external.sh").write_text('echo shared >> "$LOG"\n')
         (src / "modules").mkdir(); shutil.copy(ROOT / "modules/run.sh", src / "modules/run.sh")
-        mod = src / "modules/example"; mod.mkdir()
-        (mod / "setup.sh").write_text('# module: example\n# hosts: any\n# default: N\necho module >> "$LOG"\n')
+        mod = src / "modules/billion-context"
+        mod.mkdir()
+        (mod / "setup.sh").write_text(
+            '#!/usr/bin/env bash\n# module: billion-context\n# hosts: any\n# default: N\n'
+            'printf "module:%s\\n" "${AGENT_SKILLS_SELECTED_HOSTS:-unset}" >> "$LOG"\n')
         unused = src / 'modules/unused'; unused.mkdir()
         (unused / 'setup.sh').write_text('# module: unused\n# hosts: any\n# default: Y\nexit 19\n')
         log = tmp / "calls"; pref = home / "preferences.conf"
-        pref.write_text('SHARED_RESEARCH=1\nDSH_MODULES=example\nDSH_MODULES_KNOWN=example,unused\n')
+        pref.write_text('SHARED_RESEARCH=1\nSHARED_MODULES=billion-context\nSHARED_MODULES_KNOWN=billion-context,unused\n')
         env = dict(PATH=f"{bin_dir}:{os.environ['PATH']}", HOME=str(home), AGENT_SKILLS_SOURCE=str(src),
                    AGENT_SKILLS_PREFERENCES=str(pref), SKILLS_EXTERNAL='skip', LOG=str(log))
         def run(*args, **extra):
@@ -1952,7 +1955,7 @@ def check_unified_update():
         assert run('-y').returncode == 2 and not log.exists(), '首次无明确宿主时不得猜测'
         result = run('--hosts', 'opencode,pi,antigravity', '-y')
         assert result.returncode == 0, result.stdout + result.stderr
-        expected = ['shared', 'opencode:1:0:-y', 'pi:1:0:-y', 'module']
+        expected = ['shared', 'opencode:1:0:-y', 'pi:1:0:-y', 'module:opencode,pi,antigravity']
         assert log.read_text().splitlines() == expected
         assert (home / '.gemini/AGENTS.md').is_file() and not (home / '.claude/CLAUDE.md').exists()
         assert (home / '.gemini/config/mcp_config.json').is_file()
@@ -1975,7 +1978,7 @@ def check_unified_update():
         pi_config.write_text('{"custom":"preserve"}', encoding='utf-8')
         pi_stamp = pi_config.stat().st_mtime_ns
         assert run('--hosts', 'opencode', '-y').returncode == 0
-        assert log.read_text().splitlines()[8:] == ['shared', 'opencode:1:0:-y', 'module']
+        assert log.read_text().splitlines()[8:] == ['shared', 'opencode:1:0:-y', 'module:opencode']
         assert (home / '.gemini/AGENTS.md').stat().st_mtime_ns == before
         assert (home / '.gemini/config/mcp_config.json').stat().st_mtime_ns == mcp_before
         assert pi_config.read_text(encoding='utf-8') == '{"custom":"preserve"}' and pi_config.stat().st_mtime_ns == pi_stamp
@@ -2017,7 +2020,8 @@ def check_unified_update():
         assert all_run.returncode == 0, all_run.stdout + all_run.stderr
         assert "SHARED_HOSTS=all\n" in pref.read_text()
         assert log.read_text().splitlines() == [
-            "shared", "opencode:1:0:-y", "pi:1:0:-y", "dsh:1:0:-y", "codex:1:0:-y", "module"]
+            "shared", "opencode:1:0:-y", "pi:1:0:-y", "dsh:1:0:-y", "codex:1:0:-y",
+            "module:opencode,pi,dsh,codex,claude,antigravity"]
         assert (home / ".claude/CLAUDE.md").is_file() and (home / ".claude/agents/verification-reviewer.md").is_file()
         assert (home / ".gemini/AGENTS.md").is_file()
         log.unlink()
@@ -2026,7 +2030,7 @@ def check_unified_update():
         win_all = run("-y")
         assert win_all.returncode == 0 and "跳过 dsh" in win_all.stdout, win_all.stdout + win_all.stderr
         assert log.read_text().splitlines() == [
-            "shared", "opencode:1:0:-y", "pi:1:0:-y", "codex:1:0:-y", "module"]
+            "shared", "opencode:1:0:-y", "pi:1:0:-y", "codex:1:0:-y", "module:opencode,pi,codex,claude,antigravity"]
         uname_stub.unlink()
     print('统一更新：选中宿主、旧偏好继承、公共项只执行一次、worker 只由入口收口、重跑与失败传播')
 
@@ -2593,7 +2597,7 @@ def check_playwright_cli_module():
     import fcntl, pty, select, termios
     legacy_env = os.environ | {
         "AGENT_SKILLS_MODULE_SELECTION": "strictdoc",
-        "AGENT_SKILLS_MODULE_KNOWN": "agent-reach,light-science,strictdoc",
+        "AGENT_SKILLS_MODULE_KNOWN": "agent-reach,billion-context,light-science,strictdoc",
     }
     legacy_auto = subprocess.run(
         ["bash", str(ROOT / "modules/run.sh"), "--host", "common", "--select", "--yes"],
@@ -2631,7 +2635,7 @@ def check_playwright_cli_module():
     assert pty_proc.wait(timeout=5) == 0, buf.decode("utf-8", "replace")
     prompt_text = buf.decode("utf-8", "replace")
     assert "playwright-cli" in prompt_text
-    for old_mod in ("agent-reach", "light-science", "strictdoc"):
+    for old_mod in ("agent-reach", "billion-context", "light-science", "strictdoc"):
         assert old_mod not in prompt_text, prompt_text
     assert pty_out.splitlines() == ["playwright-cli", "strictdoc"], pty_out
 
@@ -2686,14 +2690,16 @@ def check_playwright_cli_module():
         assert "https://fnm.vercel.app/install" not in curl_text, curl_text
         curl_log.unlink(missing_ok=True)
 
-        uh_pref.write_text(
-            f"SHARED_HOSTS=none\nSHARED_EXTERNAL=skip\nSHARED_MODULES=playwright-cli\nSHARED_MODULES_KNOWN={all_known}\n",
-            encoding="utf-8",
-        )
-        need_node = subprocess.run(["bash", str(ROOT / "setup.sh"), "-y"], cwd=tmp, env=uh_env,
-                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
-        assert need_node.returncode != 0
-        assert curl_log.exists() and "https://fnm.vercel.app/install" in curl_log.read_text(encoding="utf-8")
+        for selected_module in ("playwright-cli", "billion-context"):
+            curl_log.unlink(missing_ok=True)
+            uh_pref.write_text(
+                f"SHARED_HOSTS=none\nSHARED_EXTERNAL=skip\nSHARED_MODULES={selected_module}\nSHARED_MODULES_KNOWN={all_known}\n",
+                encoding="utf-8",
+            )
+            need_node = subprocess.run(["bash", str(ROOT / "setup.sh"), "-y"], cwd=tmp, env=uh_env,
+                                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            assert need_node.returncode != 0
+            assert curl_log.exists() and "https://fnm.vercel.app/install" in curl_log.read_text(encoding="utf-8"), selected_module
 
         # 3) 非法参数 exit 2，Node < 20 时失败并拒绝调用 npm
         bad_flag = subprocess.run(["bash", str(ROOT / "modules/playwright-cli/setup.sh"), "--bad-flag"],
@@ -2802,6 +2808,107 @@ exit 1
         assert "playwright-cli install-browser" in no_browser.stdout
     print("playwright-cli 模块：默认 N、Node<20 拒绝、首次/幂等/升级备份/外部副本保护与浏览器提示均通过")
 
+def check_billion_context_module():
+    """Billion Context 模块：默认关闭、按所选宿主接入、保留 Magic Context 主宿主且失败不报成功。"""
+    listed = subprocess.run(["bash", str(ROOT / "modules/run.sh"), "--host", "common", "--list"],
+                            capture_output=True, text=True, check=True).stdout
+    rows = {line.split()[0]: line.split() for line in listed.splitlines() if line.strip()}
+    assert rows.get("billion-context", [None, None, None])[1:3] == ["N", "any"], listed
+    known = ",".join(sorted(rows))
+    skipped = subprocess.run(
+        ["bash", str(ROOT / "modules/run.sh"), "--host", "common", "--select", "--yes"],
+        env=os.environ | {"AGENT_SKILLS_MODULE_SELECTION": "", "AGENT_SKILLS_MODULE_KNOWN": known},
+        capture_output=True, text=True, check=True,
+    )
+    assert "billion-context" not in skipped.stdout.splitlines(), skipped.stdout
+
+    with tempfile.TemporaryDirectory(prefix="billion-context-module-") as td:
+        tmp = pathlib.Path(td)
+        home = tmp / "home"
+        bindir = tmp / "bin"
+        home.mkdir()
+        bindir.mkdir()
+        npm_log = tmp / "npm.log"
+        bili_log = tmp / "bili.log"
+        status_file = tmp / "plugin-status"
+        fake_npm = f'''#!/usr/bin/env bash
+printf '%s\\n' "$*" >> {shlex.quote(str(npm_log))}
+if [ "$1" = prefix ] && [ "$2" = -g ]; then printf '%s\\n' "$HOME/npm-prefix"; exit 0; fi
+if [ "$1" = install ] && [ "$2" = -g ]; then
+  mkdir -p "$HOME/npm-prefix/bin"
+  cat > "$HOME/npm-prefix/bin/bili" <<'BILI'
+#!/usr/bin/env bash
+case "$1" in
+  --version) echo '0.1.219';;
+  plugin)
+    case "$2" in
+      list) cat "$BILI_TEST_STATUS";;
+      install) printf '%s\\n' "$3" >> "$BILI_TEST_LOG"; [ "${{BILI_TEST_FAIL:-}}" != "$3" ];;
+      *) exit 2;;
+    esac;;
+  *) exit 2;;
+esac
+BILI
+  chmod +x "$HOME/npm-prefix/bin/bili"
+  exit 0
+fi
+exit 2
+'''
+        (bindir / "node").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (bindir / "node").chmod(0o755)
+        (bindir / "npm").write_text(fake_npm, encoding="utf-8")
+        (bindir / "npm").chmod(0o755)
+        for client in ("claude", "codex", "agy", "gemini", "copilot", "zed", "hermes"):
+            path = bindir / client
+            path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            path.chmod(0o755)
+        status_file.write_text("agent status version\nclaude not installed\ncodex not installed\n",
+                               encoding="utf-8")
+        env = os.environ | {
+            "HOME": str(home), "PATH": f"{bindir}:/usr/bin:/bin",
+            "BILI_TEST_LOG": str(bili_log), "BILI_TEST_STATUS": str(status_file),
+        }
+        selected_hosts = "claude,codex,pi,opencode,dsh,antigravity"
+        first = subprocess.run(["bash", str(ROOT / "modules/billion-context/setup.sh"), "--host", "common"],
+                               env=env | {"AGENT_SKILLS_SELECTED_HOSTS": selected_hosts},
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+        assert first.returncode == 0, first.stdout + first.stderr
+        assert npm_log.read_text(encoding="utf-8").splitlines() == ["prefix -g", "install -g billion-context@latest"]
+        assert bili_log.read_text(encoding="utf-8").splitlines() == ["claude"]
+        assert "Remote Control" in first.stdout and "bili plugin remove claude" in first.stdout
+        for host in ("pi", "opencode", "dsh"):
+            assert f"保留 {host} 当前 Magic Context" in first.stdout
+        assert "bili codex" in first.stdout and "bili antigravity" in first.stdout
+        assert "bili gemini" in first.stdout and "bili copilot" in first.stdout
+        assert "bili zed" in first.stdout and "bili hermes" in first.stdout
+
+        # 已有 Claude 集成不重装，Pi/OpenCode/DSH 仍使用 Magic Context。
+        status_file.write_text("agent status version\nclaude installed (managed settings block + MCP) unknown\ncodex not installed\n",
+                               encoding="utf-8")
+        npm_log.unlink()
+        bili_log.unlink()
+        magic_only = subprocess.run(
+            ["bash", str(ROOT / "modules/billion-context/setup.sh"), "--host", "common"],
+            env=env | {"PATH": f"{bindir}:/usr/bin:/bin",
+                      "AGENT_SKILLS_SELECTED_HOSTS": "claude,pi,opencode,dsh"},
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20,
+        )
+        assert magic_only.returncode == 0, magic_only.stdout + magic_only.stderr
+        assert npm_log.read_text(encoding="utf-8").splitlines() == ["prefix -g"] and not bili_log.exists()
+        for host in ("pi", "opencode", "dsh"):
+            assert f"保留 {host} 当前 Magic Context" in magic_only.stdout
+
+        # Claude 原生集成失败必须传播失败；不把插件未安装报成成功。
+        status_file.write_text("agent status version\nclaude not installed\ncodex not installed\n", encoding="utf-8")
+        failed = subprocess.run(
+            ["bash", str(ROOT / "modules/billion-context/setup.sh"), "--host", "common"],
+            env=env | {"PATH": f"{bindir}:/usr/bin:/bin",
+                      "AGENT_SKILLS_SELECTED_HOSTS": "claude", "BILI_TEST_FAIL": "claude"},
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20,
+        )
+        assert failed.returncode != 0, failed.stdout + failed.stderr
+    print("Billion Context 模块：默认 N、CLI 安装幂等、Claude 原生集成按宿主选择、Codex launcher、Magic Context 宿主保护、失败传播")
+
 
 def main():
     check_no_late_questions()
@@ -2838,6 +2945,7 @@ def main():
     check_runtime_deps_and_pi_node24()
     check_mem_worker_restore()
     check_playwright_cli_module()
+    check_billion_context_module()
     print("PASS: setup 前置选择回归")
 
 

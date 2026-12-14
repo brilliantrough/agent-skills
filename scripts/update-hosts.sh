@@ -46,6 +46,10 @@ else
     case ",$hosts_arg," in *,"$host",*) hosts+=("$host") ;; esac
   done
 fi
+selected_hosts=""
+for host in ${hosts[@]+"${hosts[@]}"}; do
+  selected_hosts="${selected_hosts:+$selected_hosts,}$host"
+done
 if [ "$hosts_arg" != none ] && [ "$YES" != 1 ] && ! have_tty; then
   echo '无交互终端：请显式加 -y 以使用宿主安装偏好（可能升级客户端、更新共享 worker）。' >&2; exit 2
 fi
@@ -110,7 +114,7 @@ done
 [ "$SKILLS_EXTERNAL" = skip ] || need_node=1
 case " ${groups[*]} " in *' ppt '*) need_node=1 ;; esac
 case ",$shared_modules," in
-  *,light-science,*|*,playwright-cli,*) need_node=1 ;;
+  *,light-science,*|*,playwright-cli,*|*,billion-context,*) need_node=1 ;;
 esac
 case ",$shared_modules," in
   *,strictdoc,*) need_uv=1 ;;
@@ -157,5 +161,5 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
          bash "$root/$host-setup.sh" ${flags[@]+"${flags[@]}"} ;;
   esac
 done
-bash "$mod" --host common --selected "$selected"
+AGENT_SKILLS_SELECTED_HOSTS="$selected_hosts" bash "$mod" --host common --selected "$selected"
 echo '本次更新完成。'

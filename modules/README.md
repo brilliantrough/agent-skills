@@ -1,6 +1,6 @@
 # 可选模块
 
-一个模块 = 一个可选能力。根 `*-setup.sh` 不再为每个能力各写一份，只调用 `modules/run.sh` 统一分发；新增能力只需加一个目录。
+一个模块 = 一个可选能力。根 `*-setup.sh` 通过 `modules/run.sh` 统一分发。多数模块只需新增目录；需要参与共享 runtime 前置或按本轮宿主名单分支时，还要接入 `scripts/update-hosts.sh`。
 
 ```bash
 bash modules/run.sh --list                      # 看有哪些模块、默认装不装
@@ -58,6 +58,7 @@ modules/<名>/
 | `agent-reach` | N | any | 官方只读检索 CLI + 无头浏览器；安装器来自 base 组的 `agent-reach-install` skill |
 | [`light-science`](light-science/README.md) | N | any | 需 research 组；固定版 literature-search／light-chart，不装整包或 Python／R 环境；含非商业许可资源 |
 | [`playwright-cli`](playwright-cli/README.md) | N | any | Microsoft `@playwright/cli` 与包内官方 skill（需 Node 20+）；默认复用本机浏览器，不装 MCP 或自动下浏览器 |
+| [`billion-context`](billion-context/README.md) | N | any | 全局 `bili` CLI；只对本轮选中的 Claude Code 注册原生集成，Codex 用 `bili codex` 启动，Pi/OpenCode/DSH 保留 Magic Context |
 
 ## 迁移节奏
 

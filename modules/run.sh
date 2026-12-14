@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # modules/run.sh — 可选模块的通用分发。
 #
-# 根 setup 只调本脚本，不再为了一个新能力去改四个 *-setup.sh。新增能力 = 加一个
-# modules/<名>/ 目录，根脚本零改动。
+# 根 setup 通过本脚本统一分发。多数模块只需新增 modules/<名>/ 目录；需要共享 runtime 前置或本轮宿主上下文时，还要接入 scripts/update-hosts.sh。
 #
 # 用法: bash modules/run.sh --host pi|opencode|codex|dsh [--repo <owner/name>] [--ref <branch>]
 #                             [--yes] [--list] [--only <名>] [--select | --selected <名单>]
@@ -19,8 +18,6 @@ set -euo pipefail
 
 HOST=""
 HOST_EXPLICIT=0
-REPO="${AGENT_SKILLS_REPO:-brilliantrough/agent-skills}"
-REF="${AGENT_SKILLS_REF:-main}"
 YES=0
 LIST=0
 ONLY=""
@@ -34,8 +31,8 @@ declare -p AGENT_SKILLS_MODULE_SELECTION >/dev/null 2>&1 && MODULE_PREF_SET=1
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --host) HOST="${2:-}"; HOST_EXPLICIT=1; shift 2 ;;
-    --repo) REPO="${2:-}"; shift 2 ;;
-    --ref) REF="${2:-}"; shift 2 ;;
+    --repo) shift 2 ;;
+    --ref) shift 2 ;;
     --yes|-y) YES=1; shift ;;
     --list) LIST=1; shift ;;
     --select) SELECT=1; shift ;;
@@ -47,7 +44,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$HOST" ] || HOST="$(basename "$0" | sed 's/-setup\.sh$//')"
 
-# ---- 模块目录：只从本脚本所在源码树读取(--repo/--ref 保留兼容,不再下载) ----
+# --repo/--ref 参数保留兼容旧调用；模块只从本脚本所在源码树读取。
 here="$(cd "$(dirname "$0")" && pwd)"
 MDIR="$here"
 

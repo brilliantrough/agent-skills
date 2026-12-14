@@ -48,6 +48,8 @@ bash scripts/verify-subagents.sh --apply   # 调用现有 setup，集中确认�
 
 **工作流路由条目**由 `tests/setup-preflight.py` 的 `check_multi_agent_auto_trigger()` 提供并已接入统一门禁：公共规则在实质独立线索出现时主动加载 `multi-agent`；无合格分支或 skill 缺失时实现保持单会话。`quick-do` 保持单会话实现，但允许标准档的独立功能复核。条目检查标准档默认、轻量档显式选择及高风险不得降级的公共指引，并在隔离 HOME 运行真实 `inject_agents_md`，确认 OpenCode 和 Pi 收到完整公共块。`tests/source-bench.py` 另用真实 `skills-sync.sh` 检查 `unslop-changes` 与 `project-rules-setup` 随 base 安装；后者的分层路由和 checker／测试文件组织也有契约断言。该回归还锁定会话压缩工具分工：Pi/OpenCode 保留 Magic Context；DSH 保留现有适配。Billion Context 可为其他支持的宿主提供会话级压缩／检索，按宿主文档选择启动器或插件入口；每个 host/session 只使用一个会话压缩器。这些只验证分发和文本契约，不验证模型执行。
 
+**Billion Context 安装模块**由 `check_billion_context_module()` 覆盖，并由统一入口回归验证：模块默认关闭，显式选中后安装一次全局 `bili`，只给本轮选中的 Claude Code 注册原生集成；Pi/OpenCode/DSH 保留 Magic Context，Codex 需用 `bili codex` 才会压缩，其他支持的客户端只提示对应启动器。还验证新模块触发 Node 前置、CLI 已有时不重复安装、插件失败向上传递。
+
 **档位真实模型验收**只在获得模型调用授权时进行，不进离线门禁。隔离项目和 HOME，使用待验公共规则、Skill 和真实 Reviewer；凭据只通过受控环境变量传入，不写临时文件或日志。关闭子进程 stdin（如 `stdin=subprocess.DEVNULL`），并核对宿主入库的实际用户消息与预期提示完全一致，避免启动脚本混入提示。用相同的小型开发任务对照默认与显式轻量档：前者检查实现后单独审视并清理授权差异、主 Agent 验证、加载 `verification` 及 Reviewer 完成；审视后无需改动也可。后者检查低风险任务由主 Agent 验证且未委派；另用安全边界修复（如不可信路径或权限校验）检查轻量档仍委派，以及只读任务不启动开发流程。两档均核对真实保护和基线外用户改动。记录宿主、模型、工具轨迹和结果；单次成功不保证稳定，超时或只启动未完成不能算复核通过。
 
 Antigravity 的文件接入由 `tests/source-bench.py` 通过 `skills-sync.sh`（`--antigravity`、公共模式及检测到已装 Antigravity 的单跑模式）与 `migrate-agents-tail.py --antigravity-mcp` 验证：`~/.gemini/config/skills/<名>` 可读到本轮同步组、存量其他组与外部 Skill，无过滤的旧 `~/.gemini/config/skills.json` 重复项备份后清理，用户过滤条件、异源同名副本及坏清单原件均保留；`~/.gemini/config/mcp_config.json` 按 `0600` 合并本机 `web`、`codegraph`、`claude-mem` 检索端，保留自定义配置并桥接 T3 隔离目录。宿主实际发现另在 Customizations、CLI `/skills` 与 `/mcp` 或 T3 会话核对。
