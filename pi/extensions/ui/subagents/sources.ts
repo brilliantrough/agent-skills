@@ -1,5 +1,5 @@
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { displayWidth, sanitizeInlineText, sanitizeTerminalText, truncateDisplayWidth } from "../transcript-state.js";
 import type {
 	SubagentProvider,
@@ -62,9 +62,9 @@ export function normalizeSubagentStatus(raw: unknown, fallback: SubagentRunStatu
 	if (s === "completed" || s === "complete" || s === "committed" || s === "done" || s === "success") {
 		return "completed";
 	}
-	if (s === "failed" || s === "error") return "failed";
+	if (s === "failed" || s === "error" || s === "rejected" || s === "partial") return "failed";
 	if (s === "cancelled" || s === "canceled" || s === "killed" || s === "stopped") return "cancelled";
-	if (s === "interrupted" || s === "aborted" || s === "paused") return "interrupted";
+	if (s === "interrupted" || s === "aborted" || s === "paused" || s === "detached") return "interrupted";
 	return fallback;
 }
 
@@ -355,13 +355,12 @@ function formatPiSubagentTitle(
 	sessionName: unknown,
 	agent: string | undefined,
 	taskPrompt: string | undefined,
-	fallback = "subagent",
 ): string {
 	const explicit = asInline(sessionName, 72);
 	if (explicit) return explicit;
 	const snippet = asInline(taskPrompt, 48);
 	if (agent && snippet) return asInline(`${agent}: ${snippet}`, 72) ?? agent;
-	return asInline(agent, 72) ?? fallback;
+	return asInline(agent, 72) ?? "subagent";
 }
 
 function resolvePiResultStatus(
@@ -395,7 +394,7 @@ function extractPiSubagentRuns(input: {
 	isError?: boolean;
 	result?: unknown;
 	timestamp?: string;
-}): ToolSubagentExtraction {
+}, lookup?: (id: string) => SubagentRunSummary | undefined): ToolSubagentExtraction {
 	const { toolCallId, toolName, args, isPartial, result, timestamp } = input;
 	const resultObj = isRecord(result) ? result : undefined;
 	const details = isRecord(resultObj?.details) ? resultObj.details : undefined;
@@ -462,6 +461,25 @@ function extractPiSubagentRuns(input: {
 	const asyncDir = asNonEmptyString(details?.asyncDir);
 	const mode = asNonEmptyString(details?.mode);
 	const resultsList = details && Array.isArray(details.results) ? details.results.filter(isRecord) : [];
+	// A reply without its original toolCall needs independent evidence of a launch.
+	if (!argsObj && isPartial !== true && !resultsList.length && !asyncDir && !details?.asyncId) return { all: [] };
+	if (isSubagentAuxTool(toolName, args)) {
+		const id = detailsRunId ?? asNonEmptyString(argsObj?.id ?? argsObj?.runId);
+		const run = id && lookup?.(id);
+		if (!run || run.provider !== "pi-subagents") return { all: [] };
+		if (failed || isPartial !== false || !isActiveSubagentStatus(run.status)) return { primary: run, all: [] };
+		// pi-subagents 0.90 reports State in the run header, not details. Never parse a transcript body.
+		const view = isRecord(argsObj?.options) ? argsObj.options.view : argsObj?.view;
+		const header = argsObj?.action === "status" && !view && detailsRunId
+			? /^Run: (\S+)\r?\n(?:Tool call: .*\r?\n)?(?:Mission: .*\r?\n)?State: (\w+)$/m.exec(extractToolContentText(result))
+			: null;
+		const state = details?.state ?? details?.status ?? (header?.[1] === detailsRunId ? header?.[2] : undefined);
+		const status = normalizeSubagentStatus(state, run.status);
+		if (status === run.status) return { primary: run, all: [] };
+		const updated = { ...run, status, toolCallIds: [], lastActivityAt: timestamp, endedAt: isActiveSubagentStatus(status) ? undefined : timestamp };
+		return { primary: updated, all: [updated] };
+	}
+
 	const isMultiStep =
 		mode === "parallel" ||
 		mode === "chain" ||
@@ -471,18 +489,6 @@ function extractPiSubagentRuns(input: {
 		Array.isArray(argsObj?.chain) ||
 		argsObj?.workflow !== undefined ||
 		argsObj?.workflowScript !== undefined;
-
-	if (
-		args === undefined &&
-		details &&
-		resultsList.length === 0 &&
-		!detailsRunId &&
-		!asNonEmptyString(details.asyncId) &&
-		!asyncDir &&
-		(mode === "management" || Array.isArray(details.agents))
-	) {
-		return { all: [] };
-	}
 
 	if (resultsList.length > 0) {
 		const out: SubagentRunSummary[] = [];
@@ -565,42 +571,13 @@ function extractPiSubagentRuns(input: {
 		return { primary: out[0], all: out };
 	}
 
-	if (isSubagentAuxTool(toolName, args)) {
-		const targetRunId = detailsRunId ?? asNonEmptyString(argsObj?.id) ?? asNonEmptyString(argsObj?.runId);
-		if (!targetRunId) return { all: [] };
-		const action = asNonEmptyString(argsObj?.action);
-		const fallbackStatus: SubagentRunStatus = failed
-			? "failed"
-			: action === "stop"
-				? "cancelled"
-				: action === "interrupt"
-					? "interrupted"
-					: "running";
-		const status = normalizeSubagentStatus(details?.state ?? details?.status, fallbackStatus);
-		const contentText = extractToolContentText(result);
-		const agent = asNonEmptyString(details?.agent) ?? "subagent";
-		const run: SubagentRunSummary = {
-			id: targetRunId,
-			provider: "pi-subagents",
-			title: asInline(targetRunId, 72) ?? "subagent",
-			agent,
-			status,
-			...(asyncDir ? { artifactDir: asyncDir } : {}),
-			...(!isActiveSubagentStatus(status) && timestamp ? { endedAt: timestamp } : {}),
-			...(timestamp ? { lastActivityAt: timestamp } : {}),
-			...(failed && contentText ? { error: contentText } : !failed && contentText ? { summary: contentText } : {}),
-			toolCallIds: [toolCallId],
-		};
-		return { primary: run, all: [run] };
-	}
-
 	const asyncId = detailsRunId ?? asNonEmptyString(details?.asyncId);
 	const isAsync = Boolean(asyncDir || asNonEmptyString(details?.asyncId) || argsObj?.async === true);
 	const firstAgent =
 		piSubagentArgField(argsObj, 0, "agent") ??
 		(Array.isArray(argsObj?.tasks) ? "parallel" : Array.isArray(argsObj?.chain) ? "chain" : "subagent");
 	const firstTask = piSubagentArgField(argsObj, 0, "task", "message");
-	const title = formatPiSubagentTitle(details?.sessionName, firstAgent, firstTask);
+	const title = formatPiSubagentTitle(details?.sessionName, firstAgent, asNonEmptyString(argsObj?.label) ?? firstTask);
 	const inferredMode =
 		mode ??
 		(argsObj?.async === true
@@ -636,7 +613,8 @@ function extractPiSubagentRuns(input: {
 				: {}),
 		toolCallIds: [toolCallId],
 	};
-	return { primary: run, all: [run] };
+	const children = isRecord(details?.workflowChildren) ? details.workflowChildren.children : undefined;
+	return { primary: run, all: [run, ...workflowChildren(run, children)] };
 }
 
 export function extractSubagentNotifyRuns(details: unknown, timestamp?: string): SubagentRunSummary[] {
@@ -688,13 +666,11 @@ export function extractSubagentFromTool(input: {
 	isError?: boolean;
 	result?: unknown;
 	timestamp?: string;
-}): ToolSubagentExtraction {
+}, lookup?: (id: string) => SubagentRunSummary | undefined): ToolSubagentExtraction {
 	const { toolCallId, toolName, args, isPartial, isError, result, timestamp } = input;
 	if (!isSubagentTool(toolName, args)) return { all: [] };
 	const lower = toolName.toLowerCase();
-	if (lower === "subagent" || lower === "bg_wait") {
-		return extractPiSubagentRuns(input);
-	}
+	if (lower === "subagent" || lower === "bg_wait") return extractPiSubagentRuns(input, lookup);
 	const resultObj = isRecord(result) ? result : undefined;
 	const details = isRecord(resultObj?.details) ? resultObj.details : undefined;
 	const argsObj = isRecord(args) ? args : undefined;
@@ -881,7 +857,7 @@ export function extractSessionSubagents(entries: readonly unknown[]): SubagentRu
 				isError: Boolean(msg.isError),
 				result: msg,
 				timestamp: entryTs ?? meta?.timestamp,
-			});
+			}, (id) => out.findLast((run) => run.id === id));
 			out.push(...extracted.all);
 			callById.delete(toolCallId);
 		}
@@ -1286,13 +1262,54 @@ export function readBgTaskDetail(options: {
 	return { summary, items, sourceLabel: summary.outputPath ? "bg:output" : "memory" };
 }
 
+function workflowChildren(parent: SubagentRunSummary, steps: unknown, dir?: string): SubagentRunSummary[] {
+	if (!Array.isArray(steps)) return [];
+	const children: SubagentRunSummary[] = [];
+	for (const step of steps) {
+		if (!isRecord(step)) continue;
+		const id = asNonEmptyString(step.runId);
+		if (!id || id === parent.id || (step.parentWorkflowRunId && step.parentWorkflowRunId !== parent.id)) continue;
+		const agent = asNonEmptyString(step.agent) ?? "subagent";
+		const run: SubagentRunSummary = {
+			id,
+			parentWorkflowRunId: parent.id,
+			provider: "pi-subagents",
+			agent,
+			toolCallIds: [],
+			title: formatPiSubagentTitle(step.sessionName, agent, asNonEmptyString(step.label ?? step.description)),
+			status: normalizeSubagentStatus(step.status ?? step.state, parent.status),
+		};
+		// Detached children can outlive the workflow. Only follow a matching sibling, never a path in a report.
+		const child = dir && step.async === true ? readWorkflowChild(dir, parent.id, id, step.workflowKey) : undefined;
+		const projected = parsePiStatusSummary(run, {
+			steps: [step], startedAt: step.startedAt, endedAt: step.endedAt, lastUpdate: step.lastActivityAt,
+		});
+		children.push(child ? parsePiStatusSummary(projected, child) : projected);
+	}
+	return children;
+}
+
+function readWorkflowChild(dir: string, parentId: string, id: string, key: unknown) {
+	if (!/^[\w-]+$/.test(id)) return;
+	const childDir = join(dirname(dir), id);
+	const path = join(childDir, "status.json");
+	try {
+		if (!lstatSync(childDir).isDirectory() || !lstatSync(path).isFile()) return;
+	} catch {
+		return;
+	}
+	const child = readJsonFileSafe(path);
+	if (child?.runId !== id || child.parentWorkflowRunId !== parentId || (key && child.workflowKey !== key)) return;
+	return child;
+}
+
 function parsePiStatusSummary(run: SubagentRunSummary, statusJson: Record<string, unknown>): SubagentRunSummary {
-	const steps = Array.isArray(statusJson.steps) ? statusJson.steps.filter(isRecord) : [];
+	const steps = statusJson.mode !== "workflow" && Array.isArray(statusJson.steps) ? statusJson.steps.filter(isRecord) : [];
 	const firstStep = steps[0];
 	const activeStep = steps.find((step) => step.status === "running") ?? firstStep;
 	const status = normalizeSubagentStatus(statusJson.state, run.status);
 	const agent = asNonEmptyString(firstStep?.agent) ?? run.agent;
-	const title = formatPiSubagentTitle(firstStep?.sessionName, agent, run.task, run.title);
+	const title = asInline(firstStep?.sessionName, 72) ?? run.title;
 	const startedAt = isoFromEpochOrString(statusJson.startedAt) ?? run.startedAt;
 	const endedAt = !isActiveSubagentStatus(status)
 		? isoFromEpochOrString(statusJson.endedAt) ?? isoFromEpochOrString(statusJson.lastUpdate) ?? run.endedAt
@@ -1313,7 +1330,7 @@ function parsePiStatusSummary(run: SubagentRunSummary, statusJson: Record<string
 		}
 	}
 	const singleStep = steps.length === 1 ? firstStep : undefined;
-	const sessionPath = asNonEmptyString(singleStep?.sessionFile) ?? run.sessionPath;
+	const sessionPath = asNonEmptyString(singleStep?.sessionFile ?? statusJson.sessionFile) ?? run.sessionPath;
 	const outputPath = asNonEmptyString(singleStep?.outputFile) ?? run.outputPath;
 	const model = asNonEmptyString(activeStep?.model) ?? asNonEmptyString(activeStep?.requestedModel) ?? run.model;
 	const effort = asNonEmptyString(activeStep?.thinking) ?? run.effort;
@@ -1355,7 +1372,9 @@ export function readPiSubagentDiskSummaries(knownRuns: readonly SubagentRunSumma
 		seenDirs.add(dirAbs);
 		const statusJson = readJsonFileSafe(join(dirAbs, "status.json"));
 		if (!statusJson) continue;
-		out.push(parsePiStatusSummary(run, statusJson));
+		const summary = parsePiStatusSummary(run, statusJson);
+		out.push(summary);
+		if (statusJson.mode === "workflow") out.push(...workflowChildren(summary, statusJson.steps, dirAbs));
 	}
 	return out;
 }

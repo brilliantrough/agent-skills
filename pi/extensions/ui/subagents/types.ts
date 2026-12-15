@@ -19,6 +19,7 @@ export interface SubagentRunSummary {
 	readonly agent: string;
 	readonly status: SubagentRunStatus;
 	readonly mode?: string;
+	readonly parentWorkflowRunId?: string;
 	readonly model?: string;
 	readonly effort?: string;
 	readonly task?: string;

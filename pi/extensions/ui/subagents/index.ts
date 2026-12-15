@@ -147,15 +147,15 @@ export function createSubagentUi(pi: ExtensionAPI): SubagentUiController {
 
 	const hookSessionManager = (ctx: ExtensionContext) => {
 		unhookSessionManager();
-		const sm = ctx.sessionManager as unknown as Record<string, unknown> | undefined;
-		if (!sm || typeof sm.appendCustomMessageEntry !== "function") return;
-		const origFn = sm.appendCustomMessageEntry as (...fnArgs: unknown[]) => unknown;
+		const sm = ctx.sessionManager;
+		if (!sm || !("appendCustomMessageEntry" in sm) || typeof sm.appendCustomMessageEntry !== "function") return;
+		const origFn = sm.appendCustomMessageEntry;
 		const ownDesc = Object.getOwnPropertyDescriptor(sm, "appendCustomMessageEntry");
 		const wrapped = function (this: unknown, customType: unknown, _content: unknown, _display: unknown, details: unknown) {
-			const ret = origFn.apply(this, arguments as never);
+			const ret = origFn.apply(this, arguments);
 			if (tuiActive && customType === "subagent-notify") {
-				const runs = ingestNotifyDetails(details, new Date().toISOString());
-				if (runs.length > 0) activeCtx?.ui?.requestRender?.();
+				ingestNotifyDetails(details, new Date().toISOString());
+				store.refreshFromDisk();
 			}
 			return ret;
 		};

@@ -10,7 +10,6 @@ import {
 import type {
 	SubagentRunDetail,
 	SubagentRunSummary,
-	SubagentTimelineItem,
 } from "./types.js";
 import { isActiveSubagentStatus, isBackgroundShellProvider } from "./types.js";
 
@@ -172,6 +171,7 @@ function mergeSummary(existing: SubagentRunSummary, incoming: SubagentRunSummary
 	return {
 		id: incomingProvisionalToReal ? existing.id : incoming.id,
 		provider: mergedProvider,
+		parentWorkflowRunId: incoming.parentWorkflowRunId ?? existing.parentWorkflowRunId,
 		title: mergedTitle,
 		agent: mergedAgent,
 		status: finalStatus,
@@ -205,7 +205,6 @@ export class SubagentStore {
 	private cwd: string;
 	private sessionId: string | undefined;
 	private sessionStartedAtMs: number;
-	private env: Record<string, string | undefined>;
 	private scanRecentBgDirs: boolean;
 	private runsById = new Map<string, SubagentRunSummary>();
 	private taskIdByToolCallId = new Map<string, string>();
@@ -216,7 +215,6 @@ export class SubagentStore {
 		this.cwd = options.cwd ?? process.cwd();
 		this.sessionId = options.sessionId;
 		this.sessionStartedAtMs = options.sessionStartedAtMs ?? Date.now();
-		this.env = options.env ?? process.env;
 		this.scanRecentBgDirs = options.scanRecentBgDirs ?? true;
 	}
 
@@ -318,8 +316,8 @@ export class SubagentStore {
 		timestamp?: string;
 		silent?: boolean;
 	}): SubagentRunSummary | undefined {
-		const extracted = extractSubagentFromTool(input);
-		if (extracted.all.length === 0) return undefined;
+		const extracted = extractSubagentFromTool(input, (id) => this.runsById.get(id));
+		if (extracted.all.length === 0) return extracted.primary;
 		this.upsertMany(extracted.all);
 		if (!input.silent) this.emitIfChanged();
 		return this.resolveByToolCallId(input.toolCallId) ?? (extracted.primary ? this.runsById.get(extracted.primary.id) : undefined);
@@ -354,7 +352,12 @@ export class SubagentStore {
 	}
 
 	listRuns(): SubagentRunSummary[] {
-		const all = [...this.runsById.values()];
+		// Keep the workflow as a refresh source, not an extra row named after its first child.
+		const parents = new Set<string>();
+		for (const run of this.runsById.values()) {
+			if (run.parentWorkflowRunId) parents.add(run.parentWorkflowRunId);
+		}
+		const all = [...this.runsById.values()].filter((run) => !parents.has(run.id));
 		all.sort((a, b) => {
 			const aActive = isActiveSubagentStatus(a.status) ? 1 : 0;
 			const bActive = isActiveSubagentStatus(b.status) ? 1 : 0;
@@ -390,15 +393,10 @@ export class SubagentStore {
 	}
 
 	resolveTarget(target: { taskId?: string; toolCallId?: string }): SubagentRunSummary | undefined {
-		if (target.taskId) {
-			const direct = this.runsById.get(target.taskId);
-			if (direct) return direct;
-		}
-		if (target.toolCallId) {
-			const byCall = this.resolveByToolCallId(target.toolCallId);
-			if (byCall) return byCall;
-		}
-		return this.listRuns()[0];
+		const run = (target.taskId ? this.getRun(target.taskId) : undefined) ??
+			(target.toolCallId ? this.resolveByToolCallId(target.toolCallId) : undefined);
+		if (!run) return this.listRuns()[0];
+		return this.listRuns().find((child) => child.parentWorkflowRunId === run.id) ?? run;
 	}
 
 	loadDetail(taskId: string): SubagentRunDetail | undefined {

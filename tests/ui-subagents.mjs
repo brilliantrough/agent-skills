@@ -6,13 +6,11 @@
  * - V-SUB-04: Viewer & Card 窄/宽多屏（180/120/96/80/56/40）中文/宽符号零框线且 displayWidth <= width
  * - V-SUB-05: Viewer 交互状态机（切任务、滚轮分栏路由、工具行单击展开、Ctrl+O/T、followTail、Esc/[× Esc]）
  */
-import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("..", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "ui-subagents-"));
 
@@ -1664,6 +1662,68 @@ try {
     fgMultiStore.ingestToolEvent({ toolCallId: "t-dur", toolName: "subagent", args: { agent: "explore", task: "时长测试", async: false }, isPartial: false, result: { details: { mode: "single", runId: "fg-dur-1", results: [{ index: 0, agent: "explore", task: "[prompt redacted]", exitCode: 0, progressSummary: { durationMs: 4200 } }] } }, timestamp: "2026-12-03T11:02:04.205Z" });
     const durRun = fgMultiStore.getRun("fg-dur-1");
     const durMs = durRun?.startedAt && durRun?.endedAt ? Date.parse(durRun.endedAt) - Date.parse(durRun.startedAt) : -1;
+
+    // The management call has its own toolCallId; its body is not a child reply.
+    const wf = new SubagentStore({ cwd: piCwd, scanRecentBgDirs: false });
+    const workflowDir = join(piCwd, "async-runs", "parent");
+    const childDir = join(piCwd, "async-runs", "panel");
+    mkdirSync(workflowDir);
+    mkdirSync(childDir);
+    const statusQuery = { action: "status", id: "pan" };
+    const report = {
+      content: [{ type: "text", text: "Status target: run pan\nRun: panel\nState: running\nWorkflow parent: parent (task-1)" }],
+      details: { mode: "single", runId: "panel", results: [] },
+    };
+    const query = { toolCallId: "query", toolName: "subagent", args: statusQuery };
+    wf.ingestToolEvent({ ...query, isPartial: true });
+    wf.ingestToolEvent({ ...query, isPartial: false, result: report });
+    wf.restoreFromEntries([
+      { type: "message", message: { role: "toolResult", toolName: "subagent", toolCallId: "orphan", ...report } },
+      { type: "message", message: { role: "toolResult", toolName: "subagent", toolCallId: "transcript",
+        details: { mode: "single", results: [] }, content: [{ type: "text", text: "Transcript target: run pan\nRun: panel\nState: complete" }] } },
+    ]);
+    const empty = wf.listRuns().length === 0;
+    const steps = [
+      { runId: "panel", workflowKey: "task-1", agent: "general", async: true, status: "running" },
+      { runId: "review", workflowKey: "task-2", agent: "verification-reviewer", sessionName: "复核试跑", status: "failed" },
+    ];
+    const parent = { mode: "workflow", runId: "parent", state: "complete", steps };
+    writeFileSync(join(workflowDir, "status.json"), JSON.stringify(parent));
+    const child = { runId: "panel", parentWorkflowRunId: "parent", workflowKey: "task-1", mode: "single", state: "running",
+      steps: [{ agent: "general", sessionName: "general: Panel 试跑界面", sessionFile: childJsonlPath }] };
+    writeFileSync(join(childDir, "status.json"), JSON.stringify(child));
+    const entries = [
+      { type: "message", message: { role: "assistant", content: [
+        { type: "toolCall", id: "launch", name: "subagent", arguments: { workflow: "parallel", async: true } },
+        { type: "toolCall", id: "query", name: "subagent", arguments: statusQuery },
+      ] } },
+      { type: "message", message: { role: "toolResult", toolCallId: "launch", toolName: "subagent",
+        details: { mode: "workflow", runId: "parent", asyncDir: workflowDir, results: [] } } },
+      { type: "message", message: { role: "toolResult", toolCallId: "query", toolName: "subagent", ...report } },
+    ];
+    wf.restoreFromEntries(entries);
+    const linked = wf.ingestToolEvent({ ...query, isPartial: false, result: report });
+    wf.ingestToolEvent({ ...query, toolCallId: "steer", args: { action: "steer", id: "panel" }, isError: true, result: report });
+    const detail = wf.loadDetail("panel");
+    const selected = wf.resolveTarget({ toolCallId: "launch" });
+    writeFileSync(join(childDir, "status.json"), JSON.stringify({ ...child, state: "complete" }));
+    wf.refreshFromDisk();
+    wf.ingestToolEvent({ ...query, isPartial: false, result: report });
+    check("V-SUB-06c 工作流按子任务显示，管理回执不建卡、不冒充回复、不回滚终态",
+      empty && selected?.id === "panel" && linked?.id === "panel" && linked.title === "general: Panel 试跑界面" &&
+      detail?.summary.status === "running" && !detail.summary.summary && !detail.summary.error &&
+      detail.items.some(i => i.kind === "assistant" && i.text.includes("完成核对")) &&
+      wf.listRuns().length === 2 && wf.getRun("review")?.status === "failed" &&
+      wf.getRun("panel")?.status === "completed" && !wf.hasActiveRuns(),
+      JSON.stringify(wf.listRuns().map(r => [r.title, r.status])));
+
+    const standalone = new SubagentStore({ cwd: piCwd, scanRecentBgDirs: false });
+    standalone.ingestToolEvent({ toolName: "subagent", toolCallId: "direct", args: { agent: "general", label: "标题", async: true },
+      result: { details: { runId: "panel", results: [] } }, isPartial: false });
+    const finished = standalone.ingestToolEvent({ ...query, isPartial: false, result: { ...report,
+      content: [{ type: "text", text: "Status target: run pan\nRun: panel\nTool call: direct\nMission: test\nState: complete" }] } });
+    check("V-SUB-06d 状态回执可结束已知任务，但不能伪造 Assistant 回复",
+      finished?.status === "completed" && finished.title === "general: 标题" && standalone.loadDetail("panel").items.length === 0);
 
     const pausedNotify = extractSubagentNotifyRuns({ runs: [{ runId: "paused-1", agent: "general", status: "paused", durationMs: 1500 }] }, "2026-12-03T11:03:00.000Z");
     const replayDoctorErr = extractSessionSubagents([
