@@ -1,6 +1,6 @@
 # OpenCode v2 适配
 
-已在 OpenCode **2.0.26** 验证；通过 `opencode-setup.sh` 自动选择 v2 预构建包。v1 使用独立资产，两端复用公共逻辑，不是同一双入口自维护包；Pi 入口不在此包中。
+`opencode-setup.sh` 只部署 V2 预构建包。1.0.33 起支持与 Pi 共用 `agent-runtime`；在统一 `setup.sh` 中另选该模块，Windows 使用 Git Bash。切换前先处理旧排程，安装后重启 OpenCode 服务。
 
 正常安装、旧散装／v1 迁移均走 [统一 setup](../README.md#安装与更新)，不手工删旧入口。`--plugins-only` 更新插件，并询问官方 claude-mem runtime／入口／MCP 更新；通用 skills 和环境配置需运行完整 setup。
 

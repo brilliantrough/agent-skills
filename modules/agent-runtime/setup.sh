@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 # module: agent-runtime
-# desc: 本机 later 和 GPU Watch（Linux/macOS；Pi/OpenCode/DSH 原生，选中 Codex/Claude/Antigravity 时注册 MCP）
+# desc: 本机 later 和 GPU Watch（Linux/macOS/Windows Git Bash；Pi/OpenCode/DSH 原生，选中 Codex/Claude/Antigravity 时注册 MCP）
 # default: N
 # hosts: any
 set -euo pipefail
 
+windows=0
 case "$(uname -s)" in
   Linux|Darwin) ;;
-  *) echo 'ERROR: agent-runtime 需要 POSIX 私有文件权限与进程信号，当前仅支持 Linux/macOS' >&2; exit 1 ;;
+  MINGW*|MSYS*) windows=1 ;;
+  *) echo 'ERROR: agent-runtime 支持 Linux、macOS 和 Windows Git Bash' >&2; exit 1 ;;
 esac
 umask 077
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 base="${XDG_DATA_HOME:-$HOME/.local/share}/agent-skills"
+if [ "$windows" = 1 ]; then
+  base="$(node -p 'require("node:path").join(process.env.XDG_DATA_HOME || require("node:os").homedir() + "/.local/share", "agent-skills")' | tr -d '\r')"
+  base="$(cygpath -u "$base")"
+fi
 dest="$base/agent-runtime"
 node -e 'require("node:sqlite")' || { echo 'ERROR: 请通过 setup.sh 准备支持 node:sqlite 的 Node.js' >&2; exit 1; }
 if [ -L "$dest" ] || { [ -e "$dest" ] && ! grep -q '"@agent-skills/runtime"' "$dest/lib/package.json"; }; then
@@ -39,10 +45,17 @@ else
   echo "已部署 $dest/lib/cli.mjs；未重启服务。首次启用前先处理旧排程，再重载宿主。"
 fi
 
+[ "${AGENT_SKILLS_NO_CONFIG_WRITE:-0}" != 1 ] || exit 0
 selected="${AGENT_SKILLS_SELECTED_HOSTS:-${2:-}}"
 node_bin="$(command -v node)"
-case "$node_bin" in *fnm_multishells*) node_bin="$(node -p 'process.execPath')" ;; esac
-node "$root/modules/agent-runtime/register.mjs" "$dest/lib/stdio.mjs" "$selected" "$node_bin"
+stdio="$dest/lib/stdio.mjs"
+if [ "$windows" = 1 ]; then
+  node_bin="$(node -p 'require("node:fs").realpathSync.native(process.execPath)' | tr -d '\r')"
+  stdio="$(cygpath -m "$stdio")"
+elif [[ "$node_bin" == *fnm_multishells* ]]; then
+  node_bin="$(node -p 'process.execPath')"
+fi
+node "$root/modules/agent-runtime/register.mjs" "$stdio" "$selected" "$node_bin"
 case ",$selected," in
-  *,antigravity,*) AGENT_RUNTIME_NODE="$node_bin" AGENT_RUNTIME_STDIO="$dest/lib/stdio.mjs" python3 "$root/scripts/migrate-agents-tail.py" --antigravity-mcp ;;
+  *,antigravity,*) AGENT_RUNTIME_NODE="$node_bin" AGENT_RUNTIME_STDIO="$stdio" python3 "$root/scripts/migrate-agents-tail.py" --antigravity-mcp ;;
 esac

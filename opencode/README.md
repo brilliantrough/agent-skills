@@ -32,6 +32,8 @@ bash /tmp/opencode-setup.sh --plugins-only
 
 仅发布 `opencode-plugins-v2.tar.gz`；旧 V1 文件保留用于识别与迁移，不再发布新版 V1 资产。
 
+1.0.33 起，选装 [agent-runtime](../modules/agent-runtime/README.md) 时，`later` 和 `gpu_watch` 共用本机服务；服务异常直接报错，不另建定时器。以下原生调度规则适用于未安装共享模块的情况。
+
 - `later`：Agent 和手动排程都显示在当前会话右栏。优先使用 OpenCode 原生 automation（跨服务重启保留）；不可用时退回内存定时器并显式标出内存态。`/later list` 汇总当前会话的排程，`/later cancel all` 取消这些排程。
 - `gpu_watch`：Agent（`gpu_watch`）与手动（`/gpu-watch`）共用的空卡监测，结果实时显示在当前会话右栏；优先经 OpenCode 原生 `experimental.automation` + `gpu-watch-runner.mjs` 跨重启持续监测，不可用时退回内存定时并标出内存态。
 - `context_rewrite`：共用 `context-rewrite/core.mjs`，各宿主适配自己的历史 API；只负责近期纠错，大输出使用宿主原生门控。

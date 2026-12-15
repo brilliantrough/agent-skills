@@ -8,7 +8,7 @@ import { localhostHostValidation, localhostOriginValidation, toNodeHandler } fro
 import { z } from "zod";
 import { createRuntimeApi, gpuSchema, laterSchema } from "./runtime.mjs";
 import { deliveryText } from "./client.mjs";
-import { runtimeHome } from "./paths.mjs";
+import { hostCommand, runtimeHome } from "./paths.mjs";
 import { ensureToken, runtimePort } from "./security.mjs";
 import { RuntimeStore } from "./store.mjs";
 
@@ -79,6 +79,7 @@ export async function serve() {
   const validateHost = localhostHostValidation();
   const validateOrigin = localhostOriginValidation();
   let closing = false;
+  const claims = new Set();
   const mcp = mcpHandler(api);
   let scheduler, queueing = false;
   function pumpDue() {
@@ -90,8 +91,8 @@ export async function serve() {
       if (!ctx) return;
       const event = store.claim(ctx);
       if (!event) return;
-      const args = ["queue", "--thread", ctx.sessionID, "--message", deliveryText(event, ctx)];
-      execFile("codex", args, { timeout: 20_000 }, (error, stdout) => {
+      const [bin, args] = hostCommand("codex", ["queue", "--thread", ctx.sessionID, "--message", deliveryText(event, ctx)]);
+      execFile(bin, args, { timeout: 20_000, windowsHide: true }, (error, stdout) => {
         queueing = false;
         if (closing) return;
         if (!error && stdout.includes(`for thread ${ctx.sessionID}`)) {
@@ -110,6 +111,7 @@ export async function serve() {
       return;
     }
     const pathname = req.url?.split("?")[0];
+    if (closing) return json(res, 503, { error: "runtime is stopping" });
     if (pathname === "/mcp") return mcp.handle(req, res);
     if (pathname === "/api/v1/health" && req.method === "GET") {
       json(res, 200, { ok: true, pid: process.pid, instanceID, port });
@@ -121,7 +123,11 @@ export async function serve() {
     }
     try {
       const body = await readJson(req);
-      if (pathname === "/api/v1/tool") {
+      if (pathname === "/api/v1/stop") {
+        if (body?.pid !== process.pid || body?.instanceID !== instanceID) return json(res, 409, { error: "runtime instance changed" });
+        json(res, 200, { ok: true });
+        close();
+      } else if (pathname === "/api/v1/tool") {
         if (typeof body?.tool !== "string") throw new Error("tool is required");
         const result = await api.tool(body.tool, body.input, body.context);
         json(res, 200, result);
@@ -129,7 +135,9 @@ export async function serve() {
         const controller = new AbortController();
         req.once("aborted", () => controller.abort());
         res.once("close", () => { if (!res.writableEnded) controller.abort(); });
-        json(res, 200, await api.claim(body, { signal: controller.signal }));
+        claims.add(controller);
+        try { json(res, 200, await api.claim(body, { signal: controller.signal })); }
+        finally { claims.delete(controller); }
       } else if (/^\/api\/v1\/inbox\/(ack|release|renew)$/.test(pathname)) {
         json(res, 200, api.settle(body, pathname.split("/").at(-1)));
       } else {
@@ -144,6 +152,7 @@ export async function serve() {
     if (closing) return;
     closing = true;
     clearInterval(scheduler);
+    for (const controller of claims) controller.abort();
     httpServer.close(() => {
       void mcp.close();
       api.close();

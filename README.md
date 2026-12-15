@@ -729,7 +729,7 @@ skills 重跑套件同步器即可；共享目录的更新也影响 OpenCode。c
 
 ### 画图 `image_gen`
 
-Pi、OpenCode V2、DSH 使用原生插件或桥接。Codex、Claude Code 与 agy 在 Linux/macOS 选装 [agent-runtime](modules/agent-runtime/README.md) 后，通过同一 stdio MCP 使用[生图核心](image-gen/README.md)。
+Pi、OpenCode V2、DSH 使用原生插件或桥接。Codex、Claude Code 与 agy 选装 [agent-runtime](modules/agent-runtime/README.md) 后，通过同一 stdio MCP 使用[生图核心](image-gen/README.md)。
 
 把调研结论、对比、流程画成图。Pi、DSH（经 pi2dsh）、OpenCode v2 共用 `image-gen/core.mjs`，只有薄适配层不同。详见 [`image-gen/README.md`](image-gen/README.md)。
 
@@ -853,7 +853,7 @@ OpenCode setup 单独询问是否刷新 Magic Context，默认 Y；v2 兼容基�
 
 - `sendUserMessage` + `deliverAs:followUp`：空闲即发，忙时排队等本轮结束
 - 默认按会话保存排程，`/reload` 或重启后 `/resume` 原会话恢复，补发最近 7 天内到期的提醒。要准点执行，请保持 Pi 在线。
-- Linux/macOS 可在 `setup.sh` 中选装 [agent-runtime](modules/agent-runtime/README.md)，与 OpenCode V2、DSH、Codex、Claude Code 和 agy 共用 `later` 和 GPU Watch 后台服务。宿主退出后服务仍可采样和保存提醒，不会自行打开会话。
+- Linux、macOS 和 Windows（Git Bash）可在 `setup.sh` 中选装 [agent-runtime](modules/agent-runtime/README.md)，与 OpenCode V2（插件包 ≥ 1.0.33）、DSH（仅 Linux/macOS）、Codex、Claude Code 和 agy 共用 `later` 和 GPU Watch 后台服务。宿主退出后服务仍可采样和保存提醒，不会自行打开会话。
 
 ### goal：无人值守续跑
 

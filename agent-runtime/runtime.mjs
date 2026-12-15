@@ -51,6 +51,10 @@ function later(store, ctx, params) {
   if (ctx.host === "codex" && (prompt.includes(String.fromCharCode(0)) || Buffer.byteLength(prompt) > 120_000)) {
     throw new TypeError("Codex 队列消息不能含 NUL 或超过 120000 字节");
   }
+  // Windows CreateProcess 的上限包含可执行文件、信封和参数转义。
+  if (process.platform === "win32" && ctx.host === "codex" && prompt.length > 14_000) {
+    throw new TypeError("Windows Codex 队列消息不能超过 14000 个 UTF-16 码元");
+  }
   if (delayMs > MAX_DELAY_MS) throw new TypeError("delay 不能超过 24d（约 24.8 天）");
   const scheduledAt = Date.now();
   const at = scheduledAt + delayMs;

@@ -9,10 +9,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-if (process.platform === "win32") {
-  console.log("SKIP: shared runtime process lifecycle fixture currently requires POSIX signals");
-  process.exit(0);
-}
 
 const temp = mkdtempSync(join(tmpdir(), "agent-runtime-test-"));
 const originalEnv = Object.fromEntries(["IMAGE_GEN_CONFIG", "GPU_WATCH_CONFIG", "GPU_WATCH_STATE", "AGENT_RUNTIME_NODE", "XDG_DATA_HOME", "XDG_STATE_HOME", "AGENT_RUNTIME_HOME", "AGENT_RUNTIME_DB", "AGENT_RUNTIME_TOKEN_FILE", "AGENT_RUNTIME_PORT"].map((key) => [key, process.env[key]]));
@@ -23,7 +19,7 @@ const installDir = join(dataHome, "agent-skills", "agent-runtime");
 const projectRoot = join(temp, "项目 A");
 mkdirSync(installDir, { recursive: true });
 mkdirSync(projectRoot, { recursive: true });
-symlinkSync(join(root, "agent-runtime"), join(installDir, "lib"), "dir");
+symlinkSync(join(root, "agent-runtime"), join(installDir, "lib"), process.platform === "win32" ? "junction" : "dir");
 
 const server = createServer();
 await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
@@ -99,10 +95,38 @@ try {
   const openCodeAdapter = (await import("../opencode/v2/runtime-adapter.js")).default;
   assert.equal(client.isRuntimeInstalled(), true);
 
+  if (process.platform === "win32") {
+    const { ensureToken } = await import("../agent-runtime/security.mjs");
+    mkdirSync(runtimeHome, { recursive: true });
+    assert.throws(ensureToken, /private .*Windows runtime ACL/);
+    assert.equal(existsSync(process.env.AGENT_RUNTIME_TOKEN_FILE), false);
+    rmSync(runtimeHome, { recursive: true });
+
+    const { hostCommand } = await import("../agent-runtime/paths.mjs");
+    const shim = join(projectRoot, "node_modules/@openai/codex/bin/codex.js");
+    mkdirSync(dirname(shim), { recursive: true });
+    writeFileSync(shim, "");
+    writeFileSync(join(projectRoot, "codex.cmd"), "");
+    const previous = process.env.PATH;
+    process.env.PATH = projectRoot;
+    try {
+      const args = ["queue", "--message", "a & b | 中文"];
+      assert.deepEqual(hostCommand("codex", args), [process.execPath, [shim, ...args]]);
+    } finally { process.env.PATH = previous; }
+  }
   const piContext = { host: "pi", sessionID: "m0-pi", projectRoot };
   const started = await client.callRuntimeTool("later", { action: "list" }, piContext);
   assert.match(started.content, /没有待发送/);
   const token = (await import("../agent-runtime/security.mjs")).readToken();
+  const pidFile = join(runtimeHome, "runtime.pid");
+  const instance = JSON.parse(readFileSync(pidFile, "utf8"));
+  const stopURL = `http://127.0.0.1:${port}/api/v1/stop`;
+  assert.equal((await fetch(stopURL, { method: "POST", body: JSON.stringify(instance) })).status, 401);
+  const staleStop = await fetch(stopURL, {
+    method: "POST", headers: { authorization: `Bearer ${token}` },
+    body: JSON.stringify({ ...instance, instanceID: randomUUID() }),
+  });
+  assert.equal(staleStop.status, 409);
   const unauthorized = await fetch(`http://127.0.0.1:${port}/api/v1/health`);
   assert.equal(unauthorized.status, 401);
   const rejectedHost = await new Promise((resolveStatus, reject) => {
@@ -162,7 +186,13 @@ try {
       const imagePath = image.content[0].text.split("\n")[0];
       assert.equal(dirname(imagePath), join(projectRoot, "images"));
       assert.deepEqual(readFileSync(imagePath).subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-      if (host === "codex") meta.threadId = sessionID;
+      if (host === "codex") {
+        meta.threadId = sessionID;
+        if (process.platform === "win32") {
+          const long = await call("later", { delay: "1h", prompt: "x".repeat(14_001) });
+          assert.match(long.content[0].text, /14000/);
+        }
+      }
       if (host === "antigravity") meta["antigravity.google/root_conversation_id"] = sessionID;
       assert.equal((await call("later", { action: "list", sessionID: randomUUID() })).isError, true);
       assert.equal((await call("gpu_watch", { action: "status" })).structuredContent.active, false);
@@ -220,6 +250,7 @@ try {
   );
 
   assert.equal((await stopRuntime()).stopped, true);
+  assert.equal(existsSync(pidFile), false);
   await sleep(1200);
   const delivered = [];
   const pi = {
@@ -373,10 +404,10 @@ try {
   await new Promise((resolveClose, reject) => imageServer.close((error) => error ? reject(error) : resolveClose()));
   await piShutdown?.();
   await openCodeCleanup?.();
-  try { await stopRuntime?.(); } catch {}
+  await stopRuntime?.();
   for (const [key, value] of Object.entries(originalEnv)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
-  rmSync(temp, { recursive: true, force: true });
+  rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
 }

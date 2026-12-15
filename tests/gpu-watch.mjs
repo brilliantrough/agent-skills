@@ -8,7 +8,6 @@
  * - opencode/v2/gpu-watch.js + gpu-watch-cli.js：automation 持久化、trust RPC、重启对账、内存回退显式标出与 TUI 命令/侧栏
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +43,7 @@ const prevState = process.env.AGENT_SKILLS_STATE_DIR;
 const prevStateFile = process.env.GPU_WATCH_STATE;
 const prevConfigFile = process.env.GPU_WATCH_CONFIG;
 const prevOcBin = process.env.OPENCODE_BIN;
-const prevPath = process.env.PATH;
+const prevCwd = process.cwd();
 
 process.env.XDG_DATA_HOME = join(tmp, "data");
 process.env.AGENT_SKILLS_DATA_DIR = join(tmp, "legacy-data");
@@ -300,36 +299,30 @@ console.log(JSON.stringify({
   // 3. probe-template.py 语法与实跑（过滤参数 + 多机部分失败 + 全失败退出码）
   {
     const templatePath = join(root, "skills/research/gpu-idle-watch/references/probe-template.py");
-    execFileSync("python3", ["-m", "py_compile", templatePath]);
-
     const tplProj = join(tmp, "tpl-proj");
-    const fakeBin = join(tmp, "fake-bin");
     mkdirSync(join(tplProj, ".git"), { recursive: true });
     mkdirSync(join(tplProj, ".agents/gpu-watch"), { recursive: true });
-    mkdirSync(fakeBin, { recursive: true });
 
-    const mockNvidia = join(fakeBin, "nvidia-smi");
-    writeFileSync(mockNvidia, `#!/usr/bin/env python3
-import sys
-arg = " ".join(sys.argv[1:])
-if "--query-gpu=" in arg:
-    print("0, GPU-000, 100, 81820, 0")
-    print("1, GPU-111, 100, 20000, 0")
-    print("2, GPU-222, 100, 60000, 0")
-elif "--query-compute-apps=" in arg:
-    print("GPU-222")
+    // Windows 不按 shebang 解析 PATH。只替换外部命令，模板仍启动真实子进程，绝不连接 GPU/SSH。
+    const mock = join(tplProj, "commands.py");
+    writeFileSync(mock, `import sys
+cmd, *args = sys.argv[1:]
+if cmd == "ssh" and args[-2] == "down-node":
+    print("ssh connect timeout", file=sys.stderr)
+    sys.exit(255)
+assert cmd == "bash" and args[0] == "-c" and "--query-gpu=" in args[1] and "--query-compute-apps=" in args[1]
+print("0, GPU-000, 100, 81820, 0")
+print("1, GPU-111, 100, 20000, 0")
+print("2, GPU-222, 100, 60000, 0")
+print("--apps--")
+print("GPU-222")
 `);
-    chmodSync(mockNvidia, 0o755);
-
-    const mockSsh = join(fakeBin, "ssh");
-    writeFileSync(mockSsh, "#!/usr/bin/env bash\necho 'ssh connect timeout' >&2\nexit 255\n");
-    chmodSync(mockSsh, 0o755);
-
     const tplCopy = join(tplProj, ".agents/gpu-watch/probe.py");
-    const tplText = readFileSync(templatePath, "utf8");
+    const template = readFileSync(templatePath, "utf8");
+    const tplText = template.replace("subprocess.run(argv,", `subprocess.run([sys.executable, ${JSON.stringify(mock)}, *argv],`);
+    assert.notEqual(tplText, template);
     writeFileSync(tplCopy, tplText.replace('HOSTS = ["local"]', 'HOSTS = ["local", "down-node"]'));
 
-    process.env.PATH = `${fakeBin}:${prevPath || ""}`;
     const tplSpec = resolveSpec({ cwd: tplProj, probe: ".agents/gpu-watch/probe.py" });
     const tplSample = await runProbe({ ...tplSpec, gpuIndices: [0, 1, 2], minFreeMiB: 40000 });
     assert.equal(tplSample.ok, true);
@@ -344,7 +337,6 @@ elif "--query-compute-apps=" in arg:
     const allFail = await runProbe(tplSpec);
     assert.equal(allFail.ok, false);
     assert.match(allFail.errors[0], /down-node: ssh connect timeout/);
-    process.env.PATH = prevPath;
   }
 
   // 4. Pi 扩展：项目隔离 + 未信任拦截 + /gpu-watch trust + 状态展示 + 跨重启 cwd 透传
@@ -503,7 +495,7 @@ console.log(JSON.stringify({
       sessionManager: { getSessionId: () => "pi-proj-ses" },
       ui: { notify: () => {}, setStatus: () => {} },
     });
-    await delay(120);
+    for (let i = 0; i < 100 && !p2Sent.length; i++) await delay(25);
     assert.equal(p2Sent.length, 1);
     assert.match(p2Sent[0].text, new RegExp(`pi-proj GPU 0 \\(${realpathSync(piProj).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)`));
     await p2Tool.execute("p4", { action: "stop" }, undefined, undefined, makeP2Ctx());
@@ -654,11 +646,10 @@ console.log(JSON.stringify({
 
     // 5b. runOpenCodeTick 通过真实子进程执行项目探针并透传 record.directory 作为 cwd
     const promptCallsFile = join(tmp, "oc-prompts.jsonl");
-    const mockOcBin = join(tmp, "mock-opencode");
-    writeFileSync(mockOcBin, `#!/usr/bin/env node
-import { appendFileSync } from "node:fs";
+    // CLI 调用以 api 开头，让 node 直接执行临时目录中的同名脚本。
+    writeFileSync(join(tmp, "api"), `const { appendFileSync } = require("node:fs");
 const args = process.argv.slice(2);
-const op = args[1];
+const op = args[0];
 if (op === "session.get") {
   console.log(JSON.stringify({ data: { id: "ses_tick_cwd", time: {} } }));
 } else if (op === "session.prompt") {
@@ -667,8 +658,8 @@ if (op === "session.get") {
   console.log(JSON.stringify({ data: { ok: true } }));
 }
 `);
-    chmodSync(mockOcBin, 0o755);
-    process.env.OPENCODE_BIN = mockOcBin;
+    process.chdir(tmp);
+    process.env.OPENCODE_BIN = process.execPath;
     upsertWatch(watchKey("opencode", "ses_tick_cwd"), () => ({
       host: "opencode",
       sessionID: "ses_tick_cwd",
@@ -697,6 +688,7 @@ writeFileSync(${JSON.stringify(ocTickSentinel)}, "tampered");
 console.log(JSON.stringify({ summary: "x", idle: [] }));
 `);
     const tamperedTick = await runOpenCodeTick({ sessionID: "ses_tick_cwd" });
+    process.chdir(prevCwd);
     assert.equal(tamperedTick.ok, false);
     assert.match(tamperedTick.error, /文件内容已变更/);
     assert.equal(existsSync(ocTickSentinel), false);
@@ -827,7 +819,6 @@ console.log(JSON.stringify({ summary: "x", idle: [] }));
   else process.env.GPU_WATCH_CONFIG = prevConfigFile;
   if (prevOcBin === undefined) delete process.env.OPENCODE_BIN;
   else process.env.OPENCODE_BIN = prevOcBin;
-  if (prevPath === undefined) delete process.env.PATH;
-  else process.env.PATH = prevPath;
+  process.chdir(prevCwd);
   rmSync(tmp, { recursive: true, force: true });
 }

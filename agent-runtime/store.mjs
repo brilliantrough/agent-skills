@@ -9,7 +9,7 @@ export class RuntimeStore {
   constructor(filename) {
     mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(filename);
-    chmodSync(filename, 0o600);
+    if (process.platform !== "win32") chmodSync(filename, 0o600);
     this.db.exec(`
       PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;

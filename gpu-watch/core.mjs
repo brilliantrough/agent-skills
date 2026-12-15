@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -605,6 +605,17 @@ export function trustTarget(opts = {}, file = statePath()) {
   };
 }
 
+function pythonCommand() {
+  if (process.platform !== "win32") return ["python3"];
+  for (const args of [["python"], ["python3"], ["py", "-3"]]) {
+    const [bin, ...flags] = args;
+    if (spawnSync(bin, [...flags, "-c", "import sys; sys.exit(sys.version_info.major != 3)"],
+      { windowsHide: true, stdio: "ignore", timeout: 3000 }).status === 0) return args;
+  }
+  throw new Error("GPU Watch 需要 Python 3（python、python3 或 py -3）");
+}
+
+let python;
 async function execCustomProbe(probe, timeoutMs, opts = {}) {
   const cwd = opts.cwd && existsSync(opts.cwd) ? opts.cwd : undefined;
   const trimmed = normalizeProbePath(probe, opts.cwd || "");
@@ -619,11 +630,13 @@ async function execCustomProbe(probe, timeoutMs, opts = {}) {
   if (Array.isArray(opts.gpuIndices) && opts.gpuIndices.length) env.GPU_WATCH_GPU_INDICES = opts.gpuIndices.join(",");
   else delete env.GPU_WATCH_GPU_INDICES;
 
-  const execOpts = { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env, ...(cwd ? { cwd } : {}) };
+  const execOpts = { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env, ...(cwd ? { cwd } : {}) };
   if (isRegularFile(trimmed)) {
     const ext = extname(trimmed).toLowerCase();
     if (ext === ".py") {
-      const { stdout } = await execFileAsync("python3", [trimmed], execOpts);
+      const [bin, ...flags] = python ??= pythonCommand();
+      if (process.platform === "win32") env.PYTHONIOENCODING = "utf-8";
+      const { stdout } = await execFileAsync(bin, [...flags, trimmed], execOpts);
       return stdout;
     }
     if (ext === ".mjs" || ext === ".js") {

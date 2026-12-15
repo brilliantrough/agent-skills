@@ -36,7 +36,7 @@ export async function main(args = process.argv.slice(2)) {
   return 2;
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().then((code) => { process.exitCode = code; }).catch((err) => {
     console.error(`agent-runtime ${process.argv[2] || "command"} failed: ${err?.message || err}`);
     process.exitCode = 1;

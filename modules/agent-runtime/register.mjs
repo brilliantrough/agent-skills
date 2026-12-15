@@ -2,13 +2,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { hostCommand } from "../../agent-runtime/paths.mjs";
 
 const [script, selected, node] = process.argv.slice(2);
 const name = "agent_runtime";
 const home = homedir();
 
 function cli(command, ...args) {
-  const result = spawnSync(command, args, { encoding: "utf8" });
+  const [bin, argv] = hostCommand(command, args);
+  const result = spawnSync(bin, argv, { encoding: "utf8", windowsHide: true });
   if (result.error || result.status !== 0) throw new Error(`${command} mcp ${args[1]} 失败，请检查客户端和配置`);
   return result.stdout;
 }
