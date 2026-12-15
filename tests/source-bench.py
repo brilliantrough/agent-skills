@@ -159,15 +159,9 @@ def context_output_retirement():
             bad.append(f"{name} 仍引用退役外置")
         if not re.search(r"name: TOOL|\[TOOL\]", source):
             bad.append(f"{name} 不应误删 context_rewrite")
-    for name in ("context-mode/fork-patches.mjs", "context-mode/release.mjs", "context-mode/guidance.md"):
-        source = (ROOT / name).read_text(encoding="utf-8")
-        if "Use context_output_read for exact snapshots" in source:
-            bad.append(f"{name} 仍指向退役读取工具")
-        if not any(text in source for text in ("outputOwner", "native output gates", "原生输出门控")):
-            bad.append(f"{name} 缺原生输出门控说明")
     if bad:
         raise RuntimeError("大输出退役静态契约失败：\n" + "\n".join(bad))
-    print("PASS 自研外置退役:context_rewrite 与原生门控说明保留")
+    print("PASS 自研外置退役:保留 context_rewrite")
 
 
 def entry_asset_closure():

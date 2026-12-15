@@ -629,7 +629,7 @@ def check_opencode_no_config_deploy():
             "files": {"v2/plugin.js": hashlib.sha256(asset.read_bytes()).hexdigest()},
         }), encoding="utf-8")
         originals = {}
-        for name, content in (("opencode.json", '{"plugins":[],"provider":{"keep":"value"}}\n'),
+        for name, content in (("opencode.json", json.dumps({"plugins": [deploy.MC, "npm:context-mode"], "provider": {"keep": "value"}})),
                               ("opencode.jsonc", '{"theme":"local"}\n'), ("cli.json", '{"plugin":[]}\n')):
             (cfg / name).write_text(content, encoding="utf-8")
             originals[name] = (cfg / name).read_bytes()
@@ -639,6 +639,15 @@ def check_opencode_no_config_deploy():
             cache.mkdir(parents=True)
             (cache / "package.json").write_text('{"name":"cached"}', encoding="utf-8")
             caches[name] = cache
+        vendor = cfg / "vendor/context-mode"
+        vendor.mkdir(parents=True)
+        (vendor / "VENDORED.json").write_text('{"upstream":{"name":"context-mode"}}')
+        for name in ("context-mode", "ctx-doctor", "ctx-stats"):
+            for base in (vendor / "skills", cfg / "skill"):
+                (base / name).mkdir(parents=True)
+                (base / name / "SKILL.md").write_text(name)
+        custom = cfg / "skill/ctx-doctor/SKILL.md"
+        custom.write_text("local")
         chmod_calls = []
         deploy.npm_caches = lambda name: [caches["magic-context" if name == deploy.MC else "ponytail"]]
         deploy.writable_cache = lambda path: chmod_calls.append(path)
@@ -647,7 +656,15 @@ def check_opencode_no_config_deploy():
         assert (cfg / "v2/plugin.js").read_bytes() == asset.read_bytes()
         assert not list(cfg.glob("*.migrated-*.bak"))
         assert not chmod_calls and all(cache.exists() for cache in caches.values())
-    print("OpenCode 无配置部署：仅更新资产，配置／JSONC／CLI／缓存不动")
+        deploy.install(root, cfg, 2, check=True)
+        assert vendor.exists() and (cfg / "skill/context-mode").exists()
+        deploy.install(root, cfg, 2)
+        deploy.install(root, cfg, 2)
+        assert not vendor.exists() and not (cfg / "skill/context-mode").exists() and not (cfg / "skill/ctx-stats").exists()
+        plugins = json.loads((cfg / "opencode.json").read_text())["plugins"]
+        assert custom.read_text() == "local" and deploy.MC in plugins and "npm:context-mode" in plugins
+        assert (cfg / ".agent-skills-backups" / deploy.STAMP / "vendor/context-mode/VENDORED.json").is_file()
+    print("OpenCode 部署：预览和禁止配置写入不迁移；正常部署移走旧插件并保留自定义 Skill")
 
 
 def check_todowrite_takeover(body, tmp):

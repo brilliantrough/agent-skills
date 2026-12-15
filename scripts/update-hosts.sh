@@ -149,6 +149,7 @@ restore_mem_worker() {
 trap restore_mem_worker EXIT
 for host in ${hosts[@]+"${hosts[@]}"}; do
   echo "== $host 专用配置 =="
+  case "$host" in claude|antigravity) python3 "$root/scripts/migrate-agents-tail.py" --retire-context-mode "$host" ;; esac
   case "$host" in
     claude)
       if [ "${AGENTS_TAIL:-1}" = 1 ]; then python3 "$root/scripts/migrate-agents-tail.py" --sync-host claude; fi ;;

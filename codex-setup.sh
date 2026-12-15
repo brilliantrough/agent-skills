@@ -279,7 +279,7 @@ ask_builtin() { # $1=提示 $2=默认(Y/N,缺省 N)
 # 本机安装偏好：只保存经过校验的是非选择与模块名单，不保存凭据，也不执行文件内容。
 PREF_FILE=""; PREF_SESSION=""; PREF_ORIGINAL=""; PREF_REUSE=0; PREF_WRITE=1; PREF_COUNT=0
 PREF_KNOWN_KEYS="SHARED_PROXY SHARED_PYTHON_UV SHARED_NODE SHARED_BUN SHARED_UV_INSTALL SHARED_UV_UPGRADE SHARED_UV_MIRROR SHARED_RESEARCH SHARED_ACCEL SHARED_KB SHARED_PPT SHARED_EXTERNAL SHARED_AGENTS_TAIL \
-PI_AGENTS_TAIL PI_GIT_BASH PI_INSTALL PI_UPDATE PI_PKGS PI_OC_CACHE_CLEAN PI_MC_UPGRADE PI_MC_FORCE PI_CM_GROUP PI_MCP_MIGRATE PI_SUBAGENTS_MIGRATE PI_WRITE_CFG PI_MEM_RUNTIME PI_LEGACY_CLEAN PI_NODE_UPGRADE PI_MODULES PI_MODULES_KNOWN \
+PI_AGENTS_TAIL PI_GIT_BASH PI_INSTALL PI_UPDATE PI_PKGS PI_OC_CACHE_CLEAN PI_MC_UPGRADE PI_MC_FORCE PI_MCP_MIGRATE PI_SUBAGENTS_MIGRATE PI_WRITE_CFG PI_MEM_RUNTIME PI_LEGACY_CLEAN PI_NODE_UPGRADE PI_MODULES PI_MODULES_KNOWN \
 OC_AGENTS_TAIL OC_UPGRADE OC_PONYTAIL OC_MC_REFRESH OC_CLAUDE_MEM OC_WRITE_CFG OC_FORCE_MANUAL OC_COMPACTION OC_TUI_KEYS OC_MODULES OC_MODULES_KNOWN \
 CODEX_AGENTS_TAIL CODEX_WRITE_CFG CODEX_MEM_INSTALLER CODEX_PLUGINS CODEX_HOOKS CODEX_REVIEWER CODEX_MODULES CODEX_MODULES_KNOWN \
 DSH_AGENTS_TAIL DSH_NODE DSH_SKILLS DSH_MODULES DSH_MODULES_KNOWN SHARED_HOSTS SHARED_MODULES SHARED_MODULES_KNOWN"
@@ -321,7 +321,7 @@ preferences_init() {
       lineno=$((lineno+1))
       line="${line%$'\r'}"
       case "$line" in
-        ''|'#'*) continue ;;
+        ''|'#'*|PI_CM_GROUP=[01]) continue ;;
         *=*)
           key="${line%%=*}"; value="${line#*=}"
           preference_put "$key" "$value" || echo "WARN: 忽略安装偏好第 $lineno 行（键或值无效）" >&2
@@ -653,7 +653,7 @@ collect_setup_plan() {
     PLAN_MEM=0
   else
     PLAN_MEM=1
-    ask "写入/更新 $SETTINGS(claude-mem 记忆后端;字段级合并,现有 key/地址保留)?" Y CODEX_WRITE_CFG && PLAN_WRITE_CFG=1
+    ask "写入/更新 $SETTINGS(claude-mem 记忆后端;字段级合并,现有 key/地址保留)，并移除套件的旧 Context Mode MCP 登记?" Y CODEX_WRITE_CFG && PLAN_WRITE_CFG=1
     if ! mem_ready; then
       def=Y; [ ! -d "$MEM_ROOT" ] || def=N
       ask '运行官方 claude-mem 安装器(更新共享资产并停止 worker;随后按原状恢复)?' "$def" CODEX_MEM_INSTALLER && PLAN_MEM_INSTALLER=1
@@ -1184,6 +1184,10 @@ if [ "$hooks" = false ] || [ "$(value features codex_hooks)" = false ]; then
 elif [ "$PLAN_HOOKS" = 1 ]; then
   backup "$CONFIG"
   codex features enable hooks || warn '启用 hooks 失败'
+fi
+
+if [ "$PLAN_WRITE_CFG" = 1 ]; then
+  python3 "$SOURCE_ROOT/scripts/migrate-agents-tail.py" --retire-context-mode codex || exit 1
 fi
 
 # ---- 4. CodeGraph 与其它可选能力统一由 modules/run.sh 处理(本脚本不再内联注册)----

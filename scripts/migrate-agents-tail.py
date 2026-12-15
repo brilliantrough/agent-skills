@@ -355,6 +355,82 @@ def bridge_t3_antigravity_mcp(home, source_mcp, backups_dir):
             print(f'Antigravity: 已同步 T3 MCP 配置 → {target}')
 
 
+def save_mcp(path, raw, data):
+    if raw == data:
+        return
+    if raw:
+        backups = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share') / 'agent-skills/.backups'
+        backups.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(prefix=path.name + '.bak-', dir=backups, delete=False) as f:
+            f.write(raw)
+    if read_target(path) != raw:
+        raise ValueError('配置在检查后发生变化，请重试')
+    replace(path, data)
+    if os.name != 'nt':
+        path.chmod(0o600)
+
+
+# deprecated: context-mode-retirement；只认旧模块生成的本机 stdio 命令，不按 MCP 名删除。
+def retire_context_mode(host):
+    if os.environ.get('AGENT_SKILLS_NO_CONFIG_WRITE') == '1':
+        return
+    home = Path(os.environ.get('HOME') or Path.home())
+    package = Path(os.environ.get('XDG_DATA_HOME') or home / '.local/share') / 'agent-skills/context-mode'
+    paths = {
+        'codex': expand_home(os.environ.get('CODEX_HOME') or home / '.codex', home) / 'config.toml',
+        'claude': expand_home(os.environ.get('CLAUDE_CONFIG_DIR') or home, home) / '.claude.json',
+        'antigravity': home / '.gemini/config/mcp_config.json',
+    }
+    agent = {'codex': 'codex', 'claude': 'claude-code', 'antigravity': 'gemini'}[host]
+    t3 = home / '.t3/userdata/providers/antigravity'
+    copies = list(t3.glob('*/config/mcp_config.json'))
+    selected = [paths[host]]
+    if host == 'antigravity' and not t3.is_symlink():
+        selected += [p for p in copies if not any(q.is_symlink() for q in (p, p.parent, p.parent.parent))]
+    for path in selected:
+        if not path.is_file():
+            continue
+        raw = read_target(path)
+        if b'context_mode' not in raw:
+            continue
+        source = raw.decode('utf-8')
+        if host == 'codex':
+            import tomllib
+            parse = tomllib.loads
+        else:
+            parse = json.loads
+        data = parse(source)
+        servers = data.get('mcp_servers' if host == 'codex' else 'mcpServers', {})
+        entry = servers.get('context_mode')
+        if not (isinstance(entry, dict) and set(entry) <= {'command', 'args', 'type'}
+                and entry.get('type', 'stdio') == 'stdio' and Path(str(entry.get('command', ''))).name in ('node', 'node.exe')
+                and entry.get('args') == [str(package / 'server.mjs'), '--agent', agent]):
+            continue
+        del servers['context_mode']
+        if host == 'codex':
+            # 仅剪掉旧安装器写出的三行，并复核其他 TOML 内容未变。
+            updated = re.sub(r'(?m)^\[mcp_servers\.context_mode\]\r?\ncommand = [^\n]+\nargs = [^\n]+(?:\n|\Z)', '', source, count=1)
+            remaining = parse(updated)
+            remaining.setdefault('mcp_servers', {})  # 删掉唯一子表时，隐式父表也随之消失。
+            if remaining != data:
+                raise ValueError('Codex MCP 配置已修改，请手工核对')
+        else:
+            updated = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
+        save_mcp(path, raw, updated.encode())
+        print(f'{host}: 已退役 Context Mode MCP → {path}')
+
+    # 共享副本等最后一个引用退出再移走，包含默认目录和 T3 独立配置。
+    if package.is_symlink() or not (package / 'VENDORED.json').is_file():
+        return
+    configs = {*paths.values(), home / '.codex/config.toml', home / '.claude.json', *copies}
+    if any(p.is_file() and b'context-mode' in p.read_bytes() for p in configs):
+        return
+    if load_jsonc(package / 'VENDORED.json').get('upstream', {}).get('name') == 'context-mode':
+        backup = Path(tempfile.mkdtemp(prefix='context-mode.bak-', dir=package.parent))
+        package.rename(backup / 'package')
+        print('已退役共享 Context Mode MCP，备份：', backup)
+
+
 def antigravity_mcp():
     env = os.environ
     home = Path(env.get('HOME') or Path.home())
@@ -468,7 +544,17 @@ def main():
     parser.add_argument('--antigravity-skills', action='store_true', help='清理旧 skills.json 中重复的共享 Skill 目录条目')
     parser.add_argument('--antigravity-mcp', action='store_true', help='同步 Antigravity 基础 MCP 配置并桥接 T3 隔离目录')
     parser.add_argument('--apply', action='store_true', help='确认项目不再需要随仓分发公共块，备份后移除')
+    parser.add_argument('--retire-context-mode', choices=('codex', 'claude', 'antigravity'))
     args = parser.parse_args()
+    if args.retire_context_mode:
+        if any(v for k, v in vars(args).items() if k != 'retire_context_mode'):
+            parser.error('--retire-context-mode 须单独使用')
+        try:
+            retire_context_mode(args.retire_context_mode)
+            return 0
+        except (OSError, ValueError, TypeError, ImportError, AttributeError) as e:
+            print(f'ERROR: {args.retire_context_mode} 退役失败，请核对配置与权限（{type(e).__name__}）', file=sys.stderr)
+            return 1
     if args.antigravity_skills:
         if args.projects or args.apply or args.sync_global or args.sync_host or args.antigravity_mcp:
             parser.error('--antigravity-skills 须单独使用')

@@ -604,19 +604,17 @@ ask() {{ [ "${{2:-N}}" = Y ]; }}
 net_ok() {{ return 0; }}
 curl() {{ return 1; }}
 _pkg_registered() {{ return 1; }}
-cm_vendor_in_settings() {{ return 1; }}
-cm_conflicts_in_settings() {{ return 0; }}
 acquire_source() {{ SOURCE_ROOT=/nonexistent; return 0; }}
 collect_gateway_values() {{ return 0; }}
 {body}
 collect_setup_plan
-printf '%s %s %s %s %s %s %s\n' "$PLAN_NODE" "$PLAN_BUN" "$PLAN_PI_INSTALL" "$PLAN_PI_PKGS" "$PLAN_CM_GROUP" "$PLAN_MEM_RUNTIME" "$PLAN_SKILLS_EXTERNAL$PLAN_AGENTS_TAIL"
+printf '%s %s %s %s %s %s\n' "$PLAN_NODE" "$PLAN_BUN" "$PLAN_PI_INSTALL" "$PLAN_PI_PKGS" "$PLAN_MEM_RUNTIME" "$PLAN_SKILLS_EXTERNAL$PLAN_AGENTS_TAIL"
 ''')
         env = os.environ.copy() | {"PATH": str(bin_dir), "HOME": str(tmp)}
         proc = subprocess.run([str(bin_dir / "bash"), str(runner)], env=env, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, start_new_session=True)
         assert proc.returncode == 0, proc.stderr + proc.stdout
-        assert proc.stdout.strip().splitlines()[-1] == "1 1 1 1 1 1 00", proc.stdout
+        assert proc.stdout.strip().splitlines()[-1] == "1 1 1 1 1 00", proc.stdout
     print("冷启动计划：无 Node/Python 仍选装 Pi 与配套包，环境预答不被覆盖")
 
 
@@ -718,72 +716,38 @@ def check_pi_magic_guard():
     print("Pi magic-context：复查失败保持阻断；仅版本一致或缓存移除才解除")
 
 
-def check_context_mode_conflicts():
-    parts = [function(ROOT / "pi-setup.sh", name)[0] for name in
-             ("pkg_installed", "cm_registered", "cm_package_entries", "cm_vendor_in_settings", "cm_conflicts_in_settings")]
-    with tempfile.TemporaryDirectory(prefix="setup-cm-conflicts-") as d:
+def check_context_mode_retirement():
+    with tempfile.TemporaryDirectory(prefix="setup-cm-retire-") as d:
         tmp = pathlib.Path(d)
-        agent_dir = tmp / "agent"
-        settings = tmp / "settings.json"
-        settings.write_text('{"packages":[{"source":"vendor/context-mode"},{"source":"npm:context-mode"}]}')
-        script = "\n".join(parts) + f'\nSETTINGS={settings}\nAGENT_DIR={agent_dir}\ncm_vendor_in_settings\npkg_installed npm:context-mode\ncm_registered\ncm_conflicts_in_settings\n'
-        proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
-        assert "npm:context-mode" in proc.stdout, proc.stdout
-        settings.write_text('{"packages":["vendor/context-mode"]}')
-        proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
-        assert proc.stdout.strip() == "", proc.stdout
+        agent = tmp / "pi agent"
+        vendor = agent / "vendor/context-mode"
+        vendor.mkdir(parents=True)
+        settings = agent / "settings.json"
+        keep = ["npm:context-mode", "vendor/context-mode-old", "npm:@cortexkit/pi-magic-context", {"source": "../other/vendor/context-mode"}]
+        original = {"packages": ["vendor/context-mode", {"source": str(vendor)}, *keep], "custom": "keep"}
+        settings.write_text(json.dumps(original))
+        script = function(ROOT / "pi-setup.sh", "retire_context_mode")[0] + '\nnpath() { printf %s "$1"; }\nretire_context_mode\n'
 
-        agent_dir = tmp / "agent"
-        for relative in ("../context-mode-old", "../context-mode old", "vendor/context-mode-old", "../renamed-plugin"):
-            package_dir = pathlib.Path(os.path.normpath(agent_dir / relative))
-            package_dir.mkdir(parents=True, exist_ok=True)
-            (package_dir / "package.json").write_text('{"name":"context-mode"}')
-        unrelated = agent_dir / "../context-mode-unrelated"
-        unrelated.mkdir(parents=True, exist_ok=True)
-        (unrelated / "package.json").write_text('{"name":"other-package"}')
-        settings.write_text(json.dumps({"packages": [
-            {"source": "../context-mode-old"}, {"source": "../context-mode old"},
-            {"source": "vendor/context-mode-old"}, {"source": "../renamed-plugin"},
-            {"source": "npm:context-mode"}, {"source": "npm:context-mode@1.0.169"},
-            "git:github.com/mksglu/context-mode", "https://github.com/mksglu/context-mode.git", {"source": "vendor/context-mode"},
-            "npm:@fixture/context-mode-indicator", "git:github.com/example/context-mode",
-            "../context-mode-unrelated",
-        ], "description": "npm:context-mode"}))
-        proc = subprocess.run(["bash", "-c", "\n".join(parts) + f'\nSETTINGS={settings}\nAGENT_DIR={agent_dir}\ncm_conflicts_in_settings\n'],
-                              capture_output=True, text=True, check=True)
-        assert [json.loads(line) for line in proc.stdout.splitlines()] == [
-            "../context-mode-old", "../context-mode old", "vendor/context-mode-old", "../renamed-plugin",
-            "npm:context-mode", "npm:context-mode@1.0.169", "git:github.com/mksglu/context-mode",
-            "https://github.com/mksglu/context-mode.git",
-        ], proc.stdout
-        other_vendor = tmp / "other/vendor/context-mode"
-        other_vendor.mkdir(parents=True)
-        (other_vendor / "package.json").write_text('{"name":"context-mode"}')
-        for packages, managed in (([str(other_vendor)], "no"), (["vendor/context-mode", str(other_vendor)], "yes")):
-            settings.write_text(json.dumps({"packages": packages}))
-            script = "\n".join(parts) + f'\nSETTINGS={settings}\nAGENT_DIR={agent_dir}\nif cm_vendor_in_settings; then echo managed=yes; else echo managed=no; fi\ncm_conflicts_in_settings\n'
-            proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
-            assert proc.stdout.splitlines() == [f"managed={managed}", json.dumps(str(other_vendor))], proc.stdout
-
-        text = (ROOT / "pi-setup.sh").read_text(encoding="utf-8")
-        loop = re.search(r'  while IFS= read -r s; do\n.*?  done <<< "\$cm_stale"', text, re.S)
-        assert loop is not None
-        fake_pi = tmp / "pi"
-        fake_pi.write_text('#!/bin/bash\nprintf "%s\\n" "$2" >> "$PI_LOG"\n')
-        fake_pi.chmod(0o755)
-        log = tmp / "remove.log"
-        env = os.environ.copy() | {"PI_LOG": str(log)}
-        script = loop.group(0) + '\n'
-        env_script = f'PI_BIN={fake_pi}; PLAN_CM_GROUP=1; PLAN_WRITE_CFG=1; cm_stale=$\'/tmp/context-mode old\\nnpm:context-mode@1.0.169\'\n'
-        subprocess.run(["bash", "-c", env_script + script], env=env, capture_output=True, text=True, check=True)
-        assert log.read_text().splitlines() == ["/tmp/context-mode old", "npm:context-mode@1.0.169"]
+        def retire(write="1"):
+            return subprocess.run([BASH, "-ec", script], env=agents_env(tmp, AGENT_DIR=str(agent), PLAN_WRITE_CFG=write),
+                                  capture_output=True, text=True, check=True)
+        retire()  # 同路径无受管标记
+        assert json.loads(settings.read_text()) == original and vendor.is_dir()
+        (vendor / "VENDORED.json").write_text('{"upstream":{"name":"context-mode"}}')
+        retire("0")
+        assert json.loads(settings.read_text()) == original and vendor.is_dir()
+        retire()
+        assert not vendor.exists() and json.loads(settings.read_text()) == {**original, "packages": keep}
+        retire()
+        backup, = agent.glob("context-mode.bak-*")
+        assert json.loads((backup / "settings.json").read_text()) == original and (backup / "package").is_dir()
 
         prune = function(ROOT / "pi-setup.sh", "prune_legacy_ui_packages")[0]
         settings.write_text('{"packages":["npm:pi-pretty-tui",{"source":"npm:pi-atelier"},{"source":"npm:pi-zentui"},{"source":"npm:other"}]}')
-        proc = subprocess.run(["bash", "-c", prune + f'\nPLAN_WRITE_CFG=1\nSETTINGS={settings}\nprune_legacy_ui_packages\n'],
-                              capture_output=True, text=True, check=True)
+        subprocess.run(["bash", "-c", prune + '\nPLAN_WRITE_CFG=1\nprune_legacy_ui_packages\n'],
+                       env=agents_env(tmp, SETTINGS=str(settings)), capture_output=True, text=True, check=True)
         assert json.loads(settings.read_text())["packages"] == [{"source": "npm:other"}]
-    print("context-mode／Pi 包对象：精确冲突识别、旧路径清理与相似包保留均通过")
+    print("Pi 退役：保留自装包与未授权配置，备份移走受管包，重跑幂等")
 
 
 def check_external_skip_filter():
@@ -810,6 +774,56 @@ printf 'NAMES:%s\\n' "${{names[*]}}"
         assert last == "NAMES:" + " ".join(expected_tail), (profile, proc.stdout)
     assert "skills@latest update -g -y" in text, "通用 update 未启用跳过删除确认的非交互模式"
     print("外部依赖：skip/core/full 过滤正确；通用 update 非交互且不删除未选项")
+
+
+def check_retired_mcp():
+    import tomllib
+    with tempfile.TemporaryDirectory(prefix="retired-mcp-") as td:
+        home = pathlib.Path(td)
+        codex, claude, agy = home / ".codex/config.toml", home / ".claude.json", home / ".gemini/config/mcp_config.json"
+        t3 = home / ".t3/userdata/providers/antigravity/one/config/mcp_config.json"
+        for path in (codex, agy, t3):
+            path.parent.mkdir(parents=True)
+        toml = '# preserve this comment\n[mcp_servers.custom]\ncommand = "kept"\n'
+
+        codex_step = next(block for block in (ROOT / "codex-setup.sh").read_text().split("\n\n")
+                          if "--retire-context-mode codex" in block)
+
+        def run(host, **extra):
+            cmd = [sys.executable, ROOT / "scripts/migrate-agents-tail.py", "--retire-context-mode", host]
+            if host == "codex":
+                cmd = [BASH, "-euc", codex_step]
+                extra.setdefault("PLAN_WRITE_CFG", "1")
+            return subprocess.run(cmd, env=agents_env(home, SOURCE_ROOT=str(ROOT), **extra), capture_output=True, check=True)
+
+        vendor = home / ".local/share/agent-skills/context-mode"
+        vendor.mkdir(parents=True)
+        (vendor / "VENDORED.json").write_text('{"upstream":{"name":"context-mode"}}')
+        server = str(vendor / "server.mjs")
+        table = '[mcp_servers.context_mode]\ncommand = "node"\nargs = ' + json.dumps([server, "--agent", "codex"]) + '\n'
+        codex.write_text(table)
+        run("codex", PLAN_WRITE_CFG="0")
+        assert codex.read_text() == table and vendor.exists(), "拒绝配置写入时仍移除了 Codex MCP 或共享副本"
+        codex.write_text(toml + '\n' + table + '[other]\nkeep = true\n')
+        for path, agent in [(claude, "claude-code"), (agy, "gemini"), (t3, "gemini")]:
+            path.write_text(json.dumps({"mcpServers": {
+                "custom": {"command": "kept"}, "context_mode": {"command": "node", "args": [server, "--agent", agent]},
+            }}))
+        assert run("codex", AGENT_SKILLS_NO_CONFIG_WRITE="1").returncode == 0 and server in codex.read_text()
+        for host, path in [("codex", codex), ("claude", claude), ("antigravity", agy)]:
+            assert vendor.is_dir(), "未选宿主仍在使用共享服务"
+            assert run(host).returncode == 0
+            raw = path.read_bytes()
+            assert b"context_mode" not in raw and b"custom" in raw
+            assert run(host).returncode == 0 and path.read_bytes() == raw
+        assert b"context_mode" not in t3.read_bytes() and b"custom" in t3.read_bytes()
+        assert not vendor.exists() and tomllib.loads(codex.read_text())["other"]["keep"]
+        assert "# preserve this comment" in codex.read_text()
+        codex.write_text(table)
+        assert run("codex").returncode == 0 and not tomllib.loads(codex.read_text())
+        claude.write_text('{"mcpServers":{"context_mode":{"command":"custom"}}}')
+        assert run("claude").returncode == 0 and json.loads(claude.read_text())["mcpServers"]["context_mode"] == {"command": "custom"}
+        print("Codex、Claude、agy 退役：未选宿主、自装服务与 T3 独立配置保留，重跑幂等")
 
 
 def check_codex_codegraph_exact_name():
@@ -2419,21 +2433,6 @@ runtime_upgrade_pi_node24
         npm_args = npm_log4.read_text(encoding="utf-8")
         assert "@earendil-works/pi-coding-agent@1.6.0" in npm_args and "@openai/codex@0.9.0" in npm_args
 
-        # 5) context-mode v2：pi-node 仍是 22 时即使用 PATH 上有 24 也不更新
-        guard_script = case4 / "cm-guard.sh"
-        (v22_dir / "bin/node").write_text("#!/usr/bin/env bash\necho v22.18.0\n", encoding="utf-8")
-        (pi_node_root / "current").unlink(missing_ok=True)
-        (pi_node_root / "current").symlink_to(v22_dir)
-        (bin4 / "node").write_text("#!/usr/bin/env bash\necho v24.21.0\n", encoding="utf-8")
-        (bin4 / "node").chmod(0o755)
-        guard_script.write_text(f'''#!/usr/bin/env bash
-set -euo pipefail
-{function(ROOT / "pi-setup.sh", "node_ver_ge")[0]}
-pi_eff_node=""
-[ -x "$HOME/.local/share/pi-node/current/bin/node" ] && pi_eff_node="$HOME/.local/share/pi-node/current/bin/node"
-! node_ver_ge "$pi_eff_node" 24 15
-''', encoding="utf-8")
-        assert subprocess.run(["bash", str(guard_script)], env=env4, check=False).returncode == 0
     print("runtime-deps：Node 24 / Bun >=1.1.31 / --skip-shell / 统一门控 / pi-node 24 就地升级回归")
 
 
@@ -2925,7 +2924,8 @@ def main():
     check_cold_windows_plan()
     check_write_refusal()
     check_pi_magic_guard()
-    check_context_mode_conflicts()
+    check_context_mode_retirement()
+    check_retired_mcp()
     check_codex_codegraph_exact_name()
     check_external_skip_filter()
     check_opencode_compaction_plan()

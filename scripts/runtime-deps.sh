@@ -141,7 +141,7 @@ runtime_plan_collect() { # $1=need_node(0/1) $2=need_bun(0/1) $3=need_uv(0/1)
     bun_probe_state || bun_rc=$?
     case "$bun_rc" in
       0) ;;
-      1) ask "是否安装 bun（>=1.1.31，claude-mem / OpenCode / context-mode 所需）？" Y SHARED_BUN && PLAN_BUN=1 ;;
+      1) ask "是否安装 bun（>=1.1.31，claude-mem / OpenCode 所需）？" Y SHARED_BUN && PLAN_BUN=1 ;;
       2) ask "检测到 bun(${PROBE_BUN_VER:-未知}) 低于 1.1.31；执行 bun upgrade？" Y SHARED_BUN && PLAN_BUN=2 ;;
       3) echo "WARN: 检测到 bun(${PROBE_BUN_VER:-未知}) 的 bun:sqlite 不可用；执行阶段将中止，请先修复 Bun" >&2
          PLAN_BUN=3 ;;
@@ -273,7 +273,7 @@ runtime_apply_node() { # $1=plan_node(0/1)
     fi
     echo "Node $(node --version) 就绪"
   elif ! command -v npx >/dev/null 2>&1 || ! node_ver_ge "" 24 15; then
-    echo "跳过 Node >=24.15(claude-mem、外部 skills 与 context-mode v2 可能不可用)"
+    echo "跳过 Node >=24.15(claude-mem 与外部 skills 可能不可用)"
   fi
 }
 

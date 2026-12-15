@@ -116,7 +116,7 @@ bash -c "$(curl -fsSL --connect-timeout 8 -m 60 https://raw.githubusercontent.co
 
 - 在 `~/.claude/skills/<名>` 建指向 `~/.agents/skills/<名>` 的符号链接。Claude Code 不读 `~/.agents/skills`，但会跟随逐个 skill 的链接；Git Bash 没有真链接，退回复制。
 - 随 base 组把 `verification-reviewer` 与 `consolidation-reviewer` 写到 `~/.claude/agents/`，分别供独立功能复核和整理后审查。
-- 不安装 Magic Context、context-mode 和 `later`。记忆用 `docs/` 下的 StrictDoc、claude-mem 官方插件（自行安装）和 Claude Code 自带的记忆；规范块里的 Pi／OpenCode 工具名在这里不存在，按块内说明改用自带能力。
+- 不安装 Magic Context 和 `later`。记忆用 `docs/` 下的 StrictDoc、claude-mem 官方插件（自行安装）和 Claude Code 自带的记忆；规范块里的 Pi／OpenCode 工具名在这里不存在，按块内说明改用自带能力。
 - 公共块写入用户级 `~/.claude/CLAUDE.md`。项目同时有 `CLAUDE.md`，或会话不直接加载 `AGENTS.md` 时，可在项目 `CLAUDE.md` 中写 `@AGENTS.md`，保留同一份项目规则。见 [Claude Code 项目指令](https://code.claude.com/docs/en/memory)。
 
 **Google Antigravity（best effort）**
@@ -817,26 +817,11 @@ OpenCode 的已下载包不会因重启就自动刷新；本地目录或固定�
 
 OpenCode setup 单独询问是否刷新 Magic Context，默认 Y；v2 兼容基线至少 **0.45**，旧版或版本不明只警告，不再阻塞整套部署。确认刷新才备份移走其 latest 缓存、改回官方包登记；下次宿主启动下载。升级窗口见[更新](#更新)。
 
-### context-mode fork
+### Context Mode 已退役
 
-**不要装上游 `npm:context-mode`。** 它与 magic-context 都注册 `ctx_search`，Pi 会因同名工具 `process.exit(1)`；脚本检测到会提示卸载。清理只针对确认的上游包、mksglu 地址或包元数据确认的旧 clone，相似名称的其他包保留。
+下次运行 `setup.sh` 并允许写入配置时，所选宿主会自动移除套件的旧登记，备份移走受管插件和配套 Skill。未选宿主不变。请重启相应宿主；历史索引、会话数据库和用户自装包不会被清空。Magic Context 与近期纠错继续使用。
 
-本仓库 fork：
-
-- 基于上游 **2.2.1**，将 9 个工具改名为 `ctxm_*`；大输出按[宿主原生读取方式](context-rewrite/README.md)处理
-- 只带 `context-mode`、`ctx-doctor`、`ctx-stats` 三个 skills；v1 的旧 references 与单工具命令 skills 不再分发
-- 产物走 GitHub release，不进 git 历史；开发机发布：`bash context-mode/setup.sh --publish`
-- 目标机无需 clone 或上游开发依赖；Pi 实际运行 Node 必须 **≥24.15**，不满足时 setup 保留旧版并警告，不静默替换
-- 回填上游 `#1403` 的显式代理／SSRF 修复，并处理 Bun 原子建库时 WAL 未随主文件发布的问题
-
-| 宿主 | 部署方式 |
-|---|---|
-| Pi | curl 最新 release → 解到 `~/.pi/agent/vendor/context-mode` → `pi install`；内容未变则跳过 |
-| OpenCode v2 | 同一内容布局的 release 资产 → `~/.config/opencode/vendor/context-mode/`；适配包直接调用官方 `setup(ctx)` |
-| DSH | 复用 Pi 资产中的 `server.mjs --agent opencode` 与 skills；由官方 MCP stdio 客户端加载 |
-
-- Pi：摘除旧 clone 路径条目；同时登记两份会无法启动
-- OpenCode：context-mode 不单独登记为配置插件；配套 skill 装到 `~/.config/opencode/skill/`
+文件检索和分页使用[宿主原生工具](context-rewrite/README.md)，大输出用 Shell 或 Python 就地筛选，多工具协作用原生 Code Mode。
 
 ### agent-bus：agent 间消息
 
@@ -889,11 +874,8 @@ OpenCode setup 单独询问是否刷新 Magic Context，默认 Y；v2 兼容基�
 不用脚本时：
 
 1. 对照[插件清单](#插件与主题)，用 `pi install npm:<包名>` 逐个安装八个 npm 包，再用 `pi install git:github.com/brilliantrough/agent-skills` 安装本仓库包
-2. 可选安装 context-mode fork：
-   - Pi：`curl -fsSL https://github.com/brilliantrough/agent-skills/releases/latest/download/pi-context-mode-vendor.tar.gz | tar -xz -C ~/.pi/agent/vendor/context-mode`，再 `pi install ~/.pi/agent/vendor/context-mode`
-   - OpenCode v2 与 DSH 分别通过 `opencode-setup.sh --plugins-only`、`dsh-setup.sh` 更新，不手工拼旧 V1 入口
-3. 将本仓 `templates/pi/{models,settings,mcp,auth,pi-autoname}.json`、`templates/pi/agents/*.md` 放到对应位置
-4. 填好 `models.json` 网关占位符、`auth.json` coding plan key；用 `pi auth check --provider <p>` 验证
+2. 将本仓 `templates/pi/{models,settings,mcp,auth,pi-autoname}.json`、`templates/pi/agents/*.md` 放到对应位置
+3. 填好 `models.json` 网关占位符、`auth.json` coding plan key；用 `pi auth check --provider <p>` 验证
 
 管理包：`pi remove <source>` 卸载，`pi list` 查看。uv/strictdoc 处理同 `opencode-setup.sh`。
 
@@ -913,7 +895,7 @@ bash /tmp/opencode-setup.sh --plugins-only
 | 模式 | 处理范围 |
 | --- | --- |
 | 默认完整安装 | 插件、配置、依赖与通用 skills；默认 base，交互可选 research、accel、kb、ppt，另同步外部设计 skills；选 ppt 另补引擎与独立 Python 环境 |
-| `--plugins-only` | 旧配置转原生 V2、自维护插件、context-mode 及其 skills、官方包登记、claude-mem runtime／入口／MCP；不更新模型／Python／通用 skills |
+| `--plugins-only` | 旧配置转原生 V2、自维护插件、官方包登记、claude-mem runtime／入口／MCP；不更新模型／Python／通用 skills |
 | `--check` | 下载校验自维护包，检查配置，查询 Ponytail／Magic Context 本地与 npm 版本；不询问、不改配置、认证或数据库 |
 
 `--check` 与 `--plugins-only` 要求已有 Python 3、curl、Bun；`--check` 仅预览转换，仍会联网，宿主 `--version` 也可能写日志，并非零文件系统写入。
@@ -926,7 +908,7 @@ bash /tmp/opencode-setup.sh --plugins-only
 - **保留范围**：私密值、非受管 provider 的本地设置、未知第三方配置、认证、会话库和外置正文。受管 newapi／MCP 只保留敏感值，其余结构随模板。转换复用官方 2.2.3 归一化器，在本机执行；改前备份，冲突停止，无变化不写入。
 - Ponytail：官方包由宿主加载；宿主会自动安装缺失包，但不会替换已有缓存。setup 维护时查询本地版本与 npm `latest`，有新版默认询问刷新；确认后只刷新该官方包，不调用宿主 plugin CLI。
 - **Magic Context**：独立询问刷新，默认 Y；确认后备份移走 latest 缓存、登记官方 `@latest`。选 N 保留现状并继续，兼容性 WARN 不等于可用。
-- **context-mode**：独立 release，部署到 `vendor/context-mode/`。notify 旧入口备份停用。
+- 旧 notify 入口备份停用。
 - **验证范围**：Linux v1 1.18.35／v2 2.0.26；旧入口迁移、重复运行、两端发现全部 27 个本仓 skills 与 Ponytail 空缓存自动安装已通过。Windows 实机未覆盖；不是所有历史版本的兼容承诺。
 
 ### 宿主升级顺序
@@ -1226,7 +1208,6 @@ bash skills-external.sh --ppt             # 另补缺 ppt-master；不代替 ppt
 | magic-context（Pi） | 步骤 3.1 独立询问，默认 Y |
 | Magic Context（OpenCode） | 独立询问、默认 Y；确认后备份移走其 latest 缓存并登记 `@latest`，下次宿主启动下载；Pi 包另行同步 |
 | OpenCode 自维护包（later、context_rewrite） | setup 的固定版本 V2 release；插件备份放 `$CFG/.agent-skills-backups/`；claude-mem runtime 与宿主入口由官方安装器维护 |
-| context-mode fork | Pi、OpenCode、DSH 的 setup 从独立 latest release 同步；OpenCode 目录备份放 `.agent-skills-backups/`，Pi 和 DSH 保持各自备份策略 |
 | notify | 旧入口备份停用 |
 | OpenCode 官方 Ponytail | 宿主负责缺包安装；setup 维护时查询版本，有新版默认询问刷新；确认后备份对应缓存并登记 `@latest`，不调用宿主 plugin CLI |
 

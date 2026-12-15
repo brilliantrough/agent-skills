@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -316,19 +316,12 @@ import laterCli from "../opencode/v2/later-cli.js";
 
   const tmp = mkdtempSync(join(tmpdir(), "oc-later-index-"));
   const prevConfig = process.env.OPENCODE_CONFIG_DIR;
-  let cmCalled = false;
-  let cmDisposed = false;
   try {
-    const cmDir = join(tmp, "vendor/context-mode/opencode");
-    mkdirSync(cmDir, { recursive: true });
-    writeFileSync(join(cmDir, "plugin.js"), "export function setup(ctx) { ctx.__cmSetup?.(); return () => { ctx.__cmDispose?.(); }; }\n");
     process.env.OPENCODE_CONFIG_DIR = tmp;
     const { default: bundlePlugin } = await import(`../opencode/v2/index.js?t=${Date.now()}`);
     const registered = [];
     const noop = () => {};
     const stop = await bundlePlugin.setup({
-      __cmSetup: () => { cmCalled = true; },
-      __cmDispose: () => { cmDisposed = true; },
       location: { directory: tmp },
       tool: { transform: async (fn) => { await fn({ add: (spec) => registered.push(spec) }); return { dispose: noop }; } },
       model: { transform: async (fn) => { await fn({ list: () => [], provider: { get: () => null }, update: noop }); return { dispose: noop }; } },
@@ -348,11 +341,10 @@ import laterCli from "../opencode/v2/later-cli.js";
       experimental: { automation: { list: async () => [] } },
     });
     const laterSpecs = registered.filter((spec) => spec.name === "later");
-    assert.equal(laterSpecs.length, 1, "index.js 联合装配后只能存在一个 later 工具（不得被 legacy-tools 重复注册）");
+    assert.equal(laterSpecs.length, 1, "index.js 联合装配后只能存在一个 later 工具");
     assert.equal(laterSpecs[0].options?.codemode, false);
-    assert.equal(cmCalled, true);
+    assert.ok(!registered.some((spec) => spec.name.startsWith("ctxm_")));
     await stop();
-    assert.equal(cmDisposed, true);
   } finally {
     if (prevConfig === undefined) delete process.env.OPENCODE_CONFIG_DIR;
     else process.env.OPENCODE_CONFIG_DIR = prevConfig;

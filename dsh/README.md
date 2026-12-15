@@ -58,7 +58,6 @@ dsh web
 | 画图 | `pi2dsh` 运行仓库 `pi/extensions/image-gen.ts` + `image-gen/core.mjs` | 与 Pi、OpenCode 共用 `~/.local/share/agent-skills/image-gen.json`；图片走 DSH 原生附件 |
 | context rewrite | 本仓 DSH 原生插件 | 用 surface replacement 替换近期完整工具操作；原始事件仍保留在会话日志 |
 | 原生输出门控 | DSH 原生截断提示、spill 与 Read offset/limit；不再注册 `context_output_read`。受管 runtime 内的旧 `<64位SHA-256>.txt` 快照含隐藏目录保留原路径，不跟随链接；冲突在配置预置前停止 |
-| context-mode fork | 官方 DSH MCP 客户端，复用本仓 release | `ctxm_*` 工具；配套 skills 自动挂载 |
 | Magic Context | `wk544863858/dsh-plugin-magic-context` 固定源码构建 | DSH 专属 `home/magic-context/`；不打开 Pi/OpenCode 的共享库 |
 | claude-mem | 已安装的官方 `@claude-mem/dsh` | 复用现有 worker，官方 recall 工具；转录采集通过官方 schema |
 | skills、项目指令 | DSH 原生发现 | `~/.agents/skills`、项目 `.agents/skills`、项目 `AGENTS.md`；公共规范块写入 DSH 用户级 `$DSH_HOME/AGENTS.md`。`dsh-setup.sh` 每次运行都询问是否装 `base`（默认 Y）与 `research`/`accel`/`kb`/`ppt` 组（默认 N），并可询问安装 `agent-reach` |

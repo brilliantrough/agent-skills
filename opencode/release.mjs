@@ -70,5 +70,5 @@ for (const major of [2]) {
 }
 if (process.argv.includes("--publish")) {
   execFileSync("gh", ["release", "create", tag, "--verify-tag", "--repo", repo, "--latest=false", "--title", `OpenCode 插件 ${version}（V2）`,
-    "--notes", "仅支持 OpenCode V2；配置先由官方 2.2.3 归一化器在本机转换并备份，再更新原生模板。迁移器随包提供，无需目标机安装 npm 依赖。不启动宿主、不迁移数据库；context-mode 独立发布。", ...assets], { stdio: "inherit" });
+    "--notes", "仅支持 OpenCode V2；配置先由官方 2.2.3 归一化器在本机转换并备份，再更新原生模板。迁移器随包提供，无需目标机安装 npm 依赖。不启动宿主、不迁移数据库；不再依赖 Context Mode。", ...assets], { stdio: "inherit" });
 }

@@ -232,7 +232,7 @@ function migrateEveryProvider(patch, path) {
   }
 }
 
-export async function deploy({ root, source, template: templatePath, contextMode, magicContext, claudeMem }) {
+export async function deploy({ root, source, template: templatePath, magicContext, claudeMem }) {
   root = resolve(root); source = resolve(source);
   const runtime = join(root, "runtime");
   const home = process.env.DSH_HOME ?? join(root, "home");
@@ -267,7 +267,6 @@ export async function deploy({ root, source, template: templatePath, contextMode
     if (claudeMem) manifest.dependencies["@claude-mem/dsh"] = "file:" + resolve(claudeMem);
     const manifestText = JSON.stringify(manifest, null, 2) + "\n";
     await writeChanged(join(stageRuntime, "package.json"), manifestText);
-    if (contextMode) await cp(contextMode, join(stageRuntime, "vendor/context-mode"), copyOptions);
     await cp(magicContext, stageMagic, copyOptions);
     if (!existsSync(join(stageMagic, "package.json"))) throw new Error("缺少 Magic Context 源码包，未修改启动入口");
     const depsChanged = !existsSync(join(runtime, "package.json"))
@@ -378,11 +377,10 @@ export async function deploy({ root, source, template: templatePath, contextMode
         watchUpdate = { path: watchPath, value: JSON.stringify(watch, null, 2) + "\n" };
       }
     }
-    if (contextMode) template.push({ id: "mcp-context-mode", disabled: false, config: {
-      serverName: "context_mode", transport: "stdio", command: process.execPath,
-      args: [join(runtime, "vendor/context-mode/server.mjs"), "--agent", "opencode"],
-      failOnStartupError: true,
-    } }, { id: "skill-filesystem", config: { customSkillDirs: [join(runtime, "vendor/context-mode/skills")] } });
+    // deprecated: context-mode-retirement。旧 MCP 和 Skill 路径都在 profile 层，普通合并不会移除。
+    const retired = join(runtime, "vendor/context-mode");
+    const oldServer = join(retired, "server.mjs");
+    const oldSkills = join(retired, "skills");
     const providers = template.find((r) => r.id === "llm-pi-ai").config.providers;
     for (const [route, config] of Object.entries(providers)) {
       const sourceRoute = route === "google" ? "gemini-newapi" : route;
@@ -449,7 +447,17 @@ export async function deploy({ root, source, template: templatePath, contextMode
       const patchPath = join(directory, "cordis.patch.yml");
       const original = existsSync(patchPath) ? await readFile(patchPath, "utf8") : "[]\n";
       const disk = parsePatchYaml(original, patchPath);
-      const current = structuredClone(disk);
+      const current = structuredClone(disk).filter((row) => {
+        if (row.id === "mcp-context-mode" && row.config?.serverName === "context_mode" &&
+            isDeepStrictEqual(row.config.args, [oldServer, "--agent", "opencode"])) return false;
+        const dirs = row.config?.customSkillDirs;
+        if (row.id === "skill-filesystem" && Array.isArray(dirs) && dirs.includes(oldSkills)) {
+          row.config.customSkillDirs = dirs.filter((path) => path !== oldSkills);
+          if (!row.config.customSkillDirs.length) delete row.config.customSkillDirs;
+          if (!Object.keys(row.config).length && Object.keys(row).length === 2) return false;
+        }
+        return true;
+      });
       // deprecated: dsh-gemini-catalog-rc2；确认旧 gemini-newapi 已迁移后可删除重命名段。
       migrateEveryProvider(current, patchPath);
       const result = merge(current, additions);
@@ -901,7 +909,7 @@ export async function deploy({ root, source, template: templatePath, contextMode
       if ((await lstat(target).catch(() => undefined))?.isSymbolicLink()) throw new Error(`不覆盖符号链接：${target}`);
     }
     // 提交阶段要整目录替换的受管资产：路径必须在 runtime 实体目录内，且不是链接。
-    for (const path of [join(runtime, "bundle"), join(runtime, "vendor/magic-context"), ...(contextMode ? [join(runtime, "vendor/context-mode")] : [])]) {
+    for (const path of [join(runtime, "bundle"), join(runtime, "vendor/magic-context"), retired]) {
       await assertInside(runtime, path, "受管资产");
       if ((await lstat(path).catch(() => undefined))?.isSymbolicLink()) throw new Error(`不覆盖符号链接：${path}`);
     }
@@ -938,6 +946,7 @@ export async function deploy({ root, source, template: templatePath, contextMode
     }
     if (preservedSnapshots) process.stdout.write(`历史快照已保留在受管 runtime 原路径：${preservedSnapshots} 个文件\n`);
 
+    const retirePackage = (await json(join(retired, "VENDORED.json"), {})).upstream?.name === "context-mode";
     // 配置写入先全部预置（真实文件 + 备份），把可写性、同名冲突都挡在提交之前。
     let preparedWrites;
     try {
@@ -959,7 +968,6 @@ export async function deploy({ root, source, template: templatePath, contextMode
     const managed = [
       [join(runtime, "bundle"), join(stageRuntime, "bundle")],
       [join(runtime, "vendor/magic-context"), stageMagic],
-      ...(contextMode ? [[join(runtime, "vendor/context-mode"), join(stageRuntime, "vendor/context-mode")]] : []),
     ];
     const parked = [];
     let swapped;
@@ -1031,6 +1039,14 @@ export async function deploy({ root, source, template: templatePath, contextMode
           if (linked === undefined) throw new Error(`外部依赖 ${name} 未安装为链接，未提交 runtime`);
           const resolved = resolve(dirname(finalPath), linked);
           if (resolved !== target) throw new Error(`外部依赖 ${name} 指向 ${resolved}，应为 ${target}；未提交 runtime`);
+        }
+        if (retirePackage) {
+          // 整树升级已有 runtime 备份。原地升级也保留备份，晚期失败时随其余资产一起恢复。
+          const backup = retired + ".bak-" + uniqueSuffix();
+          await rename(retired, backup);
+          parked.push([retired, backup]);
+          const snapshots = join(stageRuntime, "vendor/context-mode");
+          if (existsSync(snapshots)) await rename(snapshots, retired);
         }
         const prepared = new Map();
         try {
@@ -1104,7 +1120,7 @@ export async function deploy({ root, source, template: templatePath, contextMode
       await restoreAll(error, pendingWrites);
     }
     // 成功后才清理旧受管目录：只读目录先放开权限，失败只 WARN。
-    for (const [, aside] of parked) if (aside) await forceRemove(aside, aside);
+    for (const [dir, aside] of parked) if (aside && dir !== retired) await forceRemove(aside, aside);
     if (watchUpdate) process.stdout.write("claude-mem：已登记 DSH transcript watch，worker 下次启动生效。\n");
     process.stdout.write(`DSH 已配置：${launcher}；数据目录 ${home}\n`);
   } finally {
@@ -1114,7 +1130,7 @@ export async function deploy({ root, source, template: templatePath, contextMode
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { root: { type: "string" }, source: { type: "string" }, template: { type: "string" }, contextMode: { type: "string" }, magicContext: { type: "string" }, claudeMem: { type: "string" }, yes: { type: "boolean" } } });
+  const { values } = parseArgs({ options: { root: { type: "string" }, source: { type: "string" }, template: { type: "string" }, magicContext: { type: "string" }, claudeMem: { type: "string" }, yes: { type: "boolean" } } });
   for (const key of ["root", "source", "template"]) if (!values[key]) throw new Error(`缺少 --${key}`);
   await deploy(values);
 }

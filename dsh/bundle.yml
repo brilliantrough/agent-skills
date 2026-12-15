@@ -27,6 +27,3 @@
         toolName: verification_review
         agentPreset: verification-reviewer
         allowedAgentPresets: [verification-reviewer]
-    - id: mcp-context-mode
-      name: '@deepseek-ai/dsh-mcp-client'
-      disabled: true

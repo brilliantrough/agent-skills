@@ -13,7 +13,7 @@
 #            新规则是占位符不再触发补问)
 #   0. 代理环境提醒(大小写都查;未设则探测直连,透明代理不拦;都不通才要求确认,属前置阶段)
 #   1. 依赖检查(全部前置):curl/git(缺失即退出)、python3(缺则由 uv 提供自管理 3.12)、npx(缺 → 征得同意装 fnm + Node LTS)、
-#      bun(缺 → 征得同意装,claude-mem runtime 与 context-mode 所需依赖)、uv(可选,.sdoc 校验用)
+#      bun(缺 → 征得同意装,claude-mem runtime 所需依赖)、uv(可选,.sdoc 校验用)
 #   2. pi 本体与已装包更新:已装 → 默认 Y,逐包 pi update(不用 --all,它会连带升 magic-context)
 #      唯独不碰 magic-context:它与 opencode 侧共享 context.db,升级要迁移 DB、会打断正在跑的
 #      进程,所以独立一问、默认 Y(步骤 3.1);仍须确认两边都没人使用
@@ -23,9 +23,6 @@
 #      本地 staged 路径安装(含个性化 UI、later、任务耗时扩展、one-dark 主题；setup 刷新副本后重载)。
 #      claude-mem 由官方安装器按 Pi 宿主单独部署——旧版散装部署文件会自动清理;pi install 对已登记
 #      条目只说"已有"；npm/git 外部包的新版靠步骤 2 逐个 pi update，本地包随源码树更新)
-#      另外装 context-mode fork(产物走 GitHub release:下载 launch 包到 ~/.pi/agent/vendor/context-mode
-#      再 pi install;开发机用 bash context-mode/setup.sh --publish 发新版。
-#      检测到上游 npm:context-mode 或旧的 clone 路径条目会提示卸载——它们与 magic-context 抢 ctx_search/重复注册)
 #      启用 magic-context 前检查与 opencode 共享 context.db 的
 #      版本守卫(opencode 插件缓存版本 < Pi 扩展版本时先提示,不清理就不启用)
 #   4. 部署(字段级合并 本仓模板,api key/网关等本地敏感值保留;模板来自本地源码树,读取失败用内嵌兜底,models.json/mcp.json 同样从源码树取):
@@ -314,7 +311,7 @@ ask_builtin() { # $1=提示 $2=默认(Y/N,缺省 N)
 # 本机安装偏好：只保存经过校验的是非选择与模块名单，不保存凭据，也不执行文件内容。
 PREF_FILE=""; PREF_SESSION=""; PREF_ORIGINAL=""; PREF_REUSE=0; PREF_WRITE=1; PREF_COUNT=0
 PREF_KNOWN_KEYS="SHARED_PROXY SHARED_PYTHON_UV SHARED_NODE SHARED_BUN SHARED_UV_INSTALL SHARED_UV_UPGRADE SHARED_UV_MIRROR SHARED_RESEARCH SHARED_ACCEL SHARED_KB SHARED_PPT SHARED_EXTERNAL SHARED_AGENTS_TAIL \
-PI_AGENTS_TAIL PI_GIT_BASH PI_INSTALL PI_UPDATE PI_PKGS PI_OC_CACHE_CLEAN PI_MC_UPGRADE PI_MC_FORCE PI_CM_GROUP PI_MCP_MIGRATE PI_SUBAGENTS_MIGRATE PI_WRITE_CFG PI_MEM_RUNTIME PI_LEGACY_CLEAN PI_NODE_UPGRADE PI_MODULES PI_MODULES_KNOWN \
+PI_AGENTS_TAIL PI_GIT_BASH PI_INSTALL PI_UPDATE PI_PKGS PI_OC_CACHE_CLEAN PI_MC_UPGRADE PI_MC_FORCE PI_MCP_MIGRATE PI_SUBAGENTS_MIGRATE PI_WRITE_CFG PI_MEM_RUNTIME PI_LEGACY_CLEAN PI_NODE_UPGRADE PI_MODULES PI_MODULES_KNOWN \
 OC_AGENTS_TAIL OC_UPGRADE OC_PONYTAIL OC_MC_REFRESH OC_CLAUDE_MEM OC_WRITE_CFG OC_FORCE_MANUAL OC_COMPACTION OC_TUI_KEYS OC_MODULES OC_MODULES_KNOWN \
 CODEX_AGENTS_TAIL CODEX_WRITE_CFG CODEX_MEM_INSTALLER CODEX_PLUGINS CODEX_HOOKS CODEX_REVIEWER CODEX_MODULES CODEX_MODULES_KNOWN \
 DSH_AGENTS_TAIL DSH_NODE DSH_SKILLS DSH_MODULES DSH_MODULES_KNOWN SHARED_HOSTS SHARED_MODULES SHARED_MODULES_KNOWN"
@@ -356,7 +353,7 @@ preferences_init() {
       lineno=$((lineno+1))
       line="${line%$'\r'}"
       case "$line" in
-        ''|'#'*) continue ;;
+        ''|'#'*|PI_CM_GROUP=[01]) continue ;;
         *=*)
           key="${line%%=*}"; value="${line#*=}"
           preference_put "$key" "$value" || echo "WARN: 忽略安装偏好第 $lineno 行（键或值无效）" >&2
@@ -1099,55 +1096,42 @@ has_legacy_pi_files() {
   return 1
 }
 
-cm_package_entries() {
-  [ -f "$SETTINGS" ] || return 0
-  { command -v python3 >/dev/null 2>&1 && python3 -c pass >/dev/null 2>&1; } || return 0
-  python3 - "$SETTINGS" <<'PY'
-import json, sys
-try:
-    packages = json.load(open(sys.argv[1], encoding="utf-8")).get("packages") or []
-except Exception:
-    sys.exit(1)
-for package in packages:
-    value = package.get("source", "") if isinstance(package, dict) else package
-    if isinstance(value, str):
-        print(json.dumps(value))
-PY
-}
-cm_vendor_in_settings() {
-  cm_package_entries | python3 -c 'import json, os, sys
-agent_dir = sys.argv[1]
-managed_dir = os.path.normcase(os.path.normpath(os.path.join(agent_dir, "vendor/context-mode")))
-for line in sys.stdin:
-    value = json.loads(line).replace("\\", "/").rstrip("/")
-    local = not value.startswith(("npm:", "git:", "http://", "https://"))
-    candidate = os.path.normcase(os.path.normpath(value if os.path.isabs(value) else os.path.join(agent_dir, value)))
-    if local and candidate == managed_dir:
+# deprecated: context-mode-retirement；迁移期结束后连同调用移除。
+retire_context_mode() {
+  [ "${PLAN_WRITE_CFG:-1}" = 1 ] || return 0
+  python3 - "$(npath "$AGENT_DIR")" <<'PY'
+import json, os, shutil, sys, tempfile
+from pathlib import Path
+agent = Path(sys.argv[1]).resolve()
+package = agent / 'vendor/context-mode'
+settings = (agent / 'settings.json').resolve()
+if package.is_symlink() or (package.exists() and package.parent.is_symlink()):
+    sys.exit('ERROR: Pi vendor/context-mode 路径含链接，保留原样，请核对后重跑')
+if package.exists():
+    marker = package / 'VENDORED.json'
+    if not marker.is_file() or json.loads(marker.read_text(encoding='utf-8')).get('upstream', {}).get('name') != 'context-mode':
+        print('WARN: 保留非套件目录及其登记：', package, file=sys.stderr)
         sys.exit(0)
-sys.exit(1)' "$AGENT_DIR"
-}
-cm_conflicts_in_settings() {
-  cm_package_entries | python3 -c 'import json, os, re, sys
-agent_dir = sys.argv[1]
-managed_dir = os.path.normcase(os.path.normpath(os.path.join(agent_dir, "vendor/context-mode")))
-for line in sys.stdin:
-    value = json.loads(line).replace("\\", "/").rstrip("/")
-    local = not value.startswith(("npm:", "git:", "http://", "https://"))
-    candidate = os.path.normcase(os.path.normpath(value if os.path.isabs(value) else os.path.join(agent_dir, value)))
-    managed = local and candidate == managed_dir
-    if managed:
-        continue
-    known_remote = bool(re.fullmatch(r"npm:context-mode(?:@[^/]+)?", value) or
-                        re.fullmatch(r"(?:git:(?:https?://)?|https?://)github\.com/mksglu/context-mode(?:\.git)?(?:[@#].+)?", value, re.I))
-    known_local = False
-    if local:
-        candidate = os.path.normpath(value if os.path.isabs(value) else os.path.join(agent_dir, value))
-        try:
-            known_local = json.load(open(os.path.join(candidate, "package.json"), encoding="utf-8")).get("name") == "context-mode"
-        except Exception:
-            pass
-    if known_remote or known_local:
-        print(json.dumps(value))' "$AGENT_DIR"
+data = json.loads(settings.read_text(encoding='utf-8')) if settings.exists() else {}
+packages = data.get('packages', [])
+if not isinstance(packages, list):
+    sys.exit('ERROR: Pi settings.packages 不是列表，未退役')
+def managed(item):
+    src = item.get('source') if isinstance(item, dict) else item
+    return isinstance(src, str) and Path(os.path.abspath(agent / Path(src.replace('\\', '/')).expanduser())) == package
+kept = [item for item in packages if not managed(item)]
+if kept != packages or package.exists():
+    backup = Path(tempfile.mkdtemp(prefix='context-mode.bak-', dir=agent))
+    if kept != packages:
+        shutil.copy2(settings, backup / 'settings.json')
+        data['packages'] = kept
+        with tempfile.NamedTemporaryFile(dir=settings.parent, delete=False) as f:
+            f.write((json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode())
+        os.replace(f.name, settings)
+    if package.exists():
+        package.rename(backup / 'package')
+    print('Pi: 已退役 Context Mode，备份：', backup)
+PY
 }
 
 # ---- 前置计划:一次收集全部确认,执行阶段只看 PLAN_*,不再提问 ----
@@ -1196,7 +1180,7 @@ collect_setup_plan() {
     bun_probe_state || bun_rc=$?
     case "$bun_rc" in
       0) ;;
-      1) ask "是否安装 bun（>=1.1.31，claude-mem / context-mode 所需）？" Y SHARED_BUN && PLAN_BUN=1 ;;
+      1) ask "是否安装 bun（>=1.1.31，claude-mem 所需）？" Y SHARED_BUN && PLAN_BUN=1 ;;
       2) ask "检测到 bun(${PROBE_BUN_VER:-未知}) 低于 1.1.31；执行 bun upgrade？" Y SHARED_BUN && PLAN_BUN=2 ;;
       3) echo "WARN: 检测到 bun(${PROBE_BUN_VER:-未知}) 的 bun:sqlite 不可用；执行阶段将中止，请先修复 Bun" >&2
          PLAN_BUN=3 ;;
@@ -1327,19 +1311,6 @@ collect_setup_plan() {
     ask "现在升级 magic-context?(会迁移与 opencode 共享的 context.db;请放到两边都没人在用的时段做,两边版本必须一起升)" Y PI_MC_UPGRADE && PLAN_MC_UPGRADE=1
   elif [ "$PLAN_MC_BLOCKED" = 1 ]; then
     ask "仍要现在启用 Pi 版 magic-context(重启 opencode 前 Pi 主回合会被拒绝)?" N PI_MC_FORCE && PLAN_MC_FORCE=1
-  fi
-
-  # 3.2 context-mode:上游包卸载 / 旧路径摘除 / 发布包登记(合为一问)
-  # 不依赖 python3:没有 Python 时用 grep 保守判断(Python 由执行段 resolve_python3 提供);
-  # Pi 缺失但本次将安装时也要允许登记发布包,否则新机器插件不会登记。
-  PLAN_CM_GROUP=0
-  if [ -n "$pi_probe" ] || [ "$PLAN_PI_INSTALL" = 1 ]; then
-    local cm_need_plan=0
-    # 与执行段同一判据:缺 vendor 登记,或 vendor 之外仍有上游包/旧 clone 路径
-    if ! cm_vendor_in_settings || [ -n "$(cm_conflicts_in_settings)" ]; then
-      cm_need_plan=1
-    fi
-    [ "$cm_need_plan" = 1 ] && { ask "context-mode: 卸载上游包/摘掉旧路径/登记发布包(与 magic-context 抢同名工具,统一处理)?" Y PI_CM_GROUP && PLAN_CM_GROUP=1; }
   fi
 
   # 4. 原生 MCP 迁移(探测到需要迁移才问;无 python3 时不做版本门,执行段会再校验)
@@ -1918,7 +1889,7 @@ if [ "$IS_WIN" != 1 ] && [ -e "$HOME/.local/share/pi-node/current/bin/node" ] &&
   if [ "${PLAN_PI_NODE_UPGRADE:-0}" = 1 ]; then
     runtime_upgrade_pi_node24 || exit 1
   else
-    echo "WARN: ~/.local/share/pi-node/current 仍低于 Node 24.15；context-mode v2 等模块可能受限" >&2
+    echo "WARN: ~/.local/share/pi-node/current 仍低于 Node 24.15；部分依赖可能不可用" >&2
   fi
 fi
 
@@ -2083,8 +2054,7 @@ if [ -x "$PI_BIN" ]; then
   echo "pi 就绪: $("$PI_BIN" --version 2>/dev/null || echo 未知版本) ($PI_BIN)"
   PI_OK=1
   # 已登记包的更新清单:magic-context 一律排除(它与 opencode 侧共享 context.db,升级只能
-  # 在两边都没人用的时段单独做,见步骤 3.1 的独立询问);本地路径包(context-mode fork)
-  # 走步骤 3.2 的 release 比对,而 pi update 也不认这类 spec。
+  # 在两边都没人用的时段单独做,见步骤 3.1 的独立询问)。
   pkg_filter() { # $1=1 只列 magic-context;$1=0 列其余可 update 的包
     python3 - "$SETTINGS" "$1" <<'PYEOF'
 import json, sys
@@ -2234,57 +2204,7 @@ if [ "$PI_OK" -eq 1 ]; then
     pi_install npm:@cortexkit/pi-magic-context
   fi
 
-  # ---- 3.2 context-mode fork(从 GitHub release 装;上游 npm 包会与 magic-context 抢 ctx_search)----
-  CM_DIR="$AGENT_DIR/vendor/context-mode"
-  CM_URL="https://github.com/brilliantrough/agent-skills/releases/latest/download/pi-context-mode-vendor.tar.gz"
-  cm_registered() {
-    cm_vendor_in_settings
-  }
-  # 旧的 clone 路径条目必须摘掉(与 release 副本同时登记会让 Pi 启动失败)
-  cm_stale="$(cm_conflicts_in_settings | python3 -c 'import json, os, sys
-agent_dir = sys.argv[1]
-for line in sys.stdin:
-    value = json.loads(line).replace("\\", "/")
-    local = not value.startswith(("npm:", "git:", "http://", "https://"))
-    print(os.path.normpath(value if os.path.isabs(value) else os.path.join(agent_dir, value)) if local else value)' "$AGENT_DIR")"
-  while IFS= read -r s; do
-    [ -n "$s" ] || continue
-    echo "WARN: 包列表里还登记着上游包／旧路径 $s —— 它和发布包副本会同时注册 ctxm_* 工具,Pi 启动会失败"
-    if [ "${PLAN_CM_GROUP:-0}" = 1 ] && [ "${PLAN_WRITE_CFG:-1}" = 1 ]; then
-      "$PI_BIN" remove "$s" < /dev/null || echo "WARN: 卸载失败,请手动 pi remove $s" >&2
-    fi
-  done <<< "$cm_stale"
-  # 拉最新发布包:内容与已装的一致就不动(幂等),变了才替换
-  cm_tmp="$(mktemp -d)"; cm_ok=0
-  pi_eff_node=""
-  if [ "$IS_WIN" != 1 ] && [ -x "$HOME/.local/share/pi-node/current/bin/node" ]; then
-    pi_eff_node="$HOME/.local/share/pi-node/current/bin/node"
-  fi
-  if ! node_ver_ge "$pi_eff_node" 24 15; then
-    echo "WARN: context-mode v2 需要 Pi 实际运行的 Node >=24.15；保留现有安装，不更新。升级 Node 24 后重跑本步骤。" >&2
-    cm_ok=1
-  elif curl -fsSL --connect-timeout 8 -m 120 -o "$cm_tmp/vendor.tar.gz" "$CM_URL" 2>/dev/null && mkdir -p "$cm_tmp/pkg" && tar -xzf "$cm_tmp/vendor.tar.gz" -C "$cm_tmp/pkg"; then
-    cm_ver="$(python3 -c "import json;print(json.load(open('$cm_tmp/pkg/VENDORED.json'))['upstream']['version'])" 2>/dev/null || echo '?')"
-    if [ -d "$CM_DIR" ] && diff -rq "$cm_tmp/pkg" "$CM_DIR" >/dev/null 2>&1; then
-      echo "已有: context-mode fork $cm_ver"
-    else
-      rm -rf "$CM_DIR"; mkdir -p "$(dirname "$CM_DIR")"; mv "$cm_tmp/pkg" "$CM_DIR"
-      echo "已更新: context-mode fork → $cm_ver"
-    fi
-    cm_ok=1
-  else
-    echo "WARN: 下载/解包发布包失败（${CM_URL}）——网络问题?还是开发机还没 --publish?" >&2
-  fi
-  rm -rf "$cm_tmp"
-  if [ "$cm_ok" = 1 ] && [ -d "$CM_DIR" ]; then
-    if [ -n "$(cm_conflicts_in_settings)" ]; then
-      echo "WARN: context-mode 上游包／旧路径仍未清除；不登记发布包，先手工消除同名工具冲突" >&2
-    elif cm_registered; then
-      echo "已登记: ${CM_DIR}（改动重启 Pi 生效）"
-    elif [ "${PLAN_CM_GROUP:-0}" = 1 ] && [ "${PLAN_WRITE_CFG:-1}" = 1 ]; then
-      "$PI_BIN" install "$CM_DIR" < /dev/null || echo "WARN: pi install $CM_DIR 失败" >&2
-    fi
-  fi
+  retire_context_mode
 fi
 
 # ---- 4. 部署 Pi 配置(字段级合并 本仓模板)----
@@ -2723,15 +2643,6 @@ if pkg_installed "$REPO_PI_SPEC"; then
 else
   echo "  packages[]: 未登记(扩展不会被加载;可运行: pi install \"$REPO_PI_SPEC\")"
 fi
-# context-mode fork:本地路径包,登记了才会加载(改完只需重启 pi)
-python3 - "$SETTINGS" <<'PYEOF'
-import json, sys
-try:
-    pkgs = json.load(open(sys.argv[1], encoding="utf-8")).get("packages") or []
-except Exception:
-    pkgs = []
-print("  packages[]: context-mode fork " + ("已登记" if any("vendor/context-mode" in str(p) for p in pkgs) else "未登记(bash context-mode/setup.sh --publish 后重跑本脚本)"))
-PYEOF
 ui_mode="$(python3 - "$SETTINGS" <<'PYEOF'
 import json, sys
 try:

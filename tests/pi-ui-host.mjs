@@ -2568,7 +2568,6 @@ try {
 
   for (const [rel, pkg] of [
     ["vendor/agent-skills/package.json", { name: "agent-skills", version: "0.1.0" }],
-    ["vendor/context-mode/package.json", { name: "agent-skills-context-mode", version: "2.2.1" }],
     ["npm/node_modules/@scope/demo/package.json", { name: "@scope/demo", version: "1.2.3" }],
     ["vendor/obj-pkg/package.json", { name: "obj-pkg", version: "0.5.0" }],
   ]) {
@@ -2581,7 +2580,6 @@ try {
     JSON.stringify({
       packages: [
         "npm:@scope/demo@1.2.3",
-        "vendor/context-mode",
         "vendor/agent-skills",
         { source: "vendor/obj-pkg" },
         "vendor/missing-ghost",
@@ -2594,7 +2592,6 @@ try {
     JSON.stringify(pkgRows) ===
       JSON.stringify([
         { name: "demo", version: "1.2.3" },
-        { name: "context-mode", version: "2.2.1" },
         { name: "agent-skills", version: "0.1.0" },
         { name: "obj-pkg", version: "0.5.0" },
       ]),

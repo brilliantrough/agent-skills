@@ -16,10 +16,10 @@ bash /tmp/opencode-setup.sh --plugins-only
 | 模式 | 执行范围 | 不执行 |
 | --- | --- | --- |
 | 默认完整安装 | 插件、依赖、配置、通用 skills；按交互选择执行；宿主升级需显式确认 | 数据库升级 |
-| `--plugins-only` | 旧配置转原生 V2、自维护包、context-mode 及其 skills、官方包登记、claude-mem runtime／入口／MCP、旧入口迁移 | 模型模板、Python 环境、通用 skills、按键统一 |
+| `--plugins-only` | 旧配置转原生 V2、自维护包、官方包登记、claude-mem runtime／入口／MCP、旧入口迁移 | 模型模板、Python 环境、通用 skills、按键统一 |
 | `--check` | 下载校验自维护发布包，检查配置与 Magic Context，查询 Ponytail／Magic Context 版本，列出管理路径和待退役项 | 部署、更改配置／认证／数据库；也不试运行插件或检查全部依赖；全程不提问，不先做代理探测等安装前判断 |
 
-- 完整安装默认同步 base；交互可分别选择 research、accel、kb、ppt，另同步三个外部设计 skills；选 ppt 另补外部 `ppt-master` 与独立 Python 环境。实体位于 `~/.agents/skills/`；context-mode 自带 skills 位于 `$CFG/skill/`。
+- 完整安装默认同步 base；交互可分别选择 research、accel、kb、ppt，另同步三个外部设计 skills；选 ppt 另补外部 `ppt-master` 与独立 Python 环境。实体位于 `~/.agents/skills/`。
 - `-y`／`--yes` 取各项默认值，**不是全部同意**；research、accel、kb 组默认跳过。查看输出中的 WARN，缺包或网络失败后重跑。
 - 两个精简模式要求已有 Python 3、curl、Bun；完整安装可补齐 Bun。`--check` 仍联网，宿主 `--version` 可能写日志，不是零文件系统写入。
 - `$CFG`：`OPENCODE_CONFIG_DIR` 优先，否则 `$XDG_CONFIG_HOME/opencode` 或 `~/.config/opencode`。Windows 用 Git Bash；本轮 v1/v2 迁移尚未做 Windows 实机验收。
@@ -46,7 +46,6 @@ bash /tmp/opencode-setup.sh --plugins-only
 | --- | --- |
 | Ponytail | 查询本地版本与 npm latest；有新版时默认询问刷新，确认后备份移走对应缓存并登记官方 `@latest`，下次宿主启动下载；不运行宿主 plugin CLI |
 | Magic Context | 默认登记官方 `@latest`；旧缓存路径在可复用当前包时自动迁回包名。实际刷新另问，默认 Y；确认后移走 latest 缓存，下次宿主启动下载 |
-| context-mode | 独立从 `releases/latest` 同步，放 `vendor/context-mode/`，不另加配置插件登记 |
 | notify | 旧入口备份停用，后续由 notify 项目适配 |
 
 版本检查与刷新：
@@ -72,7 +71,7 @@ Magic Context 操作：
 
 默认安装与 `--plugins-only` 使用同一个部署器。既能更新旧散装插件，也能从旧分版本包升级；无需先手工删除。
 
-计划阶段选择不写配置时，支持 `--no-config-write` 的发布包仍按选择部署插件资产与 context-mode，但跳过插件登记、不改 `opencode.json`／`cli.json`、不退役旧 JSONC，也跳过需要改配置的 claude-mem 官方安装器、compaction 与按键；模块里的 codegraph 只装 CLI、不登记 MCP，Ponytail／Magic Context 缓存也不移动。旧发布包若不认识该开关，setup 会跳过 v2 插件部署与全部插件登记并明确 WARN，context-mode 资产仍单独同步；更新发布包后重跑。这样不会出现旧 provider 配新 `plugins` 的混写。
+计划阶段选择不写配置时，支持 `--no-config-write` 的发布包仍按选择部署插件资产，但跳过插件登记、不改 `opencode.json`／`cli.json`、不退役旧 JSONC，也跳过需要改配置的 claude-mem 官方安装器、compaction 与按键；模块里的 codegraph 只装 CLI、不登记 MCP，Ponytail／Magic Context 缓存也不移动。旧发布包若不认识该开关，setup 会跳过 v2 插件部署与全部插件登记并明确 WARN；更新发布包后重跑。这样不会出现旧 provider 配新 `plugins` 的混写。
 
 | 情况 | 处理 |
 | --- | --- |
@@ -90,6 +89,8 @@ Magic Context 操作：
 自维护发布包校验失败、未知宿主版本、配置无法解析或存在转换冲突时停止。配置文件与受管安装目录均支持符号链接，HOME、配置根和中间父目录也不例外；内容更新写到真实目标，保留各级链接。v2 npm cache 的 `@latest` 叶子链接仅在确认刷新时整体移走。Magic Context 兼容性问题以 WARN 和独立刷新询问处理。
 
 ### 临时 deprecated 迁移
+
+`context-mode-retirement`：1.0.32 起不再加载旧插件。部署新包后，允许写入配置时将受管副本和与原包一致的 Skill 移入备份；不删除用户独立安装或旧索引。
 
 `config-v2-native`（1.0.21 起）：发布包内置官方 `@opencode/core` 2.2.3 归一化器，目标机用 Bun 执行，无需安装 npm 依赖。完整安装与 `--plugins-only` 均先转换 `opencode.json(c)`；`--check` 仅预览。转换在本机完成，不上传配置；保留凭据、环境变量／文件引用、权限顺序，已被宿主忽略的字段会提示后清理。改前相邻备份 `.bak-v2-*`，注释留在备份；无变化不写入。官方 claude-mem 安装器写入旧 MCP 字段后，再归一化一次。
 
@@ -138,7 +139,7 @@ bun opencode/release.mjs --publish
 git push origin main
 ```
 
-先发布资产，再推送引用它的 setup；发布使用 `--latest=false`，不抢占 context-mode 的 latest。已发布版本不覆盖，产物改动另升版本。仅修改说明不重发资产；发布包中附带的 README 在下次构建时更新。
+先发布资产，再推送引用它的 setup；发布使用 `--latest=false`。已发布版本不覆盖，产物改动另升版本。仅修改说明不重发资产；发布包中附带的 README 在下次构建时更新。
 
 ## 许可证
 

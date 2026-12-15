@@ -2,12 +2,11 @@
 
 已在 OpenCode **2.0.26** 验证；通过 `opencode-setup.sh` 自动选择 v2 预构建包。v1 使用独立资产，两端复用公共逻辑，不是同一双入口自维护包；Pi 入口不在此包中。
 
-正常安装、旧散装／v1 迁移均走 [统一 setup](../README.md#安装与更新)，不手工删旧入口。`--plugins-only` 更新插件、context-mode 自带 skills，并询问官方 claude-mem runtime／入口／MCP 更新；通用 skills 和环境配置需运行完整 setup。
+正常安装、旧散装／v1 迁移均走 [统一 setup](../README.md#安装与更新)，不手工删旧入口。`--plugins-only` 更新插件，并询问官方 claude-mem runtime／入口／MCP 更新；通用 skills 和环境配置需运行完整 setup。
 
 | 文件 | 职责 |
 | --- | --- |
 | `index.js` | 注册 v2 服务端能力，并清理注册资源；Ponytail 由官方包原生加载 |
-| `legacy-tools.js` | 直接调用 context-mode v2 原生 `setup(ctx)` |
 | `later.js` | 注册顶层直调 `later` 工具（`codemode: false`）；启用 `experimental.automation` 时持久化到当前会话，不可用时回退进程内定时器并明确标出内存态 |
 | `gpu-watch.js` | 注册顶层直调 `gpu_watch` 工具（`codemode: false`）；按当前项目 `.agents/gpu-watch*` 解析配置与探针并校验信任指纹，启用 `experimental.automation` 时经 `gpu-watch-runner.mjs` 跨重启持续监测空卡，不可用时退回内存定时并标出内存态 |
 | `request-affinity.js` | 会话级缓存键、sticky session 请求头 |
@@ -37,9 +36,8 @@ Magic Context 使用其自身的 v2 入口，兼容基线至少 **0.45**；本�
 运行依赖：
 
 - 配置目录：`OPENCODE_CONFIG_DIR`，否则 `$XDG_CONFIG_HOME/opencode` 或 `~/.config/opencode`。
-- `vendor/context-mode/`：独立 release 产物，由适配层调用其 v2 原生 `setup(ctx)`；不转发旧 hooks，也不再把 ctxm 工具钉入 codemode。
 - `plugins/claude-mem.js`：官方 claude-mem bundle，自带 OpenCode v1 `server` 与 v2 `setup`；setup 维护最新版，agent-skills 不再代理其 hooks。
-- `v2/` 目录包：本仓自维护能力；包含 context-mode 调用、later、context_rewrite、请求亲和性等，不包含 claude-mem wrapper。
+- `v2/` 目录包：本仓自维护能力；包含 later、context_rewrite、请求亲和性等，不包含 claude-mem wrapper。
 
 Ponytail 缺包由宿主启动时自动下载；已有包由宿主手动更新，或在 setup 查询版本后确认刷新缓存。Ponytail 普通登记有新版默认 Y，钉版／本地路径默认 N；Magic Context 单独默认 N。setup 不手填缓存、不调用宿主 plugin CLI；确认刷新只安排下次下载，不代表已加载成功。不要把上面占位示例整体覆盖到现有配置。
 

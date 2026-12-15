@@ -86,7 +86,7 @@ ask_builtin() {
 # 本机安装偏好：只保存经过校验的是非选择与模块名单，不保存凭据，也不执行文件内容。
 PREF_FILE=""; PREF_SESSION=""; PREF_ORIGINAL=""; PREF_REUSE=0; PREF_WRITE=1; PREF_COUNT=0
 PREF_KNOWN_KEYS="SHARED_PROXY SHARED_PYTHON_UV SHARED_NODE SHARED_BUN SHARED_UV_INSTALL SHARED_UV_UPGRADE SHARED_UV_MIRROR SHARED_RESEARCH SHARED_ACCEL SHARED_KB SHARED_PPT SHARED_EXTERNAL SHARED_AGENTS_TAIL \
-PI_AGENTS_TAIL PI_GIT_BASH PI_INSTALL PI_UPDATE PI_PKGS PI_OC_CACHE_CLEAN PI_MC_UPGRADE PI_MC_FORCE PI_CM_GROUP PI_MCP_MIGRATE PI_SUBAGENTS_MIGRATE PI_WRITE_CFG PI_MEM_RUNTIME PI_LEGACY_CLEAN PI_NODE_UPGRADE PI_MODULES PI_MODULES_KNOWN \
+PI_AGENTS_TAIL PI_GIT_BASH PI_INSTALL PI_UPDATE PI_PKGS PI_OC_CACHE_CLEAN PI_MC_UPGRADE PI_MC_FORCE PI_MCP_MIGRATE PI_SUBAGENTS_MIGRATE PI_WRITE_CFG PI_MEM_RUNTIME PI_LEGACY_CLEAN PI_NODE_UPGRADE PI_MODULES PI_MODULES_KNOWN \
 OC_AGENTS_TAIL OC_UPGRADE OC_PONYTAIL OC_MC_REFRESH OC_CLAUDE_MEM OC_WRITE_CFG OC_FORCE_MANUAL OC_COMPACTION OC_TUI_KEYS OC_MODULES OC_MODULES_KNOWN \
 CODEX_AGENTS_TAIL CODEX_WRITE_CFG CODEX_MEM_INSTALLER CODEX_PLUGINS CODEX_HOOKS CODEX_REVIEWER CODEX_MODULES CODEX_MODULES_KNOWN \
 DSH_AGENTS_TAIL DSH_NODE DSH_SKILLS DSH_MODULES DSH_MODULES_KNOWN SHARED_HOSTS SHARED_MODULES SHARED_MODULES_KNOWN"
@@ -128,7 +128,7 @@ preferences_init() {
       lineno=$((lineno+1))
       line="${line%$'\r'}"
       case "$line" in
-        ''|'#'*) continue ;;
+        ''|'#'*|PI_CM_GROUP=[01]) continue ;;
         *=*)
           key="${line%%=*}"; value="${line#*=}"
           preference_put "$key" "$value" || echo "WARN: 忽略安装偏好第 $lineno 行（键或值无效）" >&2
@@ -775,13 +775,10 @@ export PATH="$_node_dir:$PATH"
 claude_bundle="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/thedotmack/dsh"
 SOURCE="$SOURCE_ROOT"
 curl -fsSL --connect-timeout 8 -m 60 "$RAW/dsh/cordis.patch.json" -o "$STAGE/template.json"
-curl -fsSL --connect-timeout 8 -m 120 https://github.com/brilliantrough/agent-skills/releases/latest/download/pi-context-mode-vendor.tar.gz -o "$STAGE/context-mode.tar.gz"
-mkdir -p "$STAGE/context-mode"
-tar -xzf "$STAGE/context-mode.tar.gz" -C "$STAGE/context-mode"
 curl -fsSL --connect-timeout 8 -m 120 https://github.com/wk544863858/dsh-plugin-magic-context/archive/bb581b4d99fda7608063596d69adb936b706d961.tar.gz -o "$STAGE/magic-context.tar.gz"
 mkdir -p "$STAGE/magic-context"
 tar -xzf "$STAGE/magic-context.tar.gz" -C "$STAGE/magic-context" --strip-components=1
-args=(--root "$ROOT" --source "$SOURCE" --template "$STAGE/template.json" --contextMode "$STAGE/context-mode" --magicContext "$STAGE/magic-context")
+args=(--root "$ROOT" --source "$SOURCE" --template "$STAGE/template.json" --magicContext "$STAGE/magic-context")
 if [[ -f "$claude_bundle/lib/index.js" ]]; then
   args+=(--claudeMem "$claude_bundle")
 else

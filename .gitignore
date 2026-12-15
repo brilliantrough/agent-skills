@@ -3,9 +3,6 @@ __pycache__/
 *.pyc
 docs/
 
-context-mode/dist/
-context-mode/.work/
-
 opencode/dist/
 
 images/

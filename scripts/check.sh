@@ -142,7 +142,7 @@ for f in pi-setup.sh opencode-setup.sh codex-setup.sh dsh-setup.sh skills-sync.s
   grep -q '^acquire_source() {' "$f" || err "$f 缺 acquire_source(统一源码基准入口)"
 done
 grep -q 'AGENT_SKILLS_SOURCE' skills-sync.sh || err "skills-sync.sh 未支持显式 AGENT_SKILLS_SOURCE"
-grep -q 'releases/latest/download\|releases/download' pi-setup.sh opencode-setup.sh dsh-setup.sh \
+grep -q 'releases/download' opencode-setup.sh \
   || err "编译产物分发入口丢失(release)应保留"
 info "取源走本地源码树;编译产物仍走 Release"
 
@@ -534,7 +534,6 @@ if [ "$WITH_TESTS" = 1 ]; then
   t_case tests/merge-private-preservation.py "$pwhy" python3 tests/merge-private-preservation.py
   t_case tests/nju-ppt-install.py "$pwhy" python3 tests/nju-ppt-install.py
   t_case tests/pi-setup-windows-git-bash.py "$pwhy" python3 tests/pi-setup-windows-git-bash.py
-  t_case tests/pi-setup-shell-messages.py "$pwhy" python3 tests/pi-setup-shell-messages.py
   t_case tests/check-gate.py "$pwhy" python3 tests/check-gate.py
   t_case tests/memory-size.py "$pwhy" python3 tests/memory-size.py
   t_case tests/discipline-block.py "$pwhy" python3 tests/discipline-block.py

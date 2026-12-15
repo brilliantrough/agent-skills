@@ -7,7 +7,7 @@
 #   Bun、Node、Ponytail、Magic Context、配置写入、自动更新、claude-mem、compaction、TUI 按键、uv、
 #   skills 组、外部设计依赖、AGENTS.tail、可选模块与凭据一次性问完，结果放 PLAN_*；
 #   之后各步骤只按计划执行，不再提问。-y 与无 tty 都在计划阶段取默认值。
-# 完整安装含宿主升级(默认 Y)、配置、依赖与通用 skills；--plugins-only 仅插件及 context-mode skills；--check 只读校验后退出（不问安装项）。
+# 完整安装含宿主升级(默认 Y)、配置、依赖与通用 skills；--plugins-only 仅插件；--check 只读校验后退出（不问安装项）。
 # 配置默认关闭 OpenCode 自动更新(update:disable)，宿主只在本脚本里升级。
 # 更新前先退出 TUI 和后台服务；已知旧入口移到配置目录 .agent-skills-backups/。
 # 第三方 npm 插件先查本地/npm latest；Ponytail 常规更新默认 Y，Magic Context 单独默认 Y（共享 context.db 风险单独提示）；claude-mem 由官方安装器更新 runtime 与宿主入口。
@@ -189,7 +189,7 @@ while [ $# -gt 0 ]; do
 用法: bash <本脚本> [-y|--yes] [--choose] [--plugins-only|--check]
   默认             完整配置、插件、依赖与通用 skills；有本机偏好时摘要一次确认后复用
   --choose         忽略已保存答案并逐项选择，完成后保存新偏好
-  --plugins-only   同步插件及 context-mode skills，转换旧配置格式；不更新模型/Python/通用 skills
+  --plugins-only   同步插件，转换旧配置格式；不更新模型/Python/通用 skills
   --check          下载校验自维护包、查询第三方版本、检查配置；不部署，不更改配置/认证/数据库
   -y, --yes        计划阶段采用各项默认值（默认 N 仍跳过）；凭据仍可交互询问
 先安装 OpenCode V2；V1 请先自行升级。精简模式需要已有 Python 3、curl、Bun。
@@ -214,7 +214,7 @@ if [[ "$OC_VERSION" =~ (^|[[:space:]])v?([12])\.[0-9]+\.[0-9]+ ]]; then OC_MAJOR
 else echo "ERROR: 无法识别或暂不支持的 OpenCode 版本: $OC_VERSION" >&2; exit 1; fi
 [ "$OC_MAJOR" = 2 ] || { echo "ERROR: 当前 setup 只维护 OpenCode V2；请先升级宿主，现有配置未改动。" >&2; exit 1; }
 echo "客户端: $OC_VERSION → v$OC_MAJOR 插件包；自动更新默认关闭,宿主只在本脚本里升级/不迁移数据库"
-OC_RELEASE="opencode-plugins-1.0.31"
+OC_RELEASE="opencode-plugins-1.0.32"
 CFG="${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}"
 PLUGINS="$CFG/plugins"
 CLAUDE_PLUGIN="$PLUGINS/claude-mem.js"
@@ -243,7 +243,7 @@ ask_builtin() { # $1=提示 $2=默认(Y/N,缺省 N)
 # 本机安装偏好：只保存经过校验的是非选择与模块名单，不保存凭据，也不执行文件内容。
 PREF_FILE=""; PREF_SESSION=""; PREF_ORIGINAL=""; PREF_REUSE=0; PREF_WRITE=1; PREF_COUNT=0
 PREF_KNOWN_KEYS="SHARED_PROXY SHARED_PYTHON_UV SHARED_NODE SHARED_BUN SHARED_UV_INSTALL SHARED_UV_UPGRADE SHARED_UV_MIRROR SHARED_RESEARCH SHARED_ACCEL SHARED_KB SHARED_PPT SHARED_EXTERNAL SHARED_AGENTS_TAIL \
-PI_AGENTS_TAIL PI_GIT_BASH PI_INSTALL PI_UPDATE PI_PKGS PI_OC_CACHE_CLEAN PI_MC_UPGRADE PI_MC_FORCE PI_CM_GROUP PI_MCP_MIGRATE PI_SUBAGENTS_MIGRATE PI_WRITE_CFG PI_MEM_RUNTIME PI_LEGACY_CLEAN PI_NODE_UPGRADE PI_MODULES PI_MODULES_KNOWN \
+PI_AGENTS_TAIL PI_GIT_BASH PI_INSTALL PI_UPDATE PI_PKGS PI_OC_CACHE_CLEAN PI_MC_UPGRADE PI_MC_FORCE PI_MCP_MIGRATE PI_SUBAGENTS_MIGRATE PI_WRITE_CFG PI_MEM_RUNTIME PI_LEGACY_CLEAN PI_NODE_UPGRADE PI_MODULES PI_MODULES_KNOWN \
 OC_AGENTS_TAIL OC_UPGRADE OC_PONYTAIL OC_MC_REFRESH OC_CLAUDE_MEM OC_WRITE_CFG OC_FORCE_MANUAL OC_COMPACTION OC_TUI_KEYS OC_MODULES OC_MODULES_KNOWN \
 CODEX_AGENTS_TAIL CODEX_WRITE_CFG CODEX_MEM_INSTALLER CODEX_PLUGINS CODEX_HOOKS CODEX_REVIEWER CODEX_MODULES CODEX_MODULES_KNOWN \
 DSH_AGENTS_TAIL DSH_NODE DSH_SKILLS DSH_MODULES DSH_MODULES_KNOWN SHARED_HOSTS SHARED_MODULES SHARED_MODULES_KNOWN"
@@ -285,7 +285,7 @@ preferences_init() {
       lineno=$((lineno+1))
       line="${line%$'\r'}"
       case "$line" in
-        ''|'#'*) continue ;;
+        ''|'#'*|PI_CM_GROUP=[01]) continue ;;
         *=*)
           key="${line%%=*}"; value="${line#*=}"
           preference_put "$key" "$value" || echo "WARN: 忽略安装偏好第 $lineno 行（键或值无效）" >&2
@@ -864,7 +864,7 @@ collect_setup_plan() {
     bun_probe_state || bun_rc=$?
     case "$bun_rc" in
       0) ;;
-      1) if ask "是否安装 Bun（>=1.1.31，配置转换与 context-mode 所需）？" Y SHARED_BUN; then PLAN_BUN=1; fi ;;
+      1) if ask "是否安装 Bun（>=1.1.31，配置转换所需）？" Y SHARED_BUN; then PLAN_BUN=1; fi ;;
       2) if ask "检测到 bun(${PROBE_BUN_VER:-未知}) 低于 1.1.31；执行 bun upgrade？" Y SHARED_BUN; then PLAN_BUN=2; fi ;;
       3) echo "WARN: 检测到 bun(${PROBE_BUN_VER:-未知}) 的 bun:sqlite 不可用；执行阶段将中止，请先修复 Bun" >&2
          PLAN_BUN=3 ;;
@@ -1693,62 +1693,12 @@ rm -f "$oc_tpl" "$oc_cand"
 
 fi # 完整安装的环境／配置步骤
 
-# ---- 5. context-mode 独立产物：由 V2 适配包调用原生 setup(ctx) ----
-# skills 装到 $CFG/skill/<name>/。
-CM_ASSET="opencode-context-mode-vendor.tar.gz"
-CM_URL="https://github.com/brilliantrough/agent-skills/releases/latest/download/$CM_ASSET"
-CM_DIR="$PLUGINS/context-mode"
-[ "$OC_MAJOR" = 2 ] && CM_DIR="$CFG/vendor/context-mode"
-CM_ENTRY="$PLUGINS/context-mode.js"
-cm_target="$(rpath "$CM_DIR")"
-cm_tmp="$(mktemp -d)"; cm_ok=0
-if mkdir -p "$cm_tmp/pkg" && curl -fsSL --connect-timeout 8 -m 120 -o "$cm_tmp/a.tgz" "$CM_URL" 2>/dev/null \
-   && tar -xzf "$cm_tmp/a.tgz" -C "$cm_tmp/pkg"; then
-  cm_ver="$(python3 -c "import json;print(json.load(open('$cm_tmp/pkg/VENDORED.json'))['upstream']['version'])" 2>/dev/null || echo '?')"
-  mkdir -p "$PLUGINS"
-  if [ -d "$CM_DIR" ] && diff -rq "$cm_tmp/pkg" "$CM_DIR" >/dev/null 2>&1; then
-    echo "unchanged: $CM_DIR($cm_ver)"
-  else
-    if [ -e "$CM_DIR" ]; then
-      cm_backup="$CFG/.agent-skills-backups/$(date +%Y%m%d%H%M%S)-context-mode/${CM_DIR#"$CFG/"}"
-      mkdir -p "$(dirname "$cm_backup")"; mv "$cm_target" "$cm_backup"
-      echo "backup: $CM_DIR -> $cm_backup"
-    fi
-    mkdir -p "$(dirname "$cm_target")"; mv "$cm_tmp/pkg" "$cm_target"; echo "deployed: $CM_DIR($cm_ver)"
-  fi
-  if [ "$OC_MAJOR" = 1 ] && ! cmp -s "$CM_DIR/entry.js" "$CM_ENTRY"; then
-    [ ! -f "$CM_ENTRY" ] || cp -p "$CM_ENTRY" "$CM_ENTRY.bak-$(date +%Y%m%d%H%M%S)"
-    cp -f "$CM_DIR/entry.js" "$CM_ENTRY"
-  fi
-  cm_n=0
-  for d in "$CM_DIR"/skills/*/; do
-    [ -f "$d/SKILL.md" ] || continue
-    n="$(basename "$d")"; dest="$(rpath "$CFG/skill/$n")"
-    if [ -d "$dest" ] && diff -rq "$d" "$dest" >/dev/null 2>&1; then continue; fi
-    mkdir -p "$(dirname "$dest")"; rm -rf "$dest"; cp -r "$d" "$dest"
-    echo "deployed: skill/$n"; cm_n=$((cm_n+1))
-  done
-  for stale in ctx-index ctx-search ctx-upgrade ctx-purge ctx-insight; do
-    stale_dir="$(rpath "$CFG/skill/$stale")"
-    if [ -d "$stale_dir" ]; then rm -rf "$stale_dir"; echo "retired: skill/$stale"; fi
-  done
-  echo "       context-mode: skill 更新 $cm_n 个(重启 opencode 生效)"
-  cm_ok=1
-else
-  echo "WARN: context-mode 插件下载/解包失败($CM_URL,检查代理)" >&2
-fi
-rm -rf "$cm_tmp"
-
-if [ "$cm_ok" != 1 ]; then
-  echo "ERROR: context-mode 未就绪，未切换插件登记；修复网络后重跑" >&2; exit 1
-fi
-
 # ---- 5. 按客户端主版本部署；配置只替换本套件管理的条目 ----
 # 未写入配置时仍部署插件资产，但显式跳过插件登记/主配置写入/JSONC 退役，避免旧 provider 配新 plugins。
 deploy_args=()
 [ "$PLAN_WRITE_CFG" = 1 ] || deploy_args+=(--no-config-write)
 if [ "$PLAN_WRITE_CFG" != 1 ] && ! grep -q -- '--no-config-write' "$oc_stage/deploy.py"; then
-  echo "WARN: 已下载 release 尚不支持无配置写入部署；为保护现有配置，本次跳过 v2 插件部署与全部插件登记（context-mode 资产已单独同步）。更新 release 后重跑。"
+  echo "WARN: 已下载 release 尚不支持无配置写入部署；为保护现有配置，本次跳过 v2 插件部署与全部插件登记。更新 release 后重跑。"
 else
   python3 "$oc_stage/deploy.py" "$oc_stage" "$(npath "$CFG")" "$OC_MAJOR" "${plugin_args[@]}" "${deploy_args[@]}"
   if [ "$PLAN_WRITE_CFG" = 1 ]; then

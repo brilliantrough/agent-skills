@@ -231,7 +231,7 @@ def owned(entry, cfg):
              'tui-plugins/later', 'tui-plugins/later/index.mjs',
              'v2/later-cli.js', 'v2/tui.js']
     return directory(entry, cfg) in [(cfg / p).resolve() for p in paths] or bool(
-        re.fullmatch(r'(npm:)?(context-mode|claude-mem)(@[^/]+)?', spec))
+        re.fullmatch(r'(npm:)?claude-mem(@[^/]+)?', spec))
 
 
 def merge(base, over):
@@ -316,6 +316,19 @@ def install(root, cfg, major, check=False, refresh_mc=False, refresh_ponytail=Fa
     obsolete = [cfg / p for p in [*LEGACY, *(V1_ONLY if major == 2 else [])] if (cfg / p).exists()]
     # 移走已知旧备份，不能留在 v2 会自动发现子目录的 plugins/ 下。
     obsolete += [p for p in (cfg / 'plugins').glob('context-mode.bak-*') if p.is_dir()]
+    # deprecated: context-mode-retirement。先换入不再加载旧插件的 v2 包；只迁出套件分发的 Skill。
+    vendor = cfg / 'vendor/context-mode'
+    for source in (vendor, cfg / 'plugins/context-mode'):
+        if load(source / 'VENDORED.json').get('upstream', {}).get('name') != 'context-mode':
+            continue
+        for name in ('context-mode', 'ctx-doctor', 'ctx-stats', 'ctx-index', 'ctx-search', 'ctx-upgrade', 'ctx-purge', 'ctx-insight'):
+            skill = cfg / 'skill' / name
+            shipped = source / 'skills' / name / 'SKILL.md'
+            current = skill / 'SKILL.md'
+            if skill not in obsolete and current.is_file() and shipped.is_file() and current.read_bytes() == shipped.read_bytes():
+                obsolete.append(skill)
+        if source == vendor:
+            obsolete.append(vendor)
     print(f'package: {manifest["version"]} / OpenCode v{major}')
     for relative in manifest['install']:
         print(f'managed: {cfg / relative}')

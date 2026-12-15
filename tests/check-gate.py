@@ -178,7 +178,6 @@ def main():
         for name in (
             "pi/extensions/context-rewrite.ts", "opencode/v2/context-rewrite.js",
             "opencode/plugins/context-rewrite.js", "dsh/index.mjs",
-            "context-mode/fork-patches.mjs", "context-mode/release.mjs", "context-mode/guidance.md",
         ):
             target = static_root / name
             target.parent.mkdir(parents=True, exist_ok=True)

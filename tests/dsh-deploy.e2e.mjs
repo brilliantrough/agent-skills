@@ -286,7 +286,23 @@ const hostCase = (name, fn) => {
   });
 };
 
+async function seedContextMode(box) {
+  const vendor = join(box.runtime, "vendor/context-mode");
+  await mkdir(vendor, { recursive: true });
+  await writeFile(join(vendor, "VENDORED.json"), JSON.stringify({ upstream: { name: "context-mode" } }));
+  for (const profile of ["headless", "web", "tui"]) {
+    const path = join(box.env.DSH_HOME, "profiles", profile, "cordis.patch.yml");
+    const rows = [
+      { id: "mcp-context-mode", config: { serverName: "context_mode", args: [join(vendor, "server.mjs"), "--agent", "opencode"] } },
+      { id: "skill-filesystem", config: { customSkillDirs: [join(vendor, "skills"), "/user/skills"] } },
+    ];
+    await writeFile(path, await readFile(path, "utf8") + rows.map(row => "\n- " + JSON.stringify(row)).join("") + "\n");
+  }
+  return vendor;
+}
+
 hostCase("deploy：三 profile 部署的事务结果与幂等", async (box) => {
+  const vendor = await seedContextMode(box);
   const watched = [join(box.root, "runtime"), join(box.root, "dsh"), join(box.env.DSH_HOME, ".credentials.yaml"), join(box.env.DSH_HOME, "profiles")];
   const legacySnapshot = join("bundle/context-rewrite/context-output", `${"a".repeat(64)}.txt`);
   const hiddenSnapshot = join("bundle/context-rewrite/.context-output", `${"b".repeat(64)}.txt`);
@@ -303,6 +319,12 @@ hostCase("deploy：三 profile 部署的事务结果与幂等", async (box) => {
   assert.equal((await lstat(launcher)).mode & 0o777, 0o755, "启动器必须可执行");
   const credentials = join(box.env.DSH_HOME, ".credentials.yaml");
   assert.equal((await lstat(credentials)).mode & 0o777, 0o600, "凭据必须是 owner-only");
+  assert.ok(!existsSync(vendor));
+  for (const profile of ["headless", "web", "tui"]) {
+    const patch = await readFile(join(box.env.DSH_HOME, "profiles", profile, "cordis.patch.yml"), "utf8");
+    assert.doesNotMatch(patch, /context-mode|context_mode/);
+    assert.ok(patch.includes("/user/skills") && patch.includes("magic-context-dsh"));
+  }
   const written = await readFile(credentials, "utf8");
   for (const [name, value] of Object.entries(KEYS)) assert.match(written, new RegExp(`${name}: ${value}`), `凭据缺 ${name}`);
   const headless = await readFile(join(box.env.DSH_HOME, "profiles/headless/cordis.patch.yml"), "utf8");
@@ -390,6 +412,7 @@ hostCase("deploy：晚期失败整体回滚 runtime 与已预置配置", async (
   await writeFile(webPatch, (await readFile(webPatch, "utf8"))
     .replace("apiKeyEnv: CLAUDE_NEWAPI_API_KEY", "apiKeyEnv: ROLLBACK_EXTRA_KEY"));
   box.env.ROLLBACK_EXTRA_KEY = "k-rollback-extra";
+  await seedContextMode(box);
 
   const watched = [box.root, box.env.DSH_HOME];
   const before = await snapshot(watched);
