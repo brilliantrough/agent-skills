@@ -1,6 +1,8 @@
 [
   {
     "name": "cover",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"cover\" data-pptx-layout-name=\"NJU Ginkgo Cover\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<line id=\"cover-rule\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"96\" y1=\"354\" x2=\"176\" y2=\"354\" stroke=\"#579AB9\" stroke-width=\"3\" /><image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /></svg>",
     "fields": [
       {
@@ -59,10 +61,13 @@
         "align": "left"
       }
     ],
-    "slots": {}
+    "slots": {},
+    "palette": {}
   },
   {
     "name": "points3",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"points3\" data-pptx-layout-name=\"NJU Ginkgo Three Points\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<line x1=\"96\" y1=\"292\" x2=\"416\" y2=\"292\" stroke=\"#D8EAF2\" stroke-width=\"1\" id=\"column-1-rule\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" /><line x1=\"480\" y1=\"292\" x2=\"800\" y2=\"292\" stroke=\"#D8EAF2\" stroke-width=\"1\" id=\"column-2-rule\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" /><line x1=\"864\" y1=\"292\" x2=\"1184\" y2=\"292\" stroke=\"#D8EAF2\" stroke-width=\"1\" id=\"column-3-rule\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" /><image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /><rect x=\"96\" y=\"480\" width=\"1088\" height=\"80\" fill=\"#F0F8FC\" id=\"takeaway-field\" data-pptx-role=\"decoration\" /><rect x=\"96\" y=\"480\" width=\"4\" height=\"80\" fill=\"#579AB9\" id=\"takeaway-accent\" data-pptx-role=\"decoration\" /></svg>",
     "fields": [
       {
@@ -275,10 +280,13 @@
         "align": "right"
       }
     ],
-    "slots": {}
+    "slots": {},
+    "palette": {}
   },
   {
     "name": "toc",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"toc\" data-pptx-layout-name=\"NJU Ginkgo Contents\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<line id=\"toc-rule-0\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"96\" y1=\"221\" x2=\"1184\" y2=\"221\" stroke=\"#D8EAF2\" stroke-width=\"1\" /><line id=\"toc-rule-1\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"96\" y1=\"299\" x2=\"1184\" y2=\"299\" stroke=\"#D8EAF2\" stroke-width=\"1\" /><line id=\"toc-rule-2\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"96\" y1=\"377\" x2=\"1184\" y2=\"377\" stroke=\"#D8EAF2\" stroke-width=\"1\" /><line id=\"toc-rule-3\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"96\" y1=\"455\" x2=\"1184\" y2=\"455\" stroke=\"#D8EAF2\" stroke-width=\"1\" /><line id=\"toc-rule-4\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"96\" y1=\"533\" x2=\"1184\" y2=\"533\" stroke=\"#D8EAF2\" stroke-width=\"1\" /><image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /></svg>",
     "fields": [
       {
@@ -469,10 +477,13 @@
         "align": "right"
       }
     ],
-    "slots": {}
+    "slots": {},
+    "palette": {}
   },
   {
     "name": "chapter",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"chapter\" data-pptx-layout-name=\"NJU Ginkgo Chapter\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<line id=\"chapter-rule\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"96\" y1=\"402\" x2=\"176\" y2=\"402\" stroke=\"#579AB9\" stroke-width=\"3\" /><image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /></svg>",
     "fields": [
       {
@@ -531,10 +542,13 @@
         "align": "right"
       }
     ],
-    "slots": {}
+    "slots": {},
+    "palette": {}
   },
   {
     "name": "pillars4",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"pillars4\" data-pptx-layout-name=\"NJU Ginkgo Four Pillars\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<line id=\"pillar-rule-1\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"96\" y1=\"280\" x2=\"350\" y2=\"280\" stroke=\"#D8EAF2\" stroke-width=\"1\" /><line id=\"pillar-rule-2\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"374\" y1=\"280\" x2=\"628\" y2=\"280\" stroke=\"#D8EAF2\" stroke-width=\"1\" /><line id=\"pillar-rule-3\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"652\" y1=\"280\" x2=\"906\" y2=\"280\" stroke=\"#D8EAF2\" stroke-width=\"1\" /><line id=\"pillar-rule-4\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"930\" y1=\"280\" x2=\"1184\" y2=\"280\" stroke=\"#D8EAF2\" stroke-width=\"1\" /><image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /><rect id=\"takeaway-field\" x=\"96\" y=\"480\" width=\"1088\" height=\"80\" fill=\"#F0F8FC\" data-pptx-role=\"decoration\" /><rect id=\"takeaway-accent\" x=\"96\" y=\"480\" width=\"4\" height=\"80\" fill=\"#579AB9\" data-pptx-role=\"decoration\" /></svg>",
     "fields": [
       {
@@ -758,10 +772,13 @@
         "align": "right"
       }
     ],
-    "slots": {}
+    "slots": {},
+    "palette": {}
   },
   {
     "name": "two_col",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"two_col\" data-pptx-layout-name=\"NJU Ginkgo Two Column\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /><rect id=\"takeaway-field\" x=\"96\" y=\"480\" width=\"1088\" height=\"80\" fill=\"#F0F8FC\" data-pptx-role=\"decoration\" /><rect id=\"takeaway-accent\" x=\"96\" y=\"480\" width=\"4\" height=\"80\" fill=\"#579AB9\" data-pptx-role=\"decoration\" /></svg>",
     "fields": [
       {
@@ -908,10 +925,20 @@
         "align": "right"
       }
     ],
-    "slots": {}
+    "slots": {
+      "figure": [
+        640.0,
+        164.0,
+        544.0,
+        272.0
+      ]
+    },
+    "palette": {}
   },
   {
     "name": "timeline",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"timeline\" data-pptx-layout-name=\"NJU Ginkgo Timeline\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<line id=\"timeline-axis\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"120\" y1=\"254\" x2=\"1160\" y2=\"254\" stroke=\"#D8EAF2\" stroke-width=\"2\" /><circle id=\"timeline-node-1\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" cx=\"120\" cy=\"254\" r=\"7\" fill=\"#B38B4A\" /><circle id=\"timeline-node-2\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" cx=\"398\" cy=\"254\" r=\"7\" fill=\"#B38B4A\" /><circle id=\"timeline-node-3\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" cx=\"676\" cy=\"254\" r=\"7\" fill=\"#B38B4A\" /><circle id=\"timeline-node-4\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" cx=\"954\" cy=\"254\" r=\"7\" fill=\"#B38B4A\" /><image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /><rect id=\"takeaway-field\" x=\"96\" y=\"480\" width=\"1088\" height=\"80\" fill=\"#F0F8FC\" data-pptx-role=\"decoration\" /><rect id=\"takeaway-accent\" x=\"96\" y=\"480\" width=\"4\" height=\"80\" fill=\"#579AB9\" data-pptx-role=\"decoration\" /></svg>",
     "fields": [
       {
@@ -1135,10 +1162,13 @@
         "align": "right"
       }
     ],
-    "slots": {}
+    "slots": {},
+    "palette": {}
   },
   {
     "name": "chart_column",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"chart_column\" data-pptx-layout-name=\"NJU Ginkgo Column Chart\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /><rect id=\"takeaway-field\" x=\"96\" y=\"480\" width=\"1088\" height=\"80\" fill=\"#F0F8FC\" data-pptx-role=\"decoration\" /><rect id=\"takeaway-accent\" x=\"96\" y=\"480\" width=\"4\" height=\"80\" fill=\"#579AB9\" data-pptx-role=\"decoration\" /></svg>",
     "fields": [
       {
@@ -1204,10 +1234,23 @@
         1088.0,
         304.0
       ]
+    },
+    "palette": {
+      "chart": [
+        "#E2C98F",
+        "#83BED9",
+        "#579AB9"
+      ],
+      "line": "#EDE9E2",
+      "text": "#404040",
+      "secondaryText": "#757575",
+      "fontSize": 17
     }
   },
   {
     "name": "chart_combo",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"chart_combo\" data-pptx-layout-name=\"NJU Ginkgo Combo Chart\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /><rect id=\"takeaway-field\" x=\"96\" y=\"480\" width=\"1088\" height=\"80\" fill=\"#F0F8FC\" data-pptx-role=\"decoration\" /><rect id=\"takeaway-accent\" x=\"96\" y=\"480\" width=\"4\" height=\"80\" fill=\"#579AB9\" data-pptx-role=\"decoration\" /></svg>",
     "fields": [
       {
@@ -1295,10 +1338,22 @@
         1088.0,
         304.0
       ]
+    },
+    "palette": {
+      "chart": [
+        "#E2C98F",
+        "#579AB9"
+      ],
+      "line": "#EDE9E2",
+      "text": "#404040",
+      "secondaryText": "#757575",
+      "fontSize": 17
     }
   },
   {
     "name": "table",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"table\" data-pptx-layout-name=\"NJU Ginkgo Table\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /><rect id=\"takeaway-field\" x=\"96\" y=\"480\" width=\"1088\" height=\"80\" fill=\"#F0F8FC\" data-pptx-role=\"decoration\" /><rect id=\"takeaway-accent\" x=\"96\" y=\"480\" width=\"4\" height=\"80\" fill=\"#579AB9\" data-pptx-role=\"decoration\" /></svg>",
     "fields": [
       {
@@ -1364,10 +1419,22 @@
         1088.0,
         260.0
       ]
+    },
+    "palette": {
+      "tableHeader": "#E4F3FA",
+      "tableText": "#56788B",
+      "line": "#579AB9",
+      "text": "#404040",
+      "bodyFill": "#FFFFFF",
+      "bandFill": null,
+      "fontSize": 20,
+      "headerFontSize": 20
     }
   },
   {
     "name": "ending",
+    "themeKey": "nju",
+    "themePack": "nju",
     "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_ginkgo_white\" data-pptx-master-name=\"NJU Ginkgo White\" data-pptx-layout=\"ending\" data-pptx-layout-name=\"NJU Ginkgo Ending\"><rect x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" id=\"white-background\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" /><svg x=\"-17\" y=\"-26.53\" width=\"169.54\" height=\"183.87\" viewBox=\"0 0 0.60914 1\" preserveAspectRatio=\"none\" overflow=\"hidden\" id=\"nju-original-logo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\"><image href=\"assets/nju/images/nju-logo.png\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" /></svg>\n<image href=\"assets/nju/images/ginkgo-leaf.png\" x=\"471.9\" y=\"49.21\" width=\"55.2\" height=\"50.85\" preserveAspectRatio=\"none\" transform=\"rotate(286.62248333 499.5 74.63) translate(499.5 74.63) scale(-1 1) translate(-499.5 -74.63)\" id=\"nju-original-ginkgo\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n<line id=\"ending-rule\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" x1=\"96\" y1=\"354\" x2=\"176\" y2=\"354\" stroke=\"#579AB9\" stroke-width=\"3\" /><image id=\"campus-decoration\" data-icon-style=\"preserve-color\" data-pptx-asset-role=\"decoration\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" href=\"assets/nju/icons/imported/nju-campus.svg\" /></svg>",
     "fields": [
       {
@@ -1426,6 +1493,7 @@
         "align": "right"
       }
     ],
-    "slots": {}
+    "slots": {},
+    "palette": {}
   }
 ]

@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="'Microsoft YaHei','微软雅黑',sans-serif" data-pptx-master="nju_blue" data-pptx-master-name="NJU Blue" data-pptx-layout="pillars4" data-pptx-layout-name="NJU Blue Pillars4">
+  <defs>
+    <linearGradient id="blue-tab-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#515983" />
+      <stop offset="100%" stop-color="#A1A7BB" />
+    </linearGradient>
+    <linearGradient id="blue-header-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#515983" />
+      <stop offset="100%" stop-color="#5C7DB8" />
+    </linearGradient>
+  </defs>
+  <rect id="blue-white-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF" data-pptx-layer="master" data-pptx-editable="false" />
+  <ellipse id="blue-tab-shadow" cx="75.5" cy="75" rx="75.5" ry="75" fill="#E5E8EF" data-pptx-layer="layout" data-pptx-editable="false" />
+  <path id="blue-header-tab" d="M0 29L121 0V73L0 103Z" fill="url(#blue-tab-gradient)" data-pptx-layer="layout" data-pptx-editable="false" />
+  <path id="blue-header-fold" d="M120 0L152 24V98L120 73Z" fill="#515983" data-pptx-layer="layout" data-pptx-editable="false" />
+  <rect id="blue-header-band" x="120" y="24" width="736" height="73" fill="url(#blue-header-gradient)" data-pptx-layer="layout" data-pptx-editable="false" />
+  <line id="blue-header-rule" x1="63" y1="121" x2="1216" y2="121" stroke="#1F4D88" stroke-width="1.7" data-pptx-layer="layout" data-pptx-editable="false" />
+  <image id="blue-header-brand" href="../images/header-brand.png" x="856" y="24" width="424" height="73" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <line id="blue-footer-rule" x1="63" y1="678" x2="1216" y2="678" stroke="#D7DFEC" stroke-width="1" />
+  <rect id="takeaway-field" x="63" y="620" width="1153" height="46" fill="#EBF0F8" data-pptx-role="decoration" />
+  <rect id="takeaway-accent" x="63" y="620" width="5.3" height="46" fill="#5274AC" data-pptx-role="decoration" />
+  <rect id="pillar-panel-1" x="63" y="179" width="564" height="185" fill="#F4F6FA" />
+  <rect id="pillar-panel-2" x="652" y="179" width="564" height="185" fill="#F4F6FA" />
+  <rect id="pillar-panel-3" x="63" y="387" width="564" height="185" fill="#F4F6FA" />
+  <rect id="pillar-panel-4" x="652" y="387" width="564" height="185" fill="#F4F6FA" />
+  <g id="page-title" data-pptx-placeholder="title" data-pptx-idx="1" data-pptx-bounds="157 25 679 71">
+    <text data-pptx-carrier="true" x="157" y="74" font-size="32" fill="#FFFFFF" font-weight="bold" text-anchor="start">{{PAGE_TITLE}}</text>
+  </g>
+  <g id="pillar-no-1" data-pptx-placeholder="body" data-pptx-idx="2" data-pptx-bounds="83 237 524 35">
+    <text data-pptx-carrier="true" x="83" y="262" font-size="18" fill="#5274AC" font-weight="bold" text-anchor="start">{{PILLAR_1_NO}}</text>
+  </g>
+  <g id="pillar-title-1" data-pptx-placeholder="body" data-pptx-idx="3" data-pptx-bounds="83 189 524 48">
+    <text data-pptx-carrier="true" x="83" y="227" font-size="29" fill="#314771" font-weight="bold" text-anchor="start">{{PILLAR_1_TITLE}}</text>
+  </g>
+  <g id="pillar-body-1" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="83 282 524 71">
+    <text data-pptx-carrier="true" x="83" y="309" font-size="22" fill="#19263A" font-weight="normal" text-anchor="start">{{PILLAR_1_BODY_1}}<tspan x="83" dy="31">{{PILLAR_1_BODY_2}}</tspan>
+    </text>
+  </g>
+  <g id="pillar-no-2" data-pptx-placeholder="body" data-pptx-idx="5" data-pptx-bounds="672 237 524 35">
+    <text data-pptx-carrier="true" x="672" y="262" font-size="18" fill="#5274AC" font-weight="bold" text-anchor="start">{{PILLAR_2_NO}}</text>
+  </g>
+  <g id="pillar-title-2" data-pptx-placeholder="body" data-pptx-idx="6" data-pptx-bounds="672 189 524 48">
+    <text data-pptx-carrier="true" x="672" y="227" font-size="29" fill="#314771" font-weight="bold" text-anchor="start">{{PILLAR_2_TITLE}}</text>
+  </g>
+  <g id="pillar-body-2" data-pptx-placeholder="body" data-pptx-idx="7" data-pptx-bounds="672 282 524 71">
+    <text data-pptx-carrier="true" x="672" y="309" font-size="22" fill="#19263A" font-weight="normal" text-anchor="start">{{PILLAR_2_BODY_1}}<tspan x="672" dy="31">{{PILLAR_2_BODY_2}}</tspan>
+    </text>
+  </g>
+  <g id="pillar-no-3" data-pptx-placeholder="body" data-pptx-idx="8" data-pptx-bounds="83 445 524 35">
+    <text data-pptx-carrier="true" x="83" y="470" font-size="18" fill="#5274AC" font-weight="bold" text-anchor="start">{{PILLAR_3_NO}}</text>
+  </g>
+  <g id="pillar-title-3" data-pptx-placeholder="body" data-pptx-idx="9" data-pptx-bounds="83 397 524 48">
+    <text data-pptx-carrier="true" x="83" y="435" font-size="29" fill="#314771" font-weight="bold" text-anchor="start">{{PILLAR_3_TITLE}}</text>
+  </g>
+  <g id="pillar-body-3" data-pptx-placeholder="body" data-pptx-idx="10" data-pptx-bounds="83 490 524 71">
+    <text data-pptx-carrier="true" x="83" y="517" font-size="22" fill="#19263A" font-weight="normal" text-anchor="start">{{PILLAR_3_BODY_1}}<tspan x="83" dy="31">{{PILLAR_3_BODY_2}}</tspan>
+    </text>
+  </g>
+  <g id="pillar-no-4" data-pptx-placeholder="body" data-pptx-idx="11" data-pptx-bounds="672 445 524 35">
+    <text data-pptx-carrier="true" x="672" y="470" font-size="18" fill="#5274AC" font-weight="bold" text-anchor="start">{{PILLAR_4_NO}}</text>
+  </g>
+  <g id="pillar-title-4" data-pptx-placeholder="body" data-pptx-idx="12" data-pptx-bounds="672 397 524 48">
+    <text data-pptx-carrier="true" x="672" y="435" font-size="29" fill="#314771" font-weight="bold" text-anchor="start">{{PILLAR_4_TITLE}}</text>
+  </g>
+  <g id="pillar-body-4" data-pptx-placeholder="body" data-pptx-idx="13" data-pptx-bounds="672 490 524 71">
+    <text data-pptx-carrier="true" x="672" y="517" font-size="22" fill="#19263A" font-weight="normal" text-anchor="start">{{PILLAR_4_BODY_1}}<tspan x="672" dy="31">{{PILLAR_4_BODY_2}}</tspan>
+    </text>
+  </g>
+  <g id="takeaway-label" data-pptx-placeholder="body" data-pptx-idx="14" data-pptx-bounds="83 624 88 35">
+    <text data-pptx-carrier="true" x="83" y="650" font-size="15" fill="#314771" font-weight="bold" text-anchor="start">{{TAKEAWAY_LABEL}}</text>
+  </g>
+  <g id="takeaway-text" data-pptx-placeholder="body" data-pptx-idx="15" data-pptx-bounds="171 624 1025 36">
+    <text data-pptx-carrier="true" x="171" y="651" font-size="21" fill="#314771" font-weight="bold" text-anchor="start">{{TAKEAWAY}}</text>
+  </g>
+  <g id="page-number" data-pptx-placeholder="slide-number" data-pptx-idx="90" data-pptx-bounds="1152 681 64 22">
+    <text data-pptx-carrier="true" x="1216" y="698" font-size="13" fill="#45566D" font-weight="normal" text-anchor="end">{{PAGE_NUM}}</text>
+  </g>
+  <g id="section-number" data-pptx-placeholder="body" data-pptx-idx="91" data-pptx-bounds="20 26 65 40">
+    <text data-pptx-carrier="true" x="52.5" y="56" fill="#FFFFFF" font-size="28" text-anchor="middle" font-weight="bold">{{SECTION_NUM}}</text>
+  </g>
+</svg>

@@ -10,7 +10,10 @@ import sys
 import venv
 
 SKILL = Path(__file__).resolve().parents[1]
-TEMPLATE = SKILL / "assets/nju-academic-ginkgo"
+TEMPLATES = {
+    "ginkgo": ("南京大学银杏金", SKILL / "assets/nju-academic-ginkgo"),
+    "blue": ("南京大学蓝色模版", SKILL / "assets/nju-academic-blue"),
+}
 BASELINE = "8070d3df1f6f54b5fb60a9ae66e79c664f050212"
 SCRIPTS = (
     "project_manager.py", "apply_template.py", "svg_quality_checker.py",
@@ -35,17 +38,24 @@ def main():
     parser.add_argument("--install", action="store_true", help="允许创建独立venv并联网补齐核心依赖")
     parser.add_argument("--home", type=Path, default=Path.home(), help="安装器传入的原生用户目录；测试可用临时HOME")
     parser.add_argument("--engine", type=Path, help="显式ppt-master skill根目录；也可设PPT_MASTER_ROOT")
+    parser.add_argument("--template", choices=TEMPLATES, default="ginkgo", help="PPTX模板；默认为南京大学银杏金")
     args = parser.parse_args()
     if sys.version_info < (3, 10):
         raise RuntimeError("需要Python 3.10+；安装器可用NJU_PPT_PYTHON选择解释器")
     home = args.home.expanduser().resolve()
     engine = args.engine or Path(os.environ.get("PPT_MASTER_ROOT", home / ".agents/skills/ppt-master"))
     engine = engine.expanduser().resolve()
+    template_name, template = TEMPLATES[args.template]
     require_files(engine, ["SKILL.md", *("scripts/" + name for name in SCRIPTS)])
-    require_files(TEMPLATE, [
-        "templates/design_spec.md", *("templates/" + name + ".svg" for name in PROTOTYPES),
-        "images/nju-logo.png", "images/ginkgo-leaf.png", "icons/imported/nju-campus.svg",
-    ])
+    artwork = (
+        ("images/nju-logo.png", "images/ginkgo-leaf.png", "icons/imported/nju-campus.svg")
+        if args.template == "ginkgo" else (
+            "images/cover-logo.png", "images/cover-campus.png", "images/header-brand.png",
+            "images/campus-footer.png", "images/chapter-top.png", "images/chapter-bottom.png",
+            "images/chapter-ribbon.png", "images/ending-top.png", "images/ending-campus.png",
+        )
+    )
+    require_files(template, ["templates/design_spec.md", *(f"templates/{name}.svg" for name in PROTOTYPES), *artwork])
     env = home / ".local/share/agent-skills/nju-ppt/venv"
     python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not python.is_file():
@@ -65,13 +75,14 @@ def main():
     # An existing entry point alone does not prove this template contract still works.
     result = subprocess.run([
         str(python), str(engine / "scripts/svg_quality_checker.py"),
-        str(TEMPLATE / "templates"), "--template-mode", "--canonical-authoring",
+        str(template / "templates"), "--template-mode", "--canonical-authoring",
     ], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode:
         raise RuntimeError("引擎或模板契约校验失败：\n" + result.stdout + result.stderr)
     print(json.dumps({
         "python": str(python), "ppt_master_root": str(engine),
-        "template_root": str(TEMPLATE), "skill_root": str(SKILL),
+        "template": args.template, "template_name": template_name,
+        "template_root": str(template), "skill_root": str(SKILL),
         "core_imports": "passed", "template_contract": "passed",
         "tested_engine_baseline": BASELINE,
         "not_checked": ["full_generation", "office", "fonts", "projection"],

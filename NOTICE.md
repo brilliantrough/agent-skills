@@ -43,11 +43,12 @@ The OpenCode configuration migration bundle uses the official normalizer from
 `@opencode/core` 2.2.3 and its dependencies, plus `jsonc-parser` 3.3.1.
 Source: https://github.com/anomalyco/opencode. The release includes dependency
 license texts under `config-licenses/`.
-`skills/ppt/nju-ppt/assets/` includes user-supplied Nanjing University template
-artwork and derived slide layouts. The contributor confirmed permission for public
-distribution on 2026-10-29, including feature-branch installation testing.
-The repository MIT license does not grant rights to that artwork or its marks.
-See `skills/ppt/nju-ppt/ASSETS-NOTICE.md`. This is not a university-endorsed product.
+`skills/ppt/nju-ppt/assets/nju-academic-ginkgo/` contains user-supplied Nanjing
+University artwork and derived layouts; its provider confirmed public distribution
+on 2026-10-29. The blue template derives from a separate presentation whose
+provider requested publication here through a pull request. The repository MIT license grants no rights to the
+marks or source images and this project is not university-endorsed. See
+`skills/ppt/nju-ppt/ASSETS-NOTICE.md` for sources and boundaries.
 The external `hugohe3/ppt-master` engine is installed separately, not vendored here;
 its license and attribution requirements remain applicable.
 

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="'Microsoft YaHei','微软雅黑',sans-serif" data-pptx-master="nju_blue" data-pptx-master-name="NJU Blue" data-pptx-layout="cover" data-pptx-layout-name="NJU Blue Cover">
+  <defs>
+    <linearGradient id="blue-cover-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5979AE" />
+      <stop offset="100%" stop-color="#4C6F9A" />
+    </linearGradient>
+  </defs>
+  <rect id="blue-white-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF" data-pptx-layer="master" data-pptx-editable="false" />
+  <rect id="blue-cover-background" x="0" y="0" width="1280" height="720" fill="#515983" />
+  <image id="blue-cover-logo" href="../images/cover-logo.png" x="870" y="24" width="410" height="73" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <line id="blue-cover-rule" x1="67" y1="134" x2="116" y2="134" stroke="#F9D78D" stroke-width="4" />
+  <rect id="cover-photo-frame" x="838" y="123" width="369" height="320" fill="#66789C" />
+  <image id="cover-campus-photo" href="../images/cover-campus.png" x="846" y="131" width="353" height="304" preserveAspectRatio="none" data-pptx-asset-role="content" />
+  <rect id="blue-cover-info-band" x="0" y="485" width="1280" height="135" fill="url(#blue-cover-gradient)" />
+  <line id="blue-cover-info-top" x1="0" y1="485" x2="1280" y2="485" stroke="#A5B3CE" stroke-width="2" />
+  <image id="blue-cover-skyline" href="../images/campus-footer.png" x="0" y="620" width="1280" height="100" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <g id="page-title" data-pptx-placeholder="title" data-pptx-idx="1" data-pptx-bounds="67 91 740 36">
+    <text data-pptx-carrier="true" x="67" y="120" font-size="22" fill="#E2EBFC" font-weight="bold" text-anchor="start">{{PAGE_TITLE}}</text>
+  </g>
+  <g id="cover-title" data-pptx-placeholder="title" data-pptx-idx="2" data-pptx-bounds="63 154 730 223">
+    <text data-pptx-carrier="true" x="63" y="233" font-size="69" fill="#FFFFFF" font-weight="bold" text-anchor="start">{{TITLE}}</text>
+  </g>
+  <g id="cover-subtitle" data-pptx-placeholder="subtitle" data-pptx-idx="3" data-pptx-bounds="67 392 738 57">
+    <text data-pptx-carrier="true" x="67" y="435" font-size="33" fill="#E2EBFC" font-weight="normal" text-anchor="start">{{SUBTITLE}}</text>
+  </g>
+  <g id="cover-author" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="67 499 760 52">
+    <text data-pptx-carrier="true" x="67" y="535" font-size="25" fill="#FFFFFF" font-weight="bold" text-anchor="start">{{AUTHOR}}</text>
+  </g>
+  <g id="cover-date" data-pptx-placeholder="date" data-pptx-idx="5" data-pptx-bounds="67 552 760 49">
+    <text data-pptx-carrier="true" x="67" y="582" font-size="20" fill="#E2EBFC" font-weight="normal" text-anchor="start">{{DATE}}</text>
+  </g>
+</svg>

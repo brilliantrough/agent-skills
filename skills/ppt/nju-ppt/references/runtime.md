@@ -11,16 +11,16 @@
 ## 手动准备或检查
 
 1. 找到实际的 `nju-ppt` skill目录，选Python 3.10+，不要照抄他人的解释器路径
-2. 检查：`<python> <skill>/scripts/prepare.py`
+2. 默认检查银杏金：`<python> <skill>/scripts/prepare.py`；明确选择南京大学蓝色模版时加 `--template blue`
 3. 同意创建环境和联网补缺后：`<python> <skill>/scripts/prepare.py --install`
 4. 引擎不在共享目录时加 `--engine <ppt-master-skill根目录>`，或设 `PPT_MASTER_ROOT`
 
-成功输出JSON：`python`供后续所有Python／pip命令使用，`ppt_master_root`供加载引擎与查脚本，`template_root`作为exact root。输出仅代表核心包可导入、模板契约通过。
+成功输出JSON含 `template`、`template_name` 与所选 `template_root`：`python`供后续所有Python／pip命令使用，`ppt_master_root`供加载引擎与查脚本，完整 `template_root`作为exact root。`--template`默认 `ginkgo`；蓝色款用 `--template blue`。输出仅代表核心包可导入、模板契约通过。
 
 | 项目 | 位置／要求 |
 | --- | --- |
 | 常规skill入口 | `~/.agents/skills/nju-ppt`、`~/.agents/skills/ppt-master` |
-| 模板 | 本包 `assets/nju-academic-ginkgo`，含同级templates/images/icons |
+| 模板 | 默认 `assets/nju-academic-ginkgo`；蓝色款 `assets/nju-academic-blue`；以 prepare.py 输出为准 |
 | 独立环境 | `~/.local/share/agent-skills/nju-ppt/venv` |
 | 解释器 | Windows为venv下 `Scripts/python.exe`；macOS/Linux为 `bin/python` |
 | 指定安装解释器 | 同步器环境变量 `NJU_PPT_PYTHON`，值是单个Python可执行文件，不含命令行参数 |

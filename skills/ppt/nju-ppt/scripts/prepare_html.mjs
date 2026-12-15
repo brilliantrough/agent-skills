@@ -44,7 +44,7 @@ export function prepareHtml({ dashi, home = os.homedir(), workDir, install = fal
     }
   }
   hashProject(project);
-  for (const file of ['assets/html/runtime.jsx', 'assets/html/templates.json', 'scripts/prepare_html.mjs']) hash.update(fs.readFileSync(path.join(SKILL, file)));
+  for (const file of ['assets/html/runtime.jsx', 'assets/html/templates.json', 'assets/html/blue/templates.json', 'scripts/prepare_html.mjs']) hash.update(fs.readFileSync(path.join(SKILL, file)));
   const fingerprint = hash.digest('hex');
   const root = path.resolve(workDir || path.join(home, '.local/share/agent-skills/nju-ppt/html', fingerprint.slice(0, 16)));
   const target = path.join(root, 'project');
@@ -71,20 +71,31 @@ export function prepareHtml({ dashi, home = os.homedir(), workDir, install = fal
       const parameters = process.platform === 'win32' ? ['/d', '/s', '/c', 'npm ci --include=dev --no-audit --no-fund'] : ['ci', '--include=dev', '--no-audit', '--no-fund'];
       process.stderr.write(run(command, parameters, { cwd: stagedProject, timeout: 180000 }));
     }
-    const theme = path.join(stagedProject, 'src/components/themes/nju');
-    fs.mkdirSync(theme);
-    for (const file of ['runtime.jsx', 'templates.json']) fs.copyFileSync(path.join(SKILL, 'assets/html', file), path.join(theme, file));
+    const themes = path.join(stagedProject, 'src/components/themes');
+    fs.copyFileSync(path.join(SKILL, 'assets/html/runtime.jsx'), path.join(themes, 'nju-runtime.jsx'));
+    for (const [key, label, sourceJson] of [
+      ['nju', '南京大学银杏金', 'templates.json'],
+      ['nju_blue', '南京大学蓝色模版', 'blue/templates.json'],
+    ]) {
+      const theme = path.join(themes, key);
+      fs.mkdirSync(theme);
+      fs.copyFileSync(path.join(SKILL, 'assets/html', sourceJson), path.join(theme, 'templates.json'));
+      fs.writeFileSync(path.join(theme, 'runtime.jsx'), `import templates from './templates.json';
+import { createNjuRuntime } from '../nju-runtime.jsx';
+export const { pages, runtimePages } = createNjuRuntime(templates, '${key}', '${label}');
+`);
+    }
     const tsx = path.join(stagedProject, 'node_modules/tsx/dist/cli.mjs');
-    const metadata = run(process.execPath, [tsx, '-e', "import {pages} from './src/components/themes/nju/runtime.jsx';process.stdout.write(JSON.stringify(pages))"], { cwd: stagedProject });
-    fs.writeFileSync(path.join(theme, 'metadata.json'), metadata);
+    const metadata = run(process.execPath, [tsx, '-e', "import {pages as ginkgo} from './src/components/themes/nju/runtime.jsx';import {pages as blue} from './src/components/themes/nju_blue/runtime.jsx';process.stdout.write(JSON.stringify([...ginkgo,...blue]))"], { cwd: stagedProject });
+    fs.writeFileSync(path.join(themes, 'nju/metadata.json'), metadata);
     const manifestFile = path.join(stagedProject, 'layout-manifest.json');
     const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
     for (const page of JSON.parse(metadata)) manifest.layouts[page.key] = { dataLayout: page.layout };
     fs.writeFileSync(manifestFile, JSON.stringify(manifest));
-    fs.appendFileSync(path.join(stagedProject, 'src/components/themes/generated-metadata.js'), `\nimport njuPages from './nju/metadata.json' with { type: 'json' };\nGENERATED_THEME_PAGES.push(...njuPages);\nGENERATED_THEME_PACKS.push({key:'nju',label:'南京大学银杏金',displayName:'南京大学银杏金',scenario:'学术汇报',audience:'研究者',pageCount:njuPages.length});\n`);
-    patchFile(path.join(stagedProject, 'src/components/themes/theme-registry-codegen.mjs'), /export const ALL_THEME_KEYS = \[([\s\S]*?)\];/, (_, keys) => `export const ALL_THEME_KEYS = [${keys} 'nju',\n];`);
+    fs.appendFileSync(path.join(stagedProject, 'src/components/themes/generated-metadata.js'), `\nimport njuPages from './nju/metadata.json' with { type: 'json' };\nGENERATED_THEME_PAGES.push(...njuPages);\nGENERATED_THEME_PACKS.push({key:'nju',label:'南京大学银杏金',displayName:'南京大学银杏金',scenario:'学术汇报',audience:'研究者',pageCount:njuPages.filter(page => page.themeKey === 'nju').length},{key:'nju_blue',label:'南京大学蓝色模版',displayName:'南京大学蓝色模版',scenario:'学术汇报',audience:'研究者',pageCount:njuPages.filter(page => page.themeKey === 'nju_blue').length});\n`);
+    patchFile(path.join(stagedProject, 'src/components/themes/theme-registry-codegen.mjs'), /export const ALL_THEME_KEYS = \[([\s\S]*?)\];/, (_, keys) => `export const ALL_THEME_KEYS = [${keys} 'nju', 'nju_blue',\n];`);
     patchFile(path.join(stagedProject, 'src/components/themes/theme-registry-codegen.mjs'), '  const keys = normalizeThemeKeys(themeKeys);', '  importPrefix = importPrefix.replaceAll(String.fromCharCode(92), "/");\n  const keys = normalizeThemeKeys(themeKeys);');
-    patchFile(path.join(stagedProject, 'scripts/workflow/theme-registry.mjs'), "return /^theme\\d+_page00[1-5]$/.test(layout);", "return layout === 'nju_cover' || /^theme\\d+_page00[1-5]$/.test(layout);");
+    patchFile(path.join(stagedProject, 'scripts/workflow/theme-registry.mjs'), "return /^theme\\d+_page00[1-5]$/.test(layout);", "return layout === 'nju_cover' || layout === 'nju_blue_cover' || /^theme\\d+_page00[1-5]$/.test(layout);");
     const result = { version: REQUIRED_VERSION, fingerprint, dashi_root: source, project: target, node: process.execPath };
     fs.writeFileSync(path.join(staging, 'nju-runtime.json'), JSON.stringify(result, null, 2) + '\n');
     if (fs.existsSync(root)) fs.rmdirSync(root);

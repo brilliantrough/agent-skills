@@ -1,0 +1,1587 @@
+[
+  {
+    "name": "cover",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"cover\" data-pptx-layout-name=\"NJU Blue Cover\">\n  <defs>\n    <linearGradient id=\"blue-cover-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n      <stop offset=\"0%\" stop-color=\"#5979AE\" />\n      <stop offset=\"100%\" stop-color=\"#4C6F9A\" />\n    </linearGradient>\n  </defs>\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <rect id=\"blue-cover-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#515983\" />\n  <image id=\"blue-cover-logo\" href=\"assets/nju-blue/images/cover-logo.png\" x=\"870\" y=\"24\" width=\"410\" height=\"73\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <line id=\"blue-cover-rule\" x1=\"67\" y1=\"134\" x2=\"116\" y2=\"134\" stroke=\"#F9D78D\" stroke-width=\"4\" />\n  <rect id=\"cover-photo-frame\" x=\"838\" y=\"123\" width=\"369\" height=\"320\" fill=\"#66789C\" />\n  <image id=\"cover-campus-photo\" href=\"assets/nju-blue/images/cover-campus.png\" x=\"846\" y=\"131\" width=\"353\" height=\"304\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"content\" />\n  <rect id=\"blue-cover-info-band\" x=\"0\" y=\"485\" width=\"1280\" height=\"135\" fill=\"url(#blue-cover-gradient)\" />\n  <line id=\"blue-cover-info-top\" x1=\"0\" y1=\"485\" x2=\"1280\" y2=\"485\" stroke=\"#A5B3CE\" stroke-width=\"2\" />\n  <image id=\"blue-cover-skyline\" href=\"assets/nju-blue/images/campus-footer.png\" x=\"0\" y=\"620\" width=\"1280\" height=\"100\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 67.0,
+        "y": 101.08,
+        "width": 740.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#E2EBFC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TITLE",
+        "x": 63.0,
+        "y": 173.66,
+        "width": 730.0,
+        "height": 89.7,
+        "size": 69.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "SUBTITLE",
+        "x": 67.0,
+        "y": 406.62,
+        "width": 738.0,
+        "height": 42.9,
+        "size": 33.0,
+        "color": "#E2EBFC",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "AUTHOR",
+        "x": 67.0,
+        "y": 513.5,
+        "width": 760.0,
+        "height": 32.5,
+        "size": 25.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "DATE",
+        "x": 67.0,
+        "y": 564.8,
+        "width": 760.0,
+        "height": 26.0,
+        "size": 20.0,
+        "color": "#E2EBFC",
+        "weight": "normal",
+        "align": "left"
+      }
+    ],
+    "slots": {},
+    "palette": {}
+  },
+  {
+    "name": "points3",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"points3\" data-pptx-layout-name=\"NJU Blue Points3\">\n  <defs>\n    <linearGradient id=\"blue-tab-gradient\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#A1A7BB\" />\n    </linearGradient>\n    <linearGradient id=\"blue-header-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#5C7DB8\" />\n    </linearGradient>\n  </defs>\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <ellipse id=\"blue-tab-shadow\" cx=\"75.5\" cy=\"75\" rx=\"75.5\" ry=\"75\" fill=\"#E5E8EF\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-tab\" d=\"M0 29L121 0V73L0 103Z\" fill=\"url(#blue-tab-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-fold\" d=\"M120 0L152 24V98L120 73Z\" fill=\"#515983\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <rect id=\"blue-header-band\" x=\"120\" y=\"24\" width=\"736\" height=\"73\" fill=\"url(#blue-header-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <line id=\"blue-header-rule\" x1=\"63\" y1=\"121\" x2=\"1216\" y2=\"121\" stroke=\"#1F4D88\" stroke-width=\"1.7\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <image id=\"blue-header-brand\" href=\"assets/nju-blue/images/header-brand.png\" x=\"856\" y=\"24\" width=\"424\" height=\"73\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <line id=\"blue-footer-rule\" x1=\"63\" y1=\"678\" x2=\"1216\" y2=\"678\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"takeaway-field\" x=\"63\" y=\"620\" width=\"1153\" height=\"46\" fill=\"#EBF0F8\" data-pptx-role=\"decoration\" />\n  <rect id=\"takeaway-accent\" x=\"63\" y=\"620\" width=\"5.3\" height=\"46\" fill=\"#5274AC\" data-pptx-role=\"decoration\" />\n  <rect id=\"point-panel-1\" x=\"63\" y=\"214\" width=\"362\" height=\"352\" fill=\"#EBF0F8\" />\n  <rect id=\"point-panel-2\" x=\"459\" y=\"214\" width=\"362\" height=\"352\" fill=\"#EBF0F8\" />\n  <rect id=\"point-panel-3\" x=\"854\" y=\"214\" width=\"362\" height=\"352\" fill=\"#EBF0F8\" />\n  <path id=\"point-arrow-1\" d=\"M431 360H448M441 353L448 360L441 367\" fill=\"none\" stroke=\"#5274AC\" stroke-width=\"2\" />\n  <path id=\"point-arrow-2\" d=\"M827 360H844M837 353L844 360L837 367\" fill=\"none\" stroke=\"#5274AC\" stroke-width=\"2\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 157.0,
+        "y": 46.480000000000004,
+        "width": 679.0,
+        "height": 41.6,
+        "size": 32.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "POINT_1_NO",
+        "x": 82.0,
+        "y": 251.94,
+        "width": 324.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "POINT_1_TITLE",
+        "x": 82.0,
+        "y": 302.2,
+        "width": 324.0,
+        "height": 39.0,
+        "size": 30.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "POINT_1_LINE_1",
+        "x": 82.0,
+        "y": 381.08,
+        "width": 324.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "POINT_1_LINE_2",
+        "x": 82.0,
+        "y": 423.08,
+        "width": 324.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "POINT_1_LINE_3",
+        "x": 82.0,
+        "y": 465.08,
+        "width": 324.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "POINT_2_NO",
+        "x": 478.0,
+        "y": 251.94,
+        "width": 324.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "POINT_2_TITLE",
+        "x": 478.0,
+        "y": 302.2,
+        "width": 324.0,
+        "height": 39.0,
+        "size": 30.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "POINT_2_LINE_1",
+        "x": 478.0,
+        "y": 381.08,
+        "width": 324.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "POINT_2_LINE_2",
+        "x": 478.0,
+        "y": 423.08,
+        "width": 324.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "POINT_2_LINE_3",
+        "x": 478.0,
+        "y": 465.08,
+        "width": 324.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "POINT_3_NO",
+        "x": 873.0,
+        "y": 251.94,
+        "width": 324.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "POINT_3_TITLE",
+        "x": 873.0,
+        "y": 302.2,
+        "width": 324.0,
+        "height": 39.0,
+        "size": 30.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "POINT_3_LINE_1",
+        "x": 873.0,
+        "y": 381.08,
+        "width": 324.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "POINT_3_LINE_2",
+        "x": 873.0,
+        "y": 423.08,
+        "width": 324.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "POINT_3_LINE_3",
+        "x": 873.0,
+        "y": 465.08,
+        "width": 324.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY_LABEL",
+        "x": 83.0,
+        "y": 637.1,
+        "width": 88.0,
+        "height": 19.5,
+        "size": 15.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY",
+        "x": 171.0,
+        "y": 632.94,
+        "width": 1025.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PAGE_NUM",
+        "x": 1152.0,
+        "y": 686.82,
+        "width": 64.0,
+        "height": 16.900000000000002,
+        "size": 13.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "right"
+      },
+      {
+        "key": "SECTION_NUM",
+        "x": 20.0,
+        "y": 31.92,
+        "width": 65.0,
+        "height": 36.4,
+        "size": 28.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "center"
+      }
+    ],
+    "slots": {},
+    "palette": {}
+  },
+  {
+    "name": "toc",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"toc\" data-pptx-layout-name=\"NJU Blue Toc\">\n  <defs>\n    <linearGradient id=\"blue-tab-gradient\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#A1A7BB\" />\n    </linearGradient>\n    <linearGradient id=\"blue-header-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#5C7DB8\" />\n    </linearGradient>\n  </defs>\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <ellipse id=\"blue-tab-shadow\" cx=\"75.5\" cy=\"75\" rx=\"75.5\" ry=\"75\" fill=\"#E5E8EF\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-tab\" d=\"M0 29L121 0V73L0 103Z\" fill=\"url(#blue-tab-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-fold\" d=\"M120 0L152 24V98L120 73Z\" fill=\"#515983\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <rect id=\"blue-header-band\" x=\"120\" y=\"24\" width=\"736\" height=\"73\" fill=\"url(#blue-header-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <line id=\"blue-header-rule\" x1=\"63\" y1=\"121\" x2=\"1216\" y2=\"121\" stroke=\"#1F4D88\" stroke-width=\"1.7\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <image id=\"blue-header-brand\" href=\"assets/nju-blue/images/header-brand.png\" x=\"856\" y=\"24\" width=\"424\" height=\"73\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <line id=\"blue-footer-rule\" x1=\"63\" y1=\"678\" x2=\"1216\" y2=\"678\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"toc-band\" x=\"63\" y=\"174\" width=\"1153\" height=\"5\" fill=\"#314771\" />\n  <rect id=\"toc-row-1\" x=\"63\" y=\"179\" width=\"1153\" height=\"91\" fill=\"#F4F6FA\" />\n  <line id=\"toc-rule-0\" x1=\"63\" y1=\"270\" x2=\"1216\" y2=\"270\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <line id=\"toc-rule-1\" x1=\"63\" y1=\"361\" x2=\"1216\" y2=\"361\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"toc-row-3\" x=\"63\" y=\"361\" width=\"1153\" height=\"91\" fill=\"#F4F6FA\" />\n  <line id=\"toc-rule-2\" x1=\"63\" y1=\"452\" x2=\"1216\" y2=\"452\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <line id=\"toc-rule-3\" x1=\"63\" y1=\"543\" x2=\"1216\" y2=\"543\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"toc-row-5\" x=\"63\" y=\"543\" width=\"1153\" height=\"91\" fill=\"#F4F6FA\" />\n  <line id=\"toc-rule-4\" x1=\"63\" y1=\"634\" x2=\"1216\" y2=\"634\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 157.0,
+        "y": 46.480000000000004,
+        "width": 679.0,
+        "height": 41.6,
+        "size": 32.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TOC_ITEM_1_NO",
+        "x": 84.0,
+        "y": 208.2,
+        "width": 78.0,
+        "height": 39.0,
+        "size": 30.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "center"
+      },
+      {
+        "key": "TOC_ITEM_1_TITLE",
+        "x": 184.0,
+        "y": 211.64,
+        "width": 372.0,
+        "height": 33.800000000000004,
+        "size": 26.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TOC_ITEM_1_DESC",
+        "x": 568.0,
+        "y": 215.94,
+        "width": 614.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "TOC_ITEM_2_NO",
+        "x": 84.0,
+        "y": 299.2,
+        "width": 78.0,
+        "height": 39.0,
+        "size": 30.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "center"
+      },
+      {
+        "key": "TOC_ITEM_2_TITLE",
+        "x": 184.0,
+        "y": 302.64,
+        "width": 372.0,
+        "height": 33.800000000000004,
+        "size": 26.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TOC_ITEM_2_DESC",
+        "x": 568.0,
+        "y": 306.94,
+        "width": 614.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "TOC_ITEM_3_NO",
+        "x": 84.0,
+        "y": 390.2,
+        "width": 78.0,
+        "height": 39.0,
+        "size": 30.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "center"
+      },
+      {
+        "key": "TOC_ITEM_3_TITLE",
+        "x": 184.0,
+        "y": 393.64,
+        "width": 372.0,
+        "height": 33.800000000000004,
+        "size": 26.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TOC_ITEM_3_DESC",
+        "x": 568.0,
+        "y": 397.94,
+        "width": 614.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "TOC_ITEM_4_NO",
+        "x": 84.0,
+        "y": 481.2,
+        "width": 78.0,
+        "height": 39.0,
+        "size": 30.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "center"
+      },
+      {
+        "key": "TOC_ITEM_4_TITLE",
+        "x": 184.0,
+        "y": 484.64,
+        "width": 372.0,
+        "height": 33.800000000000004,
+        "size": 26.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TOC_ITEM_4_DESC",
+        "x": 568.0,
+        "y": 488.94,
+        "width": 614.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "TOC_ITEM_5_NO",
+        "x": 84.0,
+        "y": 572.2,
+        "width": 78.0,
+        "height": 39.0,
+        "size": 30.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "center"
+      },
+      {
+        "key": "TOC_ITEM_5_TITLE",
+        "x": 184.0,
+        "y": 575.64,
+        "width": 372.0,
+        "height": 33.800000000000004,
+        "size": 26.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TOC_ITEM_5_DESC",
+        "x": 568.0,
+        "y": 579.94,
+        "width": 614.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "PAGE_NUM",
+        "x": 1152.0,
+        "y": 686.82,
+        "width": 64.0,
+        "height": 16.900000000000002,
+        "size": 13.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "right"
+      },
+      {
+        "key": "SECTION_NUM",
+        "x": 20.0,
+        "y": 31.92,
+        "width": 65.0,
+        "height": 36.4,
+        "size": 28.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "center"
+      }
+    ],
+    "slots": {},
+    "palette": {}
+  },
+  {
+    "name": "chapter",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"chapter\" data-pptx-layout-name=\"NJU Blue Chapter\">\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <image id=\"blue-chapter-top\" href=\"assets/nju-blue/images/chapter-top.png\" x=\"0\" y=\"0\" width=\"1280\" height=\"260\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <image id=\"blue-chapter-bottom\" href=\"assets/nju-blue/images/chapter-bottom.png\" x=\"0\" y=\"460\" width=\"1280\" height=\"260\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <rect id=\"blue-chapter-band\" x=\"0\" y=\"260\" width=\"1280\" height=\"200\" fill=\"#515983\" />\n  <rect id=\"blue-chapter-accent\" x=\"0\" y=\"260\" width=\"24\" height=\"200\" fill=\"#5F85C3\" />\n  <image id=\"blue-chapter-skyline\" href=\"assets/nju-blue/images/chapter-ribbon.png\" x=\"540\" y=\"260\" width=\"740\" height=\"200\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <line id=\"blue-chapter-divider\" x1=\"215\" y1=\"310\" x2=\"215\" y2=\"408\" stroke=\"#A5B3CE\" stroke-width=\"1.7\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 248.0,
+        "y": 275.52,
+        "width": 740.0,
+        "height": 23.400000000000002,
+        "size": 18.0,
+        "color": "#E2EBFC",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "CHAPTER_NUM",
+        "x": 56.0,
+        "y": 324.38,
+        "width": 139.0,
+        "height": 87.10000000000001,
+        "size": 67.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "center"
+      },
+      {
+        "key": "CHAPTER_TITLE",
+        "x": 248.0,
+        "y": 302.28,
+        "width": 704.0,
+        "height": 67.60000000000001,
+        "size": 52.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "CHAPTER_DESC",
+        "x": 252.0,
+        "y": 386.36,
+        "width": 725.0,
+        "height": 31.200000000000003,
+        "size": 24.0,
+        "color": "#E2EBFC",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "PAGE_NUM",
+        "x": 1152.0,
+        "y": 686.82,
+        "width": 64.0,
+        "height": 16.900000000000002,
+        "size": 13.0,
+        "color": "#FFFFFF",
+        "weight": "normal",
+        "align": "right"
+      }
+    ],
+    "slots": {},
+    "palette": {}
+  },
+  {
+    "name": "pillars4",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"pillars4\" data-pptx-layout-name=\"NJU Blue Pillars4\">\n  <defs>\n    <linearGradient id=\"blue-tab-gradient\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#A1A7BB\" />\n    </linearGradient>\n    <linearGradient id=\"blue-header-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#5C7DB8\" />\n    </linearGradient>\n  </defs>\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <ellipse id=\"blue-tab-shadow\" cx=\"75.5\" cy=\"75\" rx=\"75.5\" ry=\"75\" fill=\"#E5E8EF\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-tab\" d=\"M0 29L121 0V73L0 103Z\" fill=\"url(#blue-tab-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-fold\" d=\"M120 0L152 24V98L120 73Z\" fill=\"#515983\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <rect id=\"blue-header-band\" x=\"120\" y=\"24\" width=\"736\" height=\"73\" fill=\"url(#blue-header-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <line id=\"blue-header-rule\" x1=\"63\" y1=\"121\" x2=\"1216\" y2=\"121\" stroke=\"#1F4D88\" stroke-width=\"1.7\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <image id=\"blue-header-brand\" href=\"assets/nju-blue/images/header-brand.png\" x=\"856\" y=\"24\" width=\"424\" height=\"73\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <line id=\"blue-footer-rule\" x1=\"63\" y1=\"678\" x2=\"1216\" y2=\"678\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"takeaway-field\" x=\"63\" y=\"620\" width=\"1153\" height=\"46\" fill=\"#EBF0F8\" data-pptx-role=\"decoration\" />\n  <rect id=\"takeaway-accent\" x=\"63\" y=\"620\" width=\"5.3\" height=\"46\" fill=\"#5274AC\" data-pptx-role=\"decoration\" />\n  <rect id=\"pillar-panel-1\" x=\"63\" y=\"179\" width=\"564\" height=\"185\" fill=\"#F4F6FA\" />\n  <rect id=\"pillar-panel-2\" x=\"652\" y=\"179\" width=\"564\" height=\"185\" fill=\"#F4F6FA\" />\n  <rect id=\"pillar-panel-3\" x=\"63\" y=\"387\" width=\"564\" height=\"185\" fill=\"#F4F6FA\" />\n  <rect id=\"pillar-panel-4\" x=\"652\" y=\"387\" width=\"564\" height=\"185\" fill=\"#F4F6FA\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 157.0,
+        "y": 46.480000000000004,
+        "width": 679.0,
+        "height": 41.6,
+        "size": 32.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_1_NO",
+        "x": 83.0,
+        "y": 246.52,
+        "width": 524.0,
+        "height": 23.400000000000002,
+        "size": 18.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_1_TITLE",
+        "x": 83.0,
+        "y": 202.06,
+        "width": 524.0,
+        "height": 37.7,
+        "size": 29.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_1_BODY_1",
+        "x": 83.0,
+        "y": 290.08,
+        "width": 524.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_1_BODY_2",
+        "x": 83.0,
+        "y": 321.08,
+        "width": 524.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_2_NO",
+        "x": 672.0,
+        "y": 246.52,
+        "width": 524.0,
+        "height": 23.400000000000002,
+        "size": 18.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_2_TITLE",
+        "x": 672.0,
+        "y": 202.06,
+        "width": 524.0,
+        "height": 37.7,
+        "size": 29.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_2_BODY_1",
+        "x": 672.0,
+        "y": 290.08,
+        "width": 524.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_2_BODY_2",
+        "x": 672.0,
+        "y": 321.08,
+        "width": 524.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_3_NO",
+        "x": 83.0,
+        "y": 454.52,
+        "width": 524.0,
+        "height": 23.400000000000002,
+        "size": 18.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_3_TITLE",
+        "x": 83.0,
+        "y": 410.06,
+        "width": 524.0,
+        "height": 37.7,
+        "size": 29.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_3_BODY_1",
+        "x": 83.0,
+        "y": 498.08,
+        "width": 524.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_3_BODY_2",
+        "x": 83.0,
+        "y": 529.08,
+        "width": 524.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_4_NO",
+        "x": 672.0,
+        "y": 454.52,
+        "width": 524.0,
+        "height": 23.400000000000002,
+        "size": 18.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_4_TITLE",
+        "x": 672.0,
+        "y": 410.06,
+        "width": 524.0,
+        "height": 37.7,
+        "size": 29.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_4_BODY_1",
+        "x": 672.0,
+        "y": 498.08,
+        "width": 524.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "PILLAR_4_BODY_2",
+        "x": 672.0,
+        "y": 529.08,
+        "width": 524.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY_LABEL",
+        "x": 83.0,
+        "y": 637.1,
+        "width": 88.0,
+        "height": 19.5,
+        "size": 15.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY",
+        "x": 171.0,
+        "y": 632.94,
+        "width": 1025.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PAGE_NUM",
+        "x": 1152.0,
+        "y": 686.82,
+        "width": 64.0,
+        "height": 16.900000000000002,
+        "size": 13.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "right"
+      },
+      {
+        "key": "SECTION_NUM",
+        "x": 20.0,
+        "y": 31.92,
+        "width": 65.0,
+        "height": 36.4,
+        "size": 28.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "center"
+      }
+    ],
+    "slots": {},
+    "palette": {}
+  },
+  {
+    "name": "two_col",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"two_col\" data-pptx-layout-name=\"NJU Blue Two Col\">\n  <defs>\n    <linearGradient id=\"blue-tab-gradient\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#A1A7BB\" />\n    </linearGradient>\n    <linearGradient id=\"blue-header-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#5C7DB8\" />\n    </linearGradient>\n  </defs>\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <ellipse id=\"blue-tab-shadow\" cx=\"75.5\" cy=\"75\" rx=\"75.5\" ry=\"75\" fill=\"#E5E8EF\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-tab\" d=\"M0 29L121 0V73L0 103Z\" fill=\"url(#blue-tab-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-fold\" d=\"M120 0L152 24V98L120 73Z\" fill=\"#515983\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <rect id=\"blue-header-band\" x=\"120\" y=\"24\" width=\"736\" height=\"73\" fill=\"url(#blue-header-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <line id=\"blue-header-rule\" x1=\"63\" y1=\"121\" x2=\"1216\" y2=\"121\" stroke=\"#1F4D88\" stroke-width=\"1.7\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <image id=\"blue-header-brand\" href=\"assets/nju-blue/images/header-brand.png\" x=\"856\" y=\"24\" width=\"424\" height=\"73\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <line id=\"blue-footer-rule\" x1=\"63\" y1=\"678\" x2=\"1216\" y2=\"678\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"takeaway-field\" x=\"63\" y=\"620\" width=\"1153\" height=\"46\" fill=\"#EBF0F8\" data-pptx-role=\"decoration\" />\n  <rect id=\"takeaway-accent\" x=\"63\" y=\"620\" width=\"5.3\" height=\"46\" fill=\"#5274AC\" data-pptx-role=\"decoration\" />\n  <rect id=\"bullet-accent-1\" x=\"63\" y=\"219\" width=\"5\" height=\"25\" fill=\"#5274AC\" />\n  <line id=\"bullet-divider-1\" x1=\"63\" y1=\"328\" x2=\"785\" y2=\"328\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"bullet-accent-2\" x=\"63\" y=\"349\" width=\"5\" height=\"25\" fill=\"#5274AC\" />\n  <line id=\"bullet-divider-2\" x1=\"63\" y1=\"458\" x2=\"785\" y2=\"458\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"bullet-accent-3\" x=\"63\" y=\"479\" width=\"5\" height=\"25\" fill=\"#5274AC\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 157.0,
+        "y": 46.480000000000004,
+        "width": 679.0,
+        "height": 41.6,
+        "size": 32.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "BULLET_1_TITLE",
+        "x": 81.0,
+        "y": 222.5,
+        "width": 704.0,
+        "height": 32.5,
+        "size": 25.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "BULLET_1_DESC",
+        "x": 81.0,
+        "y": 266.08,
+        "width": 704.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "BULLET_2_TITLE",
+        "x": 81.0,
+        "y": 352.5,
+        "width": 704.0,
+        "height": 32.5,
+        "size": 25.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "BULLET_2_DESC",
+        "x": 81.0,
+        "y": 396.08,
+        "width": 704.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "BULLET_3_TITLE",
+        "x": 81.0,
+        "y": 482.5,
+        "width": 704.0,
+        "height": 32.5,
+        "size": 25.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "BULLET_3_DESC",
+        "x": 81.0,
+        "y": 526.08,
+        "width": 704.0,
+        "height": 28.6,
+        "size": 22.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "FIGURE_TITLE",
+        "x": 818.0,
+        "y": 345.76,
+        "width": 398.0,
+        "height": 33.800000000000004,
+        "size": 26.0,
+        "color": "#314771",
+        "weight": "normal",
+        "align": "center"
+      },
+      {
+        "key": "FIGURE_DESC",
+        "x": 818.0,
+        "y": 407.77,
+        "width": 398.0,
+        "height": 23.400000000000002,
+        "size": 18.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "center"
+      },
+      {
+        "key": "FIG_CAPTION",
+        "x": 818.0,
+        "y": 579.24,
+        "width": 398.0,
+        "height": 20.8,
+        "size": 16.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "center"
+      },
+      {
+        "key": "TAKEAWAY_LABEL",
+        "x": 83.0,
+        "y": 637.1,
+        "width": 88.0,
+        "height": 19.5,
+        "size": 15.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY",
+        "x": 171.0,
+        "y": 632.94,
+        "width": 1025.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PAGE_NUM",
+        "x": 1152.0,
+        "y": 686.82,
+        "width": 64.0,
+        "height": 16.900000000000002,
+        "size": 13.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "right"
+      },
+      {
+        "key": "SECTION_NUM",
+        "x": 20.0,
+        "y": 31.92,
+        "width": 65.0,
+        "height": 36.4,
+        "size": 28.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "center"
+      }
+    ],
+    "slots": {
+      "figure": [
+        818.0,
+        208.0,
+        398.0,
+        357.0
+      ]
+    },
+    "palette": {}
+  },
+  {
+    "name": "timeline",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"timeline\" data-pptx-layout-name=\"NJU Blue Timeline\">\n  <defs>\n    <linearGradient id=\"blue-tab-gradient\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#A1A7BB\" />\n    </linearGradient>\n    <linearGradient id=\"blue-header-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#5C7DB8\" />\n    </linearGradient>\n  </defs>\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <ellipse id=\"blue-tab-shadow\" cx=\"75.5\" cy=\"75\" rx=\"75.5\" ry=\"75\" fill=\"#E5E8EF\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-tab\" d=\"M0 29L121 0V73L0 103Z\" fill=\"url(#blue-tab-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-fold\" d=\"M120 0L152 24V98L120 73Z\" fill=\"#515983\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <rect id=\"blue-header-band\" x=\"120\" y=\"24\" width=\"736\" height=\"73\" fill=\"url(#blue-header-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <line id=\"blue-header-rule\" x1=\"63\" y1=\"121\" x2=\"1216\" y2=\"121\" stroke=\"#1F4D88\" stroke-width=\"1.7\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <image id=\"blue-header-brand\" href=\"assets/nju-blue/images/header-brand.png\" x=\"856\" y=\"24\" width=\"424\" height=\"73\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <line id=\"blue-footer-rule\" x1=\"63\" y1=\"678\" x2=\"1216\" y2=\"678\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"takeaway-field\" x=\"63\" y=\"620\" width=\"1153\" height=\"46\" fill=\"#EBF0F8\" data-pptx-role=\"decoration\" />\n  <rect id=\"takeaway-accent\" x=\"63\" y=\"620\" width=\"5.3\" height=\"46\" fill=\"#5274AC\" data-pptx-role=\"decoration\" />\n  <rect id=\"timeline-top-rule\" x=\"63\" y=\"165\" width=\"1153\" height=\"5\" fill=\"#314771\" />\n  <rect id=\"timeline-row-1\" x=\"63\" y=\"170\" width=\"1153\" height=\"104\" fill=\"#F4F6FA\" />\n  <line id=\"timeline-divider-1\" x1=\"63\" y1=\"274\" x2=\"1216\" y2=\"274\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <line id=\"timeline-divider-2\" x1=\"63\" y1=\"378\" x2=\"1216\" y2=\"378\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"timeline-row-3\" x=\"63\" y=\"378\" width=\"1153\" height=\"104\" fill=\"#F4F6FA\" />\n  <line id=\"timeline-divider-3\" x1=\"63\" y1=\"482\" x2=\"1216\" y2=\"482\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <line id=\"timeline-divider-4\" x1=\"63\" y1=\"586\" x2=\"1216\" y2=\"586\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 157.0,
+        "y": 46.480000000000004,
+        "width": 679.0,
+        "height": 41.6,
+        "size": 32.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "NODE_1_DATE",
+        "x": 84.0,
+        "y": 205.5,
+        "width": 193.0,
+        "height": 32.5,
+        "size": 25.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "NODE_1_TITLE",
+        "x": 288.0,
+        "y": 206.36,
+        "width": 319.0,
+        "height": 31.200000000000003,
+        "size": 24.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "NODE_1_BODY_1",
+        "x": 627.0,
+        "y": 194.94,
+        "width": 564.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "NODE_1_BODY_2",
+        "x": 627.0,
+        "y": 225.94,
+        "width": 564.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "NODE_2_DATE",
+        "x": 84.0,
+        "y": 309.5,
+        "width": 193.0,
+        "height": 32.5,
+        "size": 25.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "NODE_2_TITLE",
+        "x": 288.0,
+        "y": 310.36,
+        "width": 319.0,
+        "height": 31.200000000000003,
+        "size": 24.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "NODE_2_BODY_1",
+        "x": 627.0,
+        "y": 298.94,
+        "width": 564.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "NODE_2_BODY_2",
+        "x": 627.0,
+        "y": 329.94,
+        "width": 564.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "NODE_3_DATE",
+        "x": 84.0,
+        "y": 413.5,
+        "width": 193.0,
+        "height": 32.5,
+        "size": 25.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "NODE_3_TITLE",
+        "x": 288.0,
+        "y": 414.36,
+        "width": 319.0,
+        "height": 31.200000000000003,
+        "size": 24.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "NODE_3_BODY_1",
+        "x": 627.0,
+        "y": 402.94,
+        "width": 564.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "NODE_3_BODY_2",
+        "x": 627.0,
+        "y": 433.94,
+        "width": 564.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "NODE_4_DATE",
+        "x": 84.0,
+        "y": 517.5,
+        "width": 193.0,
+        "height": 32.5,
+        "size": 25.0,
+        "color": "#5274AC",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "NODE_4_TITLE",
+        "x": 288.0,
+        "y": 518.36,
+        "width": 319.0,
+        "height": 31.200000000000003,
+        "size": 24.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "NODE_4_BODY_1",
+        "x": 627.0,
+        "y": 506.94,
+        "width": 564.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "NODE_4_BODY_2",
+        "x": 627.0,
+        "y": 537.94,
+        "width": 564.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#19263A",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY_LABEL",
+        "x": 83.0,
+        "y": 637.1,
+        "width": 88.0,
+        "height": 19.5,
+        "size": 15.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY",
+        "x": 171.0,
+        "y": 632.94,
+        "width": 1025.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PAGE_NUM",
+        "x": 1152.0,
+        "y": 686.82,
+        "width": 64.0,
+        "height": 16.900000000000002,
+        "size": 13.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "right"
+      },
+      {
+        "key": "SECTION_NUM",
+        "x": 20.0,
+        "y": 31.92,
+        "width": 65.0,
+        "height": 36.4,
+        "size": 28.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "center"
+      }
+    ],
+    "slots": {},
+    "palette": {}
+  },
+  {
+    "name": "chart_column",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"chart_column\" data-pptx-layout-name=\"NJU Blue Chart Column\">\n  <defs>\n    <linearGradient id=\"blue-tab-gradient\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#A1A7BB\" />\n    </linearGradient>\n    <linearGradient id=\"blue-header-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#5C7DB8\" />\n    </linearGradient>\n  </defs>\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <ellipse id=\"blue-tab-shadow\" cx=\"75.5\" cy=\"75\" rx=\"75.5\" ry=\"75\" fill=\"#E5E8EF\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-tab\" d=\"M0 29L121 0V73L0 103Z\" fill=\"url(#blue-tab-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-fold\" d=\"M120 0L152 24V98L120 73Z\" fill=\"#515983\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <rect id=\"blue-header-band\" x=\"120\" y=\"24\" width=\"736\" height=\"73\" fill=\"url(#blue-header-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <line id=\"blue-header-rule\" x1=\"63\" y1=\"121\" x2=\"1216\" y2=\"121\" stroke=\"#1F4D88\" stroke-width=\"1.7\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <image id=\"blue-header-brand\" href=\"assets/nju-blue/images/header-brand.png\" x=\"856\" y=\"24\" width=\"424\" height=\"73\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <line id=\"blue-footer-rule\" x1=\"63\" y1=\"678\" x2=\"1216\" y2=\"678\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"takeaway-field\" x=\"63\" y=\"620\" width=\"1153\" height=\"46\" fill=\"#EBF0F8\" data-pptx-role=\"decoration\" />\n  <rect id=\"takeaway-accent\" x=\"63\" y=\"620\" width=\"5.3\" height=\"46\" fill=\"#5274AC\" data-pptx-role=\"decoration\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 157.0,
+        "y": 46.480000000000004,
+        "width": 679.0,
+        "height": 41.6,
+        "size": 32.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "SOURCE",
+        "x": 63.0,
+        "y": 581.1,
+        "width": 1153.0,
+        "height": 19.5,
+        "size": 15.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY_LABEL",
+        "x": 83.0,
+        "y": 637.1,
+        "width": 88.0,
+        "height": 19.5,
+        "size": 15.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY",
+        "x": 171.0,
+        "y": 632.94,
+        "width": 1025.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PAGE_NUM",
+        "x": 1152.0,
+        "y": 686.82,
+        "width": 64.0,
+        "height": 16.900000000000002,
+        "size": 13.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "right"
+      },
+      {
+        "key": "SECTION_NUM",
+        "x": 20.0,
+        "y": 31.92,
+        "width": 65.0,
+        "height": 36.4,
+        "size": 28.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "center"
+      }
+    ],
+    "slots": {
+      "chart": [
+        63.0,
+        155.0,
+        1153.0,
+        414.0
+      ]
+    },
+    "palette": {
+      "chart": [
+        "#515983",
+        "#9CB7E4",
+        "#5C7DB8"
+      ],
+      "line": "#D7DFEC",
+      "text": "#19263A",
+      "secondaryText": "#45566D",
+      "fontSize": 17
+    }
+  },
+  {
+    "name": "chart_combo",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"chart_combo\" data-pptx-layout-name=\"NJU Blue Chart Combo\">\n  <defs>\n    <linearGradient id=\"blue-tab-gradient\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#A1A7BB\" />\n    </linearGradient>\n    <linearGradient id=\"blue-header-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#5C7DB8\" />\n    </linearGradient>\n  </defs>\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <ellipse id=\"blue-tab-shadow\" cx=\"75.5\" cy=\"75\" rx=\"75.5\" ry=\"75\" fill=\"#E5E8EF\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-tab\" d=\"M0 29L121 0V73L0 103Z\" fill=\"url(#blue-tab-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-fold\" d=\"M120 0L152 24V98L120 73Z\" fill=\"#515983\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <rect id=\"blue-header-band\" x=\"120\" y=\"24\" width=\"736\" height=\"73\" fill=\"url(#blue-header-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <line id=\"blue-header-rule\" x1=\"63\" y1=\"121\" x2=\"1216\" y2=\"121\" stroke=\"#1F4D88\" stroke-width=\"1.7\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <image id=\"blue-header-brand\" href=\"assets/nju-blue/images/header-brand.png\" x=\"856\" y=\"24\" width=\"424\" height=\"73\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <line id=\"blue-footer-rule\" x1=\"63\" y1=\"678\" x2=\"1216\" y2=\"678\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"takeaway-field\" x=\"63\" y=\"620\" width=\"1153\" height=\"46\" fill=\"#EBF0F8\" data-pptx-role=\"decoration\" />\n  <rect id=\"takeaway-accent\" x=\"63\" y=\"620\" width=\"5.3\" height=\"46\" fill=\"#5274AC\" data-pptx-role=\"decoration\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 157.0,
+        "y": 46.480000000000004,
+        "width": 679.0,
+        "height": 41.6,
+        "size": 32.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "AXIS_Y",
+        "x": 63.0,
+        "y": 142.38,
+        "width": 530.0,
+        "height": 22.1,
+        "size": 17.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "AXIS_Y2",
+        "x": 687.0,
+        "y": 142.38,
+        "width": 529.0,
+        "height": 22.1,
+        "size": 17.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "right"
+      },
+      {
+        "key": "SOURCE",
+        "x": 63.0,
+        "y": 581.1,
+        "width": 1153.0,
+        "height": 19.5,
+        "size": 15.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY_LABEL",
+        "x": 83.0,
+        "y": 637.1,
+        "width": 88.0,
+        "height": 19.5,
+        "size": 15.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY",
+        "x": 171.0,
+        "y": 632.94,
+        "width": 1025.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PAGE_NUM",
+        "x": 1152.0,
+        "y": 686.82,
+        "width": 64.0,
+        "height": 16.900000000000002,
+        "size": 13.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "right"
+      },
+      {
+        "key": "SECTION_NUM",
+        "x": 20.0,
+        "y": 31.92,
+        "width": 65.0,
+        "height": 36.4,
+        "size": 28.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "center"
+      }
+    ],
+    "slots": {
+      "chart": [
+        63.0,
+        179.0,
+        1153.0,
+        390.0
+      ]
+    },
+    "palette": {
+      "chart": [
+        "#9CB7E4",
+        "#5274AC"
+      ],
+      "line": "#D7DFEC",
+      "text": "#19263A",
+      "secondaryText": "#45566D",
+      "fontSize": 17
+    }
+  },
+  {
+    "name": "table",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"table\" data-pptx-layout-name=\"NJU Blue Table\">\n  <defs>\n    <linearGradient id=\"blue-tab-gradient\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#A1A7BB\" />\n    </linearGradient>\n    <linearGradient id=\"blue-header-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n      <stop offset=\"0%\" stop-color=\"#515983\" />\n      <stop offset=\"100%\" stop-color=\"#5C7DB8\" />\n    </linearGradient>\n  </defs>\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <ellipse id=\"blue-tab-shadow\" cx=\"75.5\" cy=\"75\" rx=\"75.5\" ry=\"75\" fill=\"#E5E8EF\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-tab\" d=\"M0 29L121 0V73L0 103Z\" fill=\"url(#blue-tab-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <path id=\"blue-header-fold\" d=\"M120 0L152 24V98L120 73Z\" fill=\"#515983\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <rect id=\"blue-header-band\" x=\"120\" y=\"24\" width=\"736\" height=\"73\" fill=\"url(#blue-header-gradient)\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <line id=\"blue-header-rule\" x1=\"63\" y1=\"121\" x2=\"1216\" y2=\"121\" stroke=\"#1F4D88\" stroke-width=\"1.7\" data-pptx-layer=\"layout\" data-pptx-editable=\"false\" />\n  <image id=\"blue-header-brand\" href=\"assets/nju-blue/images/header-brand.png\" x=\"856\" y=\"24\" width=\"424\" height=\"73\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <line id=\"blue-footer-rule\" x1=\"63\" y1=\"678\" x2=\"1216\" y2=\"678\" stroke=\"#D7DFEC\" stroke-width=\"1\" />\n  <rect id=\"takeaway-field\" x=\"63\" y=\"620\" width=\"1153\" height=\"46\" fill=\"#EBF0F8\" data-pptx-role=\"decoration\" />\n  <rect id=\"takeaway-accent\" x=\"63\" y=\"620\" width=\"5.3\" height=\"46\" fill=\"#5274AC\" data-pptx-role=\"decoration\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 157.0,
+        "y": 46.480000000000004,
+        "width": 679.0,
+        "height": 41.6,
+        "size": 32.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "SOURCE",
+        "x": 63.0,
+        "y": 582.1,
+        "width": 1153.0,
+        "height": 19.5,
+        "size": 15.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY_LABEL",
+        "x": 83.0,
+        "y": 637.1,
+        "width": 88.0,
+        "height": 19.5,
+        "size": 15.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "TAKEAWAY",
+        "x": 171.0,
+        "y": 632.94,
+        "width": 1025.0,
+        "height": 27.3,
+        "size": 21.0,
+        "color": "#314771",
+        "weight": "bold",
+        "align": "left"
+      },
+      {
+        "key": "PAGE_NUM",
+        "x": 1152.0,
+        "y": 686.82,
+        "width": 64.0,
+        "height": 16.900000000000002,
+        "size": 13.0,
+        "color": "#45566D",
+        "weight": "normal",
+        "align": "right"
+      },
+      {
+        "key": "SECTION_NUM",
+        "x": 20.0,
+        "y": 31.92,
+        "width": 65.0,
+        "height": 36.4,
+        "size": 28.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "center"
+      }
+    ],
+    "slots": {
+      "table": [
+        63.0,
+        190.0,
+        1153.0,
+        380.0
+      ]
+    },
+    "palette": {
+      "tableHeader": "#314771",
+      "tableText": "#FFFFFF",
+      "line": "#5274AC",
+      "text": "#19263A",
+      "bodyFill": "#FFFFFF",
+      "bandFill": "#F4F6FA",
+      "fontSize": 20,
+      "headerFontSize": 23
+    }
+  },
+  {
+    "name": "ending",
+    "themeKey": "nju_blue",
+    "themePack": "nju_blue",
+    "backgroundSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" font-family=\"'Microsoft YaHei','微软雅黑',sans-serif\" data-pptx-master=\"nju_blue\" data-pptx-master-name=\"NJU Blue\" data-pptx-layout=\"ending\" data-pptx-layout-name=\"NJU Blue Ending\">\n  <defs>\n    <linearGradient id=\"blue-ending-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n      <stop offset=\"0%\" stop-color=\"#5C79AA\" />\n      <stop offset=\"100%\" stop-color=\"#465778\" />\n    </linearGradient>\n  </defs>\n  <rect id=\"blue-white-background\" x=\"0\" y=\"0\" width=\"1280\" height=\"720\" fill=\"#FFFFFF\" data-pptx-layer=\"master\" data-pptx-editable=\"false\" />\n  <image id=\"blue-ending-top\" href=\"assets/nju-blue/images/ending-top.png\" x=\"0\" y=\"0\" width=\"1280\" height=\"296\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <image id=\"blue-ending-bottom\" href=\"assets/nju-blue/images/ending-campus.png\" x=\"0\" y=\"538\" width=\"1280\" height=\"182\" preserveAspectRatio=\"none\" data-pptx-asset-role=\"decoration\" />\n  <rect id=\"blue-ending-band\" x=\"0\" y=\"296\" width=\"1280\" height=\"242\" fill=\"url(#blue-ending-gradient)\" />\n  <line id=\"blue-ending-divider\" x1=\"118\" y1=\"462\" x2=\"1162\" y2=\"462\" stroke=\"#ACBFD9\" stroke-width=\"1\" />\n  </svg>",
+    "fields": [
+      {
+        "key": "PAGE_TITLE",
+        "x": 118.0,
+        "y": 309.52,
+        "width": 1044.0,
+        "height": 23.400000000000002,
+        "size": 18.0,
+        "color": "#E2EBFC",
+        "weight": "normal",
+        "align": "center"
+      },
+      {
+        "key": "THANK_YOU",
+        "x": 72.0,
+        "y": 342.96,
+        "width": 1136.0,
+        "height": 83.2,
+        "size": 64.0,
+        "color": "#FFFFFF",
+        "weight": "bold",
+        "align": "center"
+      },
+      {
+        "key": "ENDING_SUBTITLE",
+        "x": 118.0,
+        "y": 478.36,
+        "width": 1044.0,
+        "height": 31.200000000000003,
+        "size": 24.0,
+        "color": "#FFFFFF",
+        "weight": "normal",
+        "align": "center"
+      },
+      {
+        "key": "CONTACT_INFO",
+        "x": 118.0,
+        "y": 512.24,
+        "width": 1044.0,
+        "height": 20.8,
+        "size": 16.0,
+        "color": "#FFFFFF",
+        "weight": "normal",
+        "align": "center"
+      },
+      {
+        "key": "PAGE_NUM",
+        "x": 1152.0,
+        "y": 686.82,
+        "width": 64.0,
+        "height": 16.900000000000002,
+        "size": 13.0,
+        "color": "#FFFFFF",
+        "weight": "normal",
+        "align": "right"
+      }
+    ],
+    "slots": {},
+    "palette": {}
+  }
+]

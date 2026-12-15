@@ -192,6 +192,11 @@ exec "$REAL_NODE" "$@"
         install(home, "ppt")
         skill = home / ".agents/skills/nju-ppt"
         assert len(list((skill / "assets/nju-academic-ginkgo/templates").glob("*.svg"))) == 11
+        assert len(list((skill / "assets/nju-academic-blue/templates").glob("*.svg"))) == 11
+        for image in ("header-brand.png", "cover-campus.png", "ending-top.png", "ending-campus.png"):
+            assert (skill / "assets/nju-academic-blue/images" / image).is_file(), image
+        blue_html = json.loads((skill / "assets/html/blue/templates.json").read_text(encoding="utf-8"))
+        assert len(blue_html) == 11 and all(page["themeKey"] == "nju_blue" for page in blue_html)
         assert not (home / ".agents/skills/steady-do").exists()
         assert "--ppt" in (tmp / "external.log").read_text()
         assert "--home" in (tmp / "prepare.log").read_text()

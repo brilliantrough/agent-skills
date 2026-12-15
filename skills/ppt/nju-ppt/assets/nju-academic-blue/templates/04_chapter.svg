@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="'Microsoft YaHei','微软雅黑',sans-serif" data-pptx-master="nju_blue" data-pptx-master-name="NJU Blue" data-pptx-layout="chapter" data-pptx-layout-name="NJU Blue Chapter">
+  <rect id="blue-white-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF" data-pptx-layer="master" data-pptx-editable="false" />
+  <image id="blue-chapter-top" href="../images/chapter-top.png" x="0" y="0" width="1280" height="260" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <image id="blue-chapter-bottom" href="../images/chapter-bottom.png" x="0" y="460" width="1280" height="260" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <rect id="blue-chapter-band" x="0" y="260" width="1280" height="200" fill="#515983" />
+  <rect id="blue-chapter-accent" x="0" y="260" width="24" height="200" fill="#5F85C3" />
+  <image id="blue-chapter-skyline" href="../images/chapter-ribbon.png" x="540" y="260" width="740" height="200" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <line id="blue-chapter-divider" x1="215" y1="310" x2="215" y2="408" stroke="#A5B3CE" stroke-width="1.7" />
+  <g id="page-title" data-pptx-placeholder="title" data-pptx-idx="1" data-pptx-bounds="248 269 740 28">
+    <text data-pptx-carrier="true" x="248" y="291" font-size="18" fill="#E2EBFC" font-weight="normal" text-anchor="start">{{PAGE_TITLE}}</text>
+  </g>
+  <g id="chapter-number" data-pptx-placeholder="body" data-pptx-idx="2" data-pptx-bounds="56 303 139 103">
+    <text data-pptx-carrier="true" x="125.5" y="382" font-size="67" fill="#FFFFFF" font-weight="bold" text-anchor="middle">{{CHAPTER_NUM}}</text>
+  </g>
+  <g id="chapter-title" data-pptx-placeholder="title" data-pptx-idx="3" data-pptx-bounds="248 297 704 73">
+    <text data-pptx-carrier="true" x="248" y="347" font-size="52" fill="#FFFFFF" font-weight="bold" text-anchor="start">{{CHAPTER_TITLE}}</text>
+  </g>
+  <g id="chapter-desc" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="252 374 725 49">
+    <text data-pptx-carrier="true" x="252" y="407" font-size="24" fill="#E2EBFC" font-weight="normal" text-anchor="start">{{CHAPTER_DESC}}</text>
+  </g>
+  <g id="page-number" data-pptx-placeholder="slide-number" data-pptx-idx="90" data-pptx-bounds="1152 681 64 22">
+    <text data-pptx-carrier="true" x="1216" y="698" font-size="13" fill="#FFFFFF" font-weight="normal" text-anchor="end">{{PAGE_NUM}}</text>
+  </g>
+</svg>

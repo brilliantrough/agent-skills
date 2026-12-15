@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="'Microsoft YaHei','微软雅黑',sans-serif" data-pptx-master="nju_blue" data-pptx-master-name="NJU Blue" data-pptx-layout="chart_combo" data-pptx-layout-name="NJU Blue Chart Combo">
+  <defs>
+    <linearGradient id="blue-tab-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#515983" />
+      <stop offset="100%" stop-color="#A1A7BB" />
+    </linearGradient>
+    <linearGradient id="blue-header-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#515983" />
+      <stop offset="100%" stop-color="#5C7DB8" />
+    </linearGradient>
+  </defs>
+  <rect id="blue-white-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF" data-pptx-layer="master" data-pptx-editable="false" />
+  <ellipse id="blue-tab-shadow" cx="75.5" cy="75" rx="75.5" ry="75" fill="#E5E8EF" data-pptx-layer="layout" data-pptx-editable="false" />
+  <path id="blue-header-tab" d="M0 29L121 0V73L0 103Z" fill="url(#blue-tab-gradient)" data-pptx-layer="layout" data-pptx-editable="false" />
+  <path id="blue-header-fold" d="M120 0L152 24V98L120 73Z" fill="#515983" data-pptx-layer="layout" data-pptx-editable="false" />
+  <rect id="blue-header-band" x="120" y="24" width="736" height="73" fill="url(#blue-header-gradient)" data-pptx-layer="layout" data-pptx-editable="false" />
+  <line id="blue-header-rule" x1="63" y1="121" x2="1216" y2="121" stroke="#1F4D88" stroke-width="1.7" data-pptx-layer="layout" data-pptx-editable="false" />
+  <image id="blue-header-brand" href="../images/header-brand.png" x="856" y="24" width="424" height="73" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <line id="blue-footer-rule" x1="63" y1="678" x2="1216" y2="678" stroke="#D7DFEC" stroke-width="1" />
+  <rect id="takeaway-field" x="63" y="620" width="1153" height="46" fill="#EBF0F8" data-pptx-role="decoration" />
+  <rect id="takeaway-accent" x="63" y="620" width="5.3" height="46" fill="#5274AC" data-pptx-role="decoration" />
+  <g id="page-title" data-pptx-placeholder="title" data-pptx-idx="1" data-pptx-bounds="157 25 679 71">
+    <text data-pptx-carrier="true" x="157" y="74" font-size="32" fill="#FFFFFF" font-weight="bold" text-anchor="start">{{PAGE_TITLE}}</text>
+  </g>
+  <g id="primary-unit" data-pptx-placeholder="body" data-pptx-idx="2" data-pptx-bounds="63 134 530 30">
+    <text data-pptx-carrier="true" x="63" y="157" font-size="17" fill="#45566D" font-weight="normal" text-anchor="start">{{AXIS_Y}}</text>
+  </g>
+  <g id="secondary-unit" data-pptx-placeholder="body" data-pptx-idx="3" data-pptx-bounds="687 134 529 30">
+    <text data-pptx-carrier="true" x="1216" y="157" font-size="17" fill="#45566D" font-weight="normal" text-anchor="end">{{AXIS_Y2}}</text>
+  </g>
+  <g id="chart_combo-chart-slot" data-pptx-placeholder="chart" data-pptx-idx="60" data-pptx-bounds="63 179 1153 390">
+    <g id="chart_combo-chart" data-pptx-carrier="true" data-pptx-replace-with="chart" data-pptx-native-authority="json">
+      <metadata type="application/json">{"name":"chart_combo-chart","x":63,"y":179,"width":1153,"height":390,"type":"combo","categories":["任务A","任务B","任务C","任务D"],"show_legend":true,"legend_position":"bottom","style":{"colors":["#9CB7E4","#5274AC"],"font_family":"Microsoft YaHei","font_size":17,"axis_font_size":17,"legend_font_size":17,"axis_title_font_size":17,"text_color":"#19263A","axis_color":"#9DA8BF","grid_color":"#D7DFEC"},"axes":{"value":{"minimum":0,"maximum":100,"major_unit":25,"number_format":"0"},"secondary_value":{"minimum":0,"maximum":60,"major_unit":15,"number_format":"0"}},"plots":[{"type":"column","series":[{"name":"方案一","values":[65,72,80,86]}]},{"type":"line","axis":"secondary","line_style":"lineMarker","series":[{"name":"耗时","values":[48,42,36,30]}]}]}</metadata>
+      <line x1="135.06" y1="484.33" x2="1146.06" y2="484.33" stroke="#D7DFEC" stroke-width="1" />
+      <text x="118.11" y="490.74" font-size="15" fill="#45566D" text-anchor="end">0</text>
+      <line x1="135.06" y1="424.03" x2="1146.06" y2="424.03" stroke="#D7DFEC" stroke-width="1" />
+      <text x="118.11" y="430.45" font-size="15" fill="#45566D" text-anchor="end">25</text>
+      <line x1="135.06" y1="363.74" x2="1146.06" y2="363.74" stroke="#D7DFEC" stroke-width="1" />
+      <text x="118.11" y="370.15" font-size="15" fill="#45566D" text-anchor="end">50</text>
+      <line x1="135.06" y1="303.44" x2="1146.06" y2="303.44" stroke="#D7DFEC" stroke-width="1" />
+      <text x="118.11" y="309.86" font-size="15" fill="#45566D" text-anchor="end">75</text>
+      <line x1="135.06" y1="243.14" x2="1146.06" y2="243.14" stroke="#D7DFEC" stroke-width="1" />
+      <text x="118.11" y="249.56" font-size="15" fill="#45566D" text-anchor="end">100</text>
+      <rect x="247.4" y="327.56" width="46.63" height="156.77" fill="#9CB7E4" />
+      <text x="294.02" y="522.82" font-size="17" fill="#19263A" text-anchor="middle">任务A</text>
+      <rect x="480.54" y="310.68" width="46.63" height="173.65" fill="#9CB7E4" />
+      <text x="527.17" y="522.82" font-size="17" fill="#19263A" text-anchor="middle">任务B</text>
+      <rect x="713.68" y="291.38" width="46.63" height="192.95" fill="#9CB7E4" />
+      <text x="760.31" y="522.82" font-size="17" fill="#19263A" text-anchor="middle">任务C</text>
+      <rect x="946.83" y="276.91" width="46.63" height="207.42" fill="#9CB7E4" />
+      <text x="993.45" y="522.82" font-size="17" fill="#19263A" text-anchor="middle">任务D</text>
+      <polyline points="270.71,291.89 503.85,316.27 737,339.36 970.14,363.74" fill="none" stroke="#5274AC" stroke-width="2" />
+    </g>
+  </g>
+  <g id="chart-source" data-pptx-placeholder="body" data-pptx-idx="5" data-pptx-bounds="63 573 1153 32">
+    <text data-pptx-carrier="true" x="63" y="594" font-size="15" fill="#45566D" font-weight="normal" text-anchor="start">{{SOURCE}}</text>
+  </g>
+  <g id="takeaway-label" data-pptx-placeholder="body" data-pptx-idx="6" data-pptx-bounds="83 624 88 35">
+    <text data-pptx-carrier="true" x="83" y="650" font-size="15" fill="#314771" font-weight="bold" text-anchor="start">{{TAKEAWAY_LABEL}}</text>
+  </g>
+  <g id="takeaway-text" data-pptx-placeholder="body" data-pptx-idx="7" data-pptx-bounds="171 624 1025 36">
+    <text data-pptx-carrier="true" x="171" y="651" font-size="21" fill="#314771" font-weight="bold" text-anchor="start">{{TAKEAWAY}}</text>
+  </g>
+  <g id="page-number" data-pptx-placeholder="slide-number" data-pptx-idx="90" data-pptx-bounds="1152 681 64 22">
+    <text data-pptx-carrier="true" x="1216" y="698" font-size="13" fill="#45566D" font-weight="normal" text-anchor="end">{{PAGE_NUM}}</text>
+  </g>
+  <g id="section-number" data-pptx-placeholder="body" data-pptx-idx="91" data-pptx-bounds="20 26 65 40">
+    <text data-pptx-carrier="true" x="52.5" y="56" fill="#FFFFFF" font-size="28" text-anchor="middle" font-weight="bold">{{SECTION_NUM}}</text>
+  </g>
+</svg>

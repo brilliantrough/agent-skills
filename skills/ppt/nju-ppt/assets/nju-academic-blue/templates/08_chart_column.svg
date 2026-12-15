@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="'Microsoft YaHei','微软雅黑',sans-serif" data-pptx-master="nju_blue" data-pptx-master-name="NJU Blue" data-pptx-layout="chart_column" data-pptx-layout-name="NJU Blue Chart Column">
+  <defs>
+    <linearGradient id="blue-tab-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#515983" />
+      <stop offset="100%" stop-color="#A1A7BB" />
+    </linearGradient>
+    <linearGradient id="blue-header-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#515983" />
+      <stop offset="100%" stop-color="#5C7DB8" />
+    </linearGradient>
+  </defs>
+  <rect id="blue-white-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF" data-pptx-layer="master" data-pptx-editable="false" />
+  <ellipse id="blue-tab-shadow" cx="75.5" cy="75" rx="75.5" ry="75" fill="#E5E8EF" data-pptx-layer="layout" data-pptx-editable="false" />
+  <path id="blue-header-tab" d="M0 29L121 0V73L0 103Z" fill="url(#blue-tab-gradient)" data-pptx-layer="layout" data-pptx-editable="false" />
+  <path id="blue-header-fold" d="M120 0L152 24V98L120 73Z" fill="#515983" data-pptx-layer="layout" data-pptx-editable="false" />
+  <rect id="blue-header-band" x="120" y="24" width="736" height="73" fill="url(#blue-header-gradient)" data-pptx-layer="layout" data-pptx-editable="false" />
+  <line id="blue-header-rule" x1="63" y1="121" x2="1216" y2="121" stroke="#1F4D88" stroke-width="1.7" data-pptx-layer="layout" data-pptx-editable="false" />
+  <image id="blue-header-brand" href="../images/header-brand.png" x="856" y="24" width="424" height="73" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <line id="blue-footer-rule" x1="63" y1="678" x2="1216" y2="678" stroke="#D7DFEC" stroke-width="1" />
+  <rect id="takeaway-field" x="63" y="620" width="1153" height="46" fill="#EBF0F8" data-pptx-role="decoration" />
+  <rect id="takeaway-accent" x="63" y="620" width="5.3" height="46" fill="#5274AC" data-pptx-role="decoration" />
+  <g id="page-title" data-pptx-placeholder="title" data-pptx-idx="1" data-pptx-bounds="157 25 679 71">
+    <text data-pptx-carrier="true" x="157" y="74" font-size="32" fill="#FFFFFF" font-weight="bold" text-anchor="start">{{PAGE_TITLE}}</text>
+  </g>
+  <g id="chart_column-chart-slot" data-pptx-placeholder="chart" data-pptx-idx="60" data-pptx-bounds="63 155 1153 414">
+    <g id="chart_column-chart" data-pptx-carrier="true" data-pptx-replace-with="chart" data-pptx-native-authority="json">
+      <metadata type="application/json">{"name":"chart_column-chart","x":63,"y":155,"width":1153,"height":414,"type":"column","categories":["任务A","任务B","任务C","任务D"],"show_legend":true,"legend_position":"bottom","style":{"colors":["#515983","#9CB7E4","#5C7DB8"],"font_family":"Microsoft YaHei","font_size":17,"axis_font_size":17,"legend_font_size":17,"axis_title_font_size":17,"text_color":"#19263A","axis_color":"#9DA8BF","grid_color":"#D7DFEC"},"axes":{"value":{"minimum":0,"maximum":100,"major_unit":25,"number_format":"0"}},"axis_titles":{"value":"得分 / 分"},"series":[{"name":"方案一","values":[65,72,80,86]},{"name":"方案二","values":[52,64,69,76]}]}</metadata>
+      <line x1="135.06" y1="479.12" x2="1146.06" y2="479.12" stroke="#D7DFEC" stroke-width="1" />
+      <text x="118.11" y="485.93" font-size="15" fill="#45566D" text-anchor="end">0</text>
+      <line x1="135.06" y1="415.11" x2="1146.06" y2="415.11" stroke="#D7DFEC" stroke-width="1" />
+      <text x="118.11" y="421.92" font-size="15" fill="#45566D" text-anchor="end">25</text>
+      <line x1="135.06" y1="351.11" x2="1146.06" y2="351.11" stroke="#D7DFEC" stroke-width="1" />
+      <text x="118.11" y="357.91" font-size="15" fill="#45566D" text-anchor="end">50</text>
+      <line x1="135.06" y1="287.1" x2="1146.06" y2="287.1" stroke="#D7DFEC" stroke-width="1" />
+      <text x="118.11" y="293.91" font-size="15" fill="#45566D" text-anchor="end">75</text>
+      <line x1="135.06" y1="223.09" x2="1146.06" y2="223.09" stroke="#D7DFEC" stroke-width="1" />
+      <text x="118.11" y="229.9" font-size="15" fill="#45566D" text-anchor="end">100</text>
+      <rect x="247.4" y="312.7" width="46.63" height="166.42" fill="#515983" />
+      <rect x="304.62" y="345.98" width="46.63" height="133.13" fill="#9CB7E4" />
+      <text x="294.02" y="519.97" font-size="17" fill="#19263A" text-anchor="middle">任务A</text>
+      <rect x="480.54" y="294.78" width="46.63" height="184.34" fill="#515983" />
+      <rect x="537.76" y="315.26" width="46.63" height="163.86" fill="#9CB7E4" />
+      <text x="527.17" y="519.97" font-size="17" fill="#19263A" text-anchor="middle">任务B</text>
+      <rect x="713.68" y="274.3" width="46.63" height="204.82" fill="#515983" />
+      <rect x="770.91" y="302.46" width="46.63" height="176.66" fill="#9CB7E4" />
+      <text x="760.31" y="519.97" font-size="17" fill="#19263A" text-anchor="middle">任务C</text>
+      <rect x="946.83" y="258.94" width="46.63" height="220.18" fill="#515983" />
+      <rect x="1004.05" y="284.54" width="46.63" height="194.58" fill="#9CB7E4" />
+      <text x="993.45" y="519.97" font-size="17" fill="#19263A" text-anchor="middle">任务D</text>
+    </g>
+  </g>
+  <g id="chart-source" data-pptx-placeholder="body" data-pptx-idx="3" data-pptx-bounds="63 573 1153 32">
+    <text data-pptx-carrier="true" x="63" y="594" font-size="15" fill="#45566D" font-weight="normal" text-anchor="start">{{SOURCE}}</text>
+  </g>
+  <g id="takeaway-label" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="83 624 88 35">
+    <text data-pptx-carrier="true" x="83" y="650" font-size="15" fill="#314771" font-weight="bold" text-anchor="start">{{TAKEAWAY_LABEL}}</text>
+  </g>
+  <g id="takeaway-text" data-pptx-placeholder="body" data-pptx-idx="5" data-pptx-bounds="171 624 1025 36">
+    <text data-pptx-carrier="true" x="171" y="651" font-size="21" fill="#314771" font-weight="bold" text-anchor="start">{{TAKEAWAY}}</text>
+  </g>
+  <g id="page-number" data-pptx-placeholder="slide-number" data-pptx-idx="90" data-pptx-bounds="1152 681 64 22">
+    <text data-pptx-carrier="true" x="1216" y="698" font-size="13" fill="#45566D" font-weight="normal" text-anchor="end">{{PAGE_NUM}}</text>
+  </g>
+  <g id="section-number" data-pptx-placeholder="body" data-pptx-idx="91" data-pptx-bounds="20 26 65 40">
+    <text data-pptx-carrier="true" x="52.5" y="56" fill="#FFFFFF" font-size="28" text-anchor="middle" font-weight="bold">{{SECTION_NUM}}</text>
+  </g>
+</svg>

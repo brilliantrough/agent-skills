@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="'Microsoft YaHei','微软雅黑',sans-serif" data-pptx-master="nju_blue" data-pptx-master-name="NJU Blue" data-pptx-layout="toc" data-pptx-layout-name="NJU Blue Toc">
+  <defs>
+    <linearGradient id="blue-tab-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#515983" />
+      <stop offset="100%" stop-color="#A1A7BB" />
+    </linearGradient>
+    <linearGradient id="blue-header-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#515983" />
+      <stop offset="100%" stop-color="#5C7DB8" />
+    </linearGradient>
+  </defs>
+  <rect id="blue-white-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF" data-pptx-layer="master" data-pptx-editable="false" />
+  <ellipse id="blue-tab-shadow" cx="75.5" cy="75" rx="75.5" ry="75" fill="#E5E8EF" data-pptx-layer="layout" data-pptx-editable="false" />
+  <path id="blue-header-tab" d="M0 29L121 0V73L0 103Z" fill="url(#blue-tab-gradient)" data-pptx-layer="layout" data-pptx-editable="false" />
+  <path id="blue-header-fold" d="M120 0L152 24V98L120 73Z" fill="#515983" data-pptx-layer="layout" data-pptx-editable="false" />
+  <rect id="blue-header-band" x="120" y="24" width="736" height="73" fill="url(#blue-header-gradient)" data-pptx-layer="layout" data-pptx-editable="false" />
+  <line id="blue-header-rule" x1="63" y1="121" x2="1216" y2="121" stroke="#1F4D88" stroke-width="1.7" data-pptx-layer="layout" data-pptx-editable="false" />
+  <image id="blue-header-brand" href="../images/header-brand.png" x="856" y="24" width="424" height="73" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <line id="blue-footer-rule" x1="63" y1="678" x2="1216" y2="678" stroke="#D7DFEC" stroke-width="1" />
+  <rect id="toc-band" x="63" y="174" width="1153" height="5" fill="#314771" />
+  <rect id="toc-row-1" x="63" y="179" width="1153" height="91" fill="#F4F6FA" />
+  <line id="toc-rule-0" x1="63" y1="270" x2="1216" y2="270" stroke="#D7DFEC" stroke-width="1" />
+  <line id="toc-rule-1" x1="63" y1="361" x2="1216" y2="361" stroke="#D7DFEC" stroke-width="1" />
+  <rect id="toc-row-3" x="63" y="361" width="1153" height="91" fill="#F4F6FA" />
+  <line id="toc-rule-2" x1="63" y1="452" x2="1216" y2="452" stroke="#D7DFEC" stroke-width="1" />
+  <line id="toc-rule-3" x1="63" y1="543" x2="1216" y2="543" stroke="#D7DFEC" stroke-width="1" />
+  <rect id="toc-row-5" x="63" y="543" width="1153" height="91" fill="#F4F6FA" />
+  <line id="toc-rule-4" x1="63" y1="634" x2="1216" y2="634" stroke="#D7DFEC" stroke-width="1" />
+  <g id="page-title" data-pptx-placeholder="title" data-pptx-idx="1" data-pptx-bounds="157 25 679 71">
+    <text data-pptx-carrier="true" x="157" y="74" font-size="32" fill="#FFFFFF" font-weight="bold" text-anchor="start">{{PAGE_TITLE}}</text>
+  </g>
+  <g id="toc-number-0" data-pptx-placeholder="body" data-pptx-idx="2" data-pptx-bounds="84 193 78 62">
+    <text data-pptx-carrier="true" x="123" y="234" font-size="30" fill="#5274AC" font-weight="bold" text-anchor="middle">{{TOC_ITEM_1_NO}}</text>
+  </g>
+  <g id="toc-title-0" data-pptx-placeholder="body" data-pptx-idx="3" data-pptx-bounds="184 193 372 62">
+    <text data-pptx-carrier="true" x="184" y="234" font-size="26" fill="#314771" font-weight="bold" text-anchor="start">{{TOC_ITEM_1_TITLE}}</text>
+  </g>
+  <g id="toc-desc-0" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="568 196 614 58">
+    <text data-pptx-carrier="true" x="568" y="234" font-size="21" fill="#45566D" font-weight="normal" text-anchor="start">{{TOC_ITEM_1_DESC}}</text>
+  </g>
+  <g id="toc-number-1" data-pptx-placeholder="body" data-pptx-idx="5" data-pptx-bounds="84 284 78 62">
+    <text data-pptx-carrier="true" x="123" y="325" font-size="30" fill="#5274AC" font-weight="bold" text-anchor="middle">{{TOC_ITEM_2_NO}}</text>
+  </g>
+  <g id="toc-title-1" data-pptx-placeholder="body" data-pptx-idx="6" data-pptx-bounds="184 284 372 62">
+    <text data-pptx-carrier="true" x="184" y="325" font-size="26" fill="#314771" font-weight="bold" text-anchor="start">{{TOC_ITEM_2_TITLE}}</text>
+  </g>
+  <g id="toc-desc-1" data-pptx-placeholder="body" data-pptx-idx="7" data-pptx-bounds="568 287 614 58">
+    <text data-pptx-carrier="true" x="568" y="325" font-size="21" fill="#45566D" font-weight="normal" text-anchor="start">{{TOC_ITEM_2_DESC}}</text>
+  </g>
+  <g id="toc-number-2" data-pptx-placeholder="body" data-pptx-idx="8" data-pptx-bounds="84 375 78 62">
+    <text data-pptx-carrier="true" x="123" y="416" font-size="30" fill="#5274AC" font-weight="bold" text-anchor="middle">{{TOC_ITEM_3_NO}}</text>
+  </g>
+  <g id="toc-title-2" data-pptx-placeholder="body" data-pptx-idx="9" data-pptx-bounds="184 375 372 62">
+    <text data-pptx-carrier="true" x="184" y="416" font-size="26" fill="#314771" font-weight="bold" text-anchor="start">{{TOC_ITEM_3_TITLE}}</text>
+  </g>
+  <g id="toc-desc-2" data-pptx-placeholder="body" data-pptx-idx="10" data-pptx-bounds="568 378 614 58">
+    <text data-pptx-carrier="true" x="568" y="416" font-size="21" fill="#45566D" font-weight="normal" text-anchor="start">{{TOC_ITEM_3_DESC}}</text>
+  </g>
+  <g id="toc-number-3" data-pptx-placeholder="body" data-pptx-idx="11" data-pptx-bounds="84 466 78 62">
+    <text data-pptx-carrier="true" x="123" y="507" font-size="30" fill="#5274AC" font-weight="bold" text-anchor="middle">{{TOC_ITEM_4_NO}}</text>
+  </g>
+  <g id="toc-title-3" data-pptx-placeholder="body" data-pptx-idx="12" data-pptx-bounds="184 466 372 62">
+    <text data-pptx-carrier="true" x="184" y="507" font-size="26" fill="#314771" font-weight="bold" text-anchor="start">{{TOC_ITEM_4_TITLE}}</text>
+  </g>
+  <g id="toc-desc-3" data-pptx-placeholder="body" data-pptx-idx="13" data-pptx-bounds="568 469 614 58">
+    <text data-pptx-carrier="true" x="568" y="507" font-size="21" fill="#45566D" font-weight="normal" text-anchor="start">{{TOC_ITEM_4_DESC}}</text>
+  </g>
+  <g id="toc-number-4" data-pptx-placeholder="body" data-pptx-idx="14" data-pptx-bounds="84 557 78 62">
+    <text data-pptx-carrier="true" x="123" y="598" font-size="30" fill="#5274AC" font-weight="bold" text-anchor="middle">{{TOC_ITEM_5_NO}}</text>
+  </g>
+  <g id="toc-title-4" data-pptx-placeholder="body" data-pptx-idx="15" data-pptx-bounds="184 557 372 62">
+    <text data-pptx-carrier="true" x="184" y="598" font-size="26" fill="#314771" font-weight="bold" text-anchor="start">{{TOC_ITEM_5_TITLE}}</text>
+  </g>
+  <g id="toc-desc-4" data-pptx-placeholder="body" data-pptx-idx="16" data-pptx-bounds="568 560 614 58">
+    <text data-pptx-carrier="true" x="568" y="598" font-size="21" fill="#45566D" font-weight="normal" text-anchor="start">{{TOC_ITEM_5_DESC}}</text>
+  </g>
+  <g id="page-number" data-pptx-placeholder="slide-number" data-pptx-idx="90" data-pptx-bounds="1152 681 64 22">
+    <text data-pptx-carrier="true" x="1216" y="698" font-size="13" fill="#45566D" font-weight="normal" text-anchor="end">{{PAGE_NUM}}</text>
+  </g>
+  <g id="section-number" data-pptx-placeholder="body" data-pptx-idx="91" data-pptx-bounds="20 26 65 40">
+    <text data-pptx-carrier="true" x="52.5" y="56" fill="#FFFFFF" font-size="28" text-anchor="middle" font-weight="bold">{{SECTION_NUM}}</text>
+  </g>
+</svg>
