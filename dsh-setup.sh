@@ -785,6 +785,20 @@ else
   printf '尚无官方 claude-mem 运行目录；先完成 dsh 安装，随后可用官方安装器接入。\n'
 fi
 [[ "$YES" != 1 ]] || args+=(--yes)
+if [[ $'\n'$PLAN_MODULES$'\n' == *$'\nagent-runtime\n'* ]]; then args+=(--sharedRuntime); fi
+# 先让 CLI 就绪，再让三个 profile 随原部署事务一起提交。凭据不放在参数中。
+skip_graph=1
+if [[ $'\n'$PLAN_MODULES$'\n' == *$'\ncodegraph\n'* ]]; then
+  bash "$SOURCE/modules/codegraph/setup.sh" --host dsh
+  PLAN_MODULES="$(printf '%s\n' "$PLAN_MODULES" | awk '$0 != "codegraph"')"
+  skip_graph=0
+fi
+if [[ "${AGENT_SKILLS_NO_CONFIG_WRITE:-0}" != 1 ]]; then
+  resolve_python3 || { echo 'ERROR: DSH MCP 配置需要 Python 3' >&2; exit 1; }
+  AGENT_SKILLS_SKIP_CODEGRAPH="$skip_graph" \
+    python3 "$SOURCE/scripts/migrate-agents-tail.py" --base-mcp dsh > "$STAGE/mcp.json"
+  args+=(--mcp "$STAGE/mcp.json")
+fi
 "$NODE" "$SOURCE/dsh/deploy.mjs" "${args[@]}"
 "$ROOT/dsh" --version
 mkdir -p "$HOME/.local/bin"

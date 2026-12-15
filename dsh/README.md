@@ -54,7 +54,8 @@ dsh web
 | TUI、模型切换、会话浏览、任务及子代理 | `dsh-pi-tui` 与 DSH 原生服务 | 复用现成功能 |
 | Agent 间消息 | 本仓 DSH 原生工具 `agent_list`、`agent_send` | 同一 DSH 进程内的在线主 Agent 与各级子 Agent；默认支持两层委派 |
 | Ponytail | `pi2dsh` 运行原版 `@dietrichgebert/ponytail` `5.3.2` | 默认 full；6 个技能、等级切换和命令别名 |
-| later | `pi2dsh` 运行仓库 `pi/extensions/later.ts` | 安装时复制唯一源文件；定时器随进程退出丢失 |
+| later / GPU Watch | 默认由 `pi2dsh` 提供本地 `later`；选装 [agent-runtime](../modules/agent-runtime/README.md) 后由 `dsh/runtime.mjs` 接管 | 共享模式支持 `/later`、`/gpu-watch`。按会话与项目投递，看到对应 `user/message` 后确认 |
+| Web / CodeGraph | 三个 profile 复用 DSH 自带的 MCP 客户端 | Web 地址取 `MCPHUB_HOST` 或 Pi/OpenCode，CodeGraph 随模块选择；已有同名服务保留 |
 | 画图 | `pi2dsh` 运行仓库 `pi/extensions/image-gen.ts` + `image-gen/core.mjs` | 与 Pi、OpenCode 共用 `~/.local/share/agent-skills/image-gen.json`；图片走 DSH 原生附件 |
 | context rewrite | 本仓 DSH 原生插件 | 用 surface replacement 替换近期完整工具操作；原始事件仍保留在会话日志 |
 | 原生输出门控 | DSH 原生截断提示、spill 与 Read offset/limit；不再注册 `context_output_read`。受管 runtime 内的旧 `<64位SHA-256>.txt` 快照含隐藏目录保留原路径，不跟随链接；冲突在配置预置前停止 |
@@ -74,7 +75,7 @@ Ponytail 使用[上游原版](https://github.com/DietrichGebert/ponytail)，通�
 /ponytail default full
 ```
 
-`/ponytail <等级>` 调整当前会话；`default <等级>` 写入上游的 `~/.config/ponytail/config.json`（或 `$XDG_CONFIG_HOME/ponytail/config.json`），与同机 Pi 共享默认值，`PONYTAIL_DEFAULT_MODE` 环境变量优先。附带 `ponytail`、`ponytail-review`、`ponytail-audit`、`ponytail-debt`、`ponytail-gain`、`ponytail-help` 六个技能。Ponytail 与 later 均直接加载原文件，不另行维护 DSH 移植实现。
+`/ponytail <等级>` 调整当前会话；`default <等级>` 写入上游的 `~/.config/ponytail/config.json`（或 `$XDG_CONFIG_HOME/ponytail/config.json`），与同机 Pi 共享默认值，`PONYTAIL_DEFAULT_MODE` 环境变量优先。附带 `ponytail`、`ponytail-review`、`ponytail-audit`、`ponytail-debt`、`ponytail-gain`、`ponytail-help` 六个技能。Ponytail 与本地 later 均直接加载原文件。
 
 claude-mem 已有官方运行目录时直接挂载。新登记的 transcript watch 在 worker 下次启动后生效；安装过程不重启共享 worker。尚未安装官方运行目录时，脚本给出官方安装命令，避免拉起另一套自维护 worker。已有自定义或禁用的转录设置保留。
 
@@ -92,7 +93,7 @@ Magic Context 使用自己的 DSH 语料库，`memory: {}` 启用记忆车道；
 |---|---|---|
 | 搜索 DSH 历史会话 | `dsh-experimental-session-search` | 官方可选 bundle；按需启用，和项目记忆检索互补 |
 | 多任务隔离工作目录 | `dsh-experimental-tool-worktree` | 官方可选 bundle；需要创建 worktree 时再启用 |
-| 重启后仍有效的周期提醒 | `dsh-schedule` 及其持久化、工具组合 | 与本套件进程内 `later` 分开；需要周期或持久排程时再配置 |
+| 重启后仍有效的周期提醒 | `dsh-schedule` 及其持久化、工具组合 | 本套件的 `later` 只处理单次提醒；需要周期任务时再配置 |
 | Office 文档处理 | `dsh-skill-office` | 按需挂载技能提供器与文档依赖；不预装办公运行环境 |
 
 这些原生能力按需选择，不随套件开启全部实验插件。

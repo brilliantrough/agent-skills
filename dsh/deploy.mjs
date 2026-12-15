@@ -232,7 +232,7 @@ function migrateEveryProvider(patch, path) {
   }
 }
 
-export async function deploy({ root, source, template: templatePath, magicContext, claudeMem }) {
+export async function deploy({ root, source, template: templatePath, mcp, sharedRuntime, magicContext, claudeMem }) {
   root = resolve(root); source = resolve(source);
   const runtime = join(root, "runtime");
   const home = process.env.DSH_HOME ?? join(root, "home");
@@ -255,10 +255,14 @@ export async function deploy({ root, source, template: templatePath, magicContex
     const copyOptions = { recursive: true, filter: async (src) => !src.split(/[\\/]/).some((part) => ["node_modules", ".git"].includes(part)) };
     // 暂存整树替换会退役已删除的 output-store；历史 context-output 文件不在 runtime 内，保持不动。
     for (const dir of ["dsh", "context-rewrite", "image-gen"]) await cp(join(source, dir), join(stageBundle, dir), copyOptions);
+    const extensions = ["./image-gen.ts"];
+    if (!sharedRuntime) {
+      extensions.unshift("./later.ts");
+      await cp(join(source, "pi/extensions/later.ts"), join(stageBundle, "dsh/pi/later.ts"));
+    }
     await writeChanged(join(stageBundle, "dsh/pi/package.json"), JSON.stringify({
-      name: "agent-skills-dsh-pi-extensions", private: true, pi: { extensions: ["./later.ts", "./image-gen.ts"] },
+      name: "agent-skills-dsh-pi-extensions", private: true, pi: { extensions },
     }, null, 2) + "\n");
-    await writeChanged(join(stageBundle, "dsh/pi/later.ts"), await readFile(join(source, "pi/extensions/later.ts"), "utf8"));
     await writeChanged(join(stageBundle, "dsh/pi/image-gen.ts"), await readFile(join(source, "pi/extensions/image-gen.ts"), "utf8"));
     const manifest = await json(join(source, "dsh/runtime.package.json"));
     manifest.dependencies.yaml = "2.8.1";
@@ -359,6 +363,7 @@ export async function deploy({ root, source, template: templatePath, magicContex
     const savedProviders = savedLlm?.config?.providers ?? {};
     const refs = {};
     const template = await json(templatePath);
+    const servers = mcp ? await json(mcp) : {};
     template.push({ id: "magic-context-dsh", config: { registerCompactionEngine: false, memory: {}, dataDir: join(home, "magic-context") } });
     let watchUpdate;
     if (claudeMem) {
@@ -461,6 +466,13 @@ export async function deploy({ root, source, template: templatePath, magicContex
       // deprecated: dsh-gemini-catalog-rc2；确认旧 gemini-newapi 已迁移后可删除重命名段。
       migrateEveryProvider(current, patchPath);
       const result = merge(current, additions);
+      for (const [serverName, spec] of Object.entries(servers)) {
+        const id = 'agent-skills-mcp-' + serverName;
+        const existing = row => row.id === id || [serverName, ...(serverName === 'web' ? ['mcphub-web'] : [])].includes(row.config?.serverName);
+        if (current.some(row => existing(row) || row.insert?.some?.(existing))) continue;
+        const config = { serverName, transport: spec.url ? 'streamable-http' : 'stdio', ...spec };
+        result.push({ insert: [{ id, name: '@deepseek-ai/dsh-mcp-client', config }] });
+      }
       migrateEveryProvider(result, patchPath);
       // 宿主按 id 逐行覆盖且 config 整块替换，同 id 多行只有最后一行生效；校验就按这个有效值来。
       const effective = new Map();
@@ -473,7 +485,7 @@ export async function deploy({ root, source, template: templatePath, magicContex
         ] });
       }
       // 这一层只收集，不做判定：后面的 home 层可能整块覆盖，提前拒绝会误杀合法配置。
-      for (const [route, config] of Object.entries(effective.get("llm-pi-ai")?.providers ?? {})) {
+      for (const config of Object.values(effective.get("llm-pi-ai")?.providers ?? {})) {
         if (!object(config)) continue;
         const env = config.apiKeyEnv;
         if (typeof env !== "string" || !refName.test(env)) continue;
@@ -591,7 +603,6 @@ export async function deploy({ root, source, template: templatePath, magicContex
         // loader `if (this.options.group) return false`），因此 group: 1 与 group: true 等价。
         const isGroupFlag = (row) => Boolean(row?.group);
         const ownDisabled = (row, who) => (isGroupFlag(row) ? false : evalDisabled(row, who));
-        const inheritedDisabled = (row, who) => evalDisabled(row, who);
         // 官方 ensureId 用 `if (!options.id)` 只为 falsy 分配新 id，但 patch 合成与 EntryGroup.update
         // 的 `Object.fromEntries([o.id, o])` 会把 ""、0、false 当作显式 key 去重（实测：两行同 falsy id
         // 只挂载最后一条并获得新 id）。只有 undefined／null 才是真正互不覆盖的匿名条目。
@@ -1130,7 +1141,7 @@ export async function deploy({ root, source, template: templatePath, magicContex
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { root: { type: "string" }, source: { type: "string" }, template: { type: "string" }, magicContext: { type: "string" }, claudeMem: { type: "string" }, yes: { type: "boolean" } } });
+  const { values } = parseArgs({ options: { root: { type: "string" }, source: { type: "string" }, template: { type: "string" }, mcp: { type: "string" }, sharedRuntime: { type: "boolean" }, magicContext: { type: "string" }, claudeMem: { type: "string" }, yes: { type: "boolean" } } });
   for (const key of ["root", "source", "template"]) if (!values[key]) throw new Error(`缺少 --${key}`);
   await deploy(values);
 }

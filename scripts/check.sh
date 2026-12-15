@@ -562,7 +562,16 @@ if [ "$WITH_TESTS" = 1 ]; then
   else why=""; fi
   t_case tests/sim-opencode-config.sh "$why" bash tests/sim-opencode-config.sh "$PWD"
 
-  if no_node; then why="缺 node"; else why=""; fi
+  if no_node; then why="缺 node"
+  else
+    why=""
+    for dep in @modelcontextprotocol/server @modelcontextprotocol/node zod; do
+      why="$(dep_reason "../agent-runtime/node_modules/$dep")"
+      [ -z "$why" ] || break
+    done
+  fi
+  t_case tests/agent-runtime.mjs "$why" node --experimental-strip-types tests/agent-runtime.mjs
+
   if no_node; then why="缺 node"; else why=""; fi
   t_case tests/opencode-agent-bus.mjs "$why" node tests/opencode-agent-bus.mjs
   t_case tests/opencode-later.mjs "$why" node tests/opencode-later.mjs

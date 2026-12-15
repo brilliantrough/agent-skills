@@ -1120,7 +1120,7 @@ except FileNotFoundError:
 except Exception as e:
     print(f'image-gen: {cfg} 不是有效 JSON({e}),未改动'); sys.exit(0)
 if not isinstance(cur, dict):
-    cur = {}
+    print(f'image-gen: {cfg} 不是 JSON 对象，未改动'); sys.exit(0)
 det_base = det_key = ''
 try:
     for p in json.load(open(models, encoding='utf-8')).get('providers', {}).values():
@@ -1134,7 +1134,8 @@ if not (base and api_key):
     print(f'image-gen: 未配置(画图为可选项);需要时写 {cfg} 或设 PI_IMAGE_GEN_API_KEY')
     sys.exit(0)
 new = dict(cur); new.setdefault('model', DEFAULT_MODEL)
-new['base_url'] = base.rstrip('/'); new['api_key'] = api_key
+new['base_url'] = base if ok(cur.get('base_url')) else base.rstrip('/')
+new['api_key'] = api_key
 if new == cur:
     print('image-gen: 已配置,保留本机值'); sys.exit(0)
 os.makedirs(os.path.dirname(cfg), exist_ok=True)
@@ -1568,8 +1569,18 @@ def load(p):
 def deep_merge(base, over, layered=False):  # layered：合并本机两个配置文件的有序规则。
     if isinstance(base, dict) and isinstance(over, dict):
         out = dict(base)
+        old_url = base.get('url') or base.get('serverUrl')
+        new_url = over.get('url') or over.get('serverUrl')
+        endpoint_entry = any(k in base or k in over for k in ('url', 'serverUrl'))
+        endpoint_changed = layered and endpoint_entry and any(k in over for k in ('url', 'serverUrl')) and old_url != new_url
+        if endpoint_changed:
+            # 地址改变后不沿用低优先级 headers。
+            out.pop('headers', None)
         for k, v in over.items():
-            if layered and k in ('permissions', 'policies') and isinstance(base.get(k), list) and isinstance(v, list):
+            # MCP 请求头绑定整张端点配置，不能跨 JSON 层拼接。
+            if layered and endpoint_entry and k == 'headers':
+                out[k] = v
+            elif layered and k in ('permissions', 'policies') and isinstance(base.get(k), list) and isinstance(v, list):
                 out[k] = base[k] + v
             elif k in ('plugin', 'plugins') and isinstance(base.get(k), list) and isinstance(v, list):
                 out[k] = base[k] + [entry for entry in v if entry not in base[k]]
@@ -1577,6 +1588,17 @@ def deep_merge(base, over, layered=False):  # layered：合并本机两个配置
                 out[k] = deep_merge(base.get(k), v, layered) if k in base else v
         return out
     return over
+
+# OpenCode RemoteConfig 的字段名为 url；serverUrl 是迁移别名。
+def normalize_mcp_urls(config):
+    mcp = config.get('mcp')
+    if not isinstance(mcp, dict):
+        return
+    entries = list(mcp.get('servers', {}).values()) if isinstance(mcp.get('servers'), dict) else []
+    entries.extend(value for key, value in mcp.items() if key != 'servers')
+    for entry in entries:
+        if isinstance(entry, dict) and 'serverUrl' in entry:
+            entry.setdefault('url', entry.pop('serverUrl'))
 
 sensitive = re.compile(r'(api[_-]?key|secret|token|password|passwd|credential|bearer|auth|cookie|ingest|webhook|base[_-]?url|url|endpoint|host|(^|[._-])key$)', re.I)
 MANAGED_PROVIDERS = {'claude-newapi', 'codex-newapi', 'anthropic-newapi', 'gemini-newapi'}
@@ -1615,6 +1637,8 @@ def managed_value(local, template):
 tpl = json.load(open(tpl_p, encoding='utf-8'))
 
 live_json, live_jsonc = load(target_p), load(jsonc_p)
+normalize_mcp_urls(live_json)
+normalize_mcp_urls(live_jsonc)
 live = deep_merge(live_json, live_jsonc, layered=True)
 # 用户拒绝或已有顶层 compaction 时都不让模板覆盖；已有 prune 等设置原样保留。
 if sys.argv[7] != '1' or 'compaction' in live:

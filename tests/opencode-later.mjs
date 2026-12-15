@@ -7,6 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import laterPlugin from "../opencode/v2/later.js";
 import laterCli from "../opencode/v2/later-cli.js";
 
+process.env.XDG_DATA_HOME = join(tmpdir(), `opencode-later-local-${process.pid}`);
+
 // ---- 1. Automation 持久化后端 + options.codemode === false ----
 {
   const tools = new Map();
@@ -175,7 +177,7 @@ import laterCli from "../opencode/v2/later-cli.js";
   }
 }
 
-// ---- 3. TUI later-cli.js：同步 consume() + Enter 清框 + automation 与回退 ----
+// ---- 3. TUI later-cli.js：只有服务端确认未安装共享调度，才能操作旧后端 ----
 {
   for (const useAuto of [true, false]) {
     const bindings = [];
@@ -196,7 +198,14 @@ import laterCli from "../opencode/v2/later-cli.js";
       },
       renderer: { currentFocusedRenderable: input },
       keymap: { layer: (fn) => bindings.push(...fn().commands) },
+      data: { session: { get() {} } },
       client: {
+        rpc: () => ({
+          events: { on() {} },
+          runtime: async () => ({ installed: false }),
+          status: async () => ({ shared: false, rows: [] }),
+          cancelMemory: async () => [],
+        }),
         session: { prompt: async (arg) => prompted.push(arg) },
         ...(useAuto
           ? {
@@ -279,6 +288,31 @@ import laterCli from "../opencode/v2/later-cli.js";
     }
     cleanup();
   }
+}
+
+// 区分缺少 RPC、旧版服务端和响应不完整。
+for (const remote of [undefined, { status: async () => ({ rows: [] }) }, { runtime: async () => ({}) }]) {
+  let slash, snapshot;
+  const notices = [], calls = [];
+  const close = laterCli.setup({
+    client: {
+      rpc: remote && (() => ({ ...remote, events: { on() {} } })),
+      experimental: { automation: {
+        async create() { calls.push("create"); return { id: "wrong" }; },
+        async list() { calls.push("list"); return []; },
+      } },
+    },
+    data: { session: { get() {} } },
+    keymap: { layer(fn) { slash = fn().commands[0].run; } },
+    ui: { router: { current: () => ({ type: "session", sessionID: "ses_tui" }) }, toast: { show: x => notices.push(x) } },
+  }, read => { snapshot = read; });
+  try {
+    for (const input of ["1h 不应另排", "list", "cancel all"]) slash(input);
+    await new Promise(setImmediate);
+    assert.deepEqual(notices.map(x => x.variant), ["error", "error", "error"]);
+    await assert.rejects(snapshot("ses_tui"), /RPC/);
+    assert.deepEqual(calls, []);
+  } finally { close(); }
 }
 
 // ---- 4. 真实错误不得静默回退内存定时器 + v2/index.js 联合装配仅注册单个 direct later ----

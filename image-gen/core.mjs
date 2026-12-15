@@ -1,4 +1,4 @@
-// 文生图/图生图共用核心：Pi、DSH(pi2dsh)、OpenCode 三个宿主只做薄适配。
+// 文生图/图生图共用核心：原生插件与 stdio MCP 只做薄适配。
 // 接口形状来自实调 api.pezayo.com /v1/images/generations 与 /v1/images/edits。
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -29,9 +29,9 @@ export const configPath = () => CONFIG;
 
 // 首次运行从 Pi 的模型表挑一个 OpenAI 协议 provider(图像接口是 OpenAI 形状),
 // 挑不到就留空,由调用方报错让用户填。刚从模板落地还没填 key 的 provider 不算。
+const filled = v => typeof v === "string" && v.trim() !== "" && !/^\s*<[^>]+>\s*$/.test(v);
 async function detect() {
   const empty = { base_url: "", api_key: "", model: DEFAULT_MODEL };
-  const filled = (v) => typeof v === "string" && v.trim() !== "" && !/^\s*<[^>]+>\s*$/.test(v);
   try {
     const { providers = {} } = JSON.parse(await readFile(modelsPath(), "utf8"));
     const entry = Object.values(providers).find((p) => filled(p?.apiKey) && filled(p?.baseUrl) && /^openai/.test(p.api ?? ""));
@@ -43,8 +43,7 @@ async function detect() {
 
 async function writeConfig(config) {
   await mkdir(dirname(CONFIG), { recursive: true });
-  await writeFile(CONFIG, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
-  return CONFIG;
+  await writeFile(CONFIG, JSON.stringify(config, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 }
 
 export async function loadConfig() {
@@ -52,16 +51,14 @@ export async function loadConfig() {
   try {
     file = JSON.parse(await readFile(CONFIG, "utf8"));
   } catch (error) {
-    if (error.code !== "ENOENT") throw new Error(`${CONFIG} 不是有效 JSON：${error.message}`);
+    if (error.code !== "ENOENT") throw new Error(`${CONFIG} 无法读取或不是有效 JSON`);
+    file = await detect();
+    await writeConfig(file);
   }
-  if (file?.base_url && file?.api_key) return { ...DEFAULTS, ...file };
-  const detected = await detect();
-  if (!detected.base_url) {
-    await writeConfig(detected);
+  if (!filled(file?.base_url) || !filled(file?.api_key)) {
     throw new Error(`缺少图像接口凭据：填写 ${CONFIG} 的 base_url 与 api_key（可选 model，默认 ${DEFAULT_MODEL}）`);
   }
-  await writeConfig(detected);
-  return { ...DEFAULTS, ...detected };
+  return { ...DEFAULTS, ...file };
 }
 
 // 参考图走 multipart /images/edits，字段名 image[] 与官方接口一致。

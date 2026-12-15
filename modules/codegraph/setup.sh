@@ -2,7 +2,7 @@
 # module: codegraph
 # desc: 代码知识图谱 CLI + MCP 注册（需 codegraph init 才有索引）
 # default: Y
-# hosts: pi,opencode,codex,antigravity
+# hosts: pi,opencode,codex,dsh,claude,antigravity
 #
 # CLI 本体宿主无关；MCP 注册按宿主分开：opencode 写 opencode.json（配置根与 opencode-setup.sh 一致：
 # OPENCODE_CONFIG_DIR > XDG_CONFIG_HOME/opencode > ~/.config/opencode），codex 用 codex mcp add，
@@ -174,21 +174,24 @@ print(f'updated: mcp.codegraph -> {p}')
 PY
     ;;
   codex)
-    if codex mcp list 2>/dev/null | grep -qE '^codegraph([[:space:]:]|$)'; then
+    [ "${AGENT_SKILLS_NO_CONFIG_WRITE:-0}" != 1 ] || exit 0
+    listing="$(codex mcp list)" || { echo 'ERROR: 无法核对 Codex MCP 配置，未写入' >&2; exit 1; }
+    if grep -qE '^codegraph([[:space:]:]|$)' <<< "$listing"; then
       echo "unchanged: codex MCP codegraph 已存在"
       exit 0
     fi
     echo "== 注册 codex MCP =="
     codex mcp add codegraph -- "$(native "$cg")" serve --mcp || { echo "WARN: CodeGraph MCP 注册失败" >&2; exit 1; }
     ;;
-  antigravity)
+  claude|antigravity)
     if [ "${AGENT_SKILLS_NO_CONFIG_WRITE:-0}" = 1 ]; then
       echo "跳过: 本次计划未写入配置，不登记 codegraph MCP 条目（CLI 已就绪，可重跑 setup 或手工添加）"
       exit 0
     fi
     here="$(cd "$(dirname "$0")/../.." && pwd)"
-    python3 "$(native "$here/scripts/migrate-agents-tail.py")" --antigravity-mcp
+    python3 "$(native "$here/scripts/migrate-agents-tail.py")" --base-mcp "$HOST"
     ;;
+  cli|dsh) ;;
   *)
     echo "MCP 条目由该宿主的配置模板提供，这里只装 CLI"
     ;;

@@ -1051,6 +1051,17 @@ def main():
         saved_mcp_bytes = mcp_cfg.read_bytes()
         proc3 = sync("--antigravity-mcp", HOME=str(mcp_home), PATH=str(mcp_bin), MCPHUB_HOST="override.example.test")
         assert proc3.returncode == 0 and mcp_cfg.read_bytes() == saved_mcp_bytes
+        runtime_env = {"HOME": str(mcp_home), "PATH": str(mcp_bin), "AGENT_RUNTIME_NODE": str(node_bin),
+                       "AGENT_RUNTIME_STDIO": str(ROOT / "agent-runtime/stdio.mjs")}
+        assert sync("--antigravity-mcp", **runtime_env).returncode == 0
+        registered = json.loads(mcp_cfg.read_text(encoding="utf-8"))["mcpServers"]
+        entry = registered.pop("agent_runtime")
+        assert registered == parsed_mcp2["mcpServers"]
+        assert entry["args"] == [runtime_env["AGENT_RUNTIME_STDIO"], "antigravity"]
+        assert entry["tools"]["runtime_wait"] == {"background": "always", "eager": True}
+        saved = mcp_cfg.read_bytes()
+        runtime_env["AGENT_RUNTIME_STDIO"] = str(mem_script)
+        assert sync("--antigravity-mcp", **runtime_env).returncode != 0 and mcp_cfg.read_bytes() == saved
         mcp_cfg.write_text("{broken", encoding="utf-8")
         assert sync("--antigravity-mcp", HOME=str(mcp_home), PATH=str(mcp_bin)).returncode != 0
         assert mcp_cfg.read_text(encoding="utf-8") == "{broken"
@@ -1133,6 +1144,9 @@ def main():
         # 8) staged Pi 包：从本地树复制运行资产，npm 只在首次/lock 变化时运行，候选树零依赖写入。
         for name in ("pi", "context-rewrite", "image-gen", "gpu-watch"):
             (repo / name).mkdir()
+        (repo / "agent-runtime").mkdir()
+        for name in ("client", "control", "security", "paths"):
+            shutil.copy2(ROOT / f"agent-runtime/{name}.mjs", repo / "agent-runtime")
         (repo / "pi/extensions/ui").mkdir(parents=True)
         (repo / "pi/extensions/ui/index.ts").write_text("export {};\n", encoding="utf-8")
         link_probe = tmp / "link-dev-types.sh"
@@ -1192,6 +1206,7 @@ def main():
         staged = subprocess.run(["bash", str(prepare)], capture_output=True, text=True, env=env, check=False)
         assert staged.returncode == 0, staged.stdout + staged.stderr
         assert (vendor / "node_modules/acp-kernel").is_dir()
+        assert (vendor / "agent-runtime/client.mjs").is_file()
         assert not (repo / "node_modules").exists(), "候选工作树被写入依赖"
         assert len(npm_log.read_text(encoding="utf-8").splitlines()) == 1, "lock 未变时不应重复 npm ci"
         assert not list((tmp / "pi-agent/vendor").glob("agent-skills.bak-*")), "同内容重跑不应制造备份"

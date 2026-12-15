@@ -108,13 +108,13 @@ need_node=0; need_bun=0; need_uv=0
 for h in ${hosts[@]+"${hosts[@]}"}; do
   case "$h" in
     opencode|pi|dsh|codex) need_node=1; need_bun=1; need_uv=1 ;;
-    antigravity) need_node=1 ;;
+    claude|antigravity) need_node=1 ;;
   esac
 done
 [ "$SKILLS_EXTERNAL" = skip ] || need_node=1
 case " ${groups[*]} " in *' ppt '*) need_node=1 ;; esac
 case ",$shared_modules," in
-  *,light-science,*|*,playwright-cli,*|*,billion-context,*) need_node=1 ;;
+  *,agent-runtime,*|*,light-science,*|*,playwright-cli,*|*,billion-context,*) need_node=1 ;;
 esac
 case ",$shared_modules," in
   *,strictdoc,*) need_uv=1 ;;
@@ -151,11 +151,20 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
   echo "== $host 专用配置 =="
   case "$host" in claude|antigravity) python3 "$root/scripts/migrate-agents-tail.py" --retire-context-mode "$host" ;; esac
   case "$host" in
-    claude)
-      if [ "${AGENTS_TAIL:-1}" = 1 ]; then python3 "$root/scripts/migrate-agents-tail.py" --sync-host claude; fi ;;
-    antigravity)
-      if [ "${AGENTS_TAIL:-1}" = 1 ]; then python3 "$root/scripts/migrate-agents-tail.py" --sync-host antigravity; fi
-      python3 "$root/scripts/migrate-agents-tail.py" --antigravity-mcp ;;
+    claude|antigravity)
+      if [ "${AGENTS_TAIL:-1}" = 1 ]; then python3 "$root/scripts/migrate-agents-tail.py" --sync-host "$host"; fi
+      if [ "${AGENT_SKILLS_NO_CONFIG_WRITE:-0}" != 1 ] && ! command -v codegraph >/dev/null && [ ! -x "$HOME/.local/bin/codegraph$BIN_EXT" ]; then
+        bash "$root/modules/codegraph/setup.sh" --host cli
+      fi
+      if [ "$host" = claude ]; then
+        python3 "$root/scripts/migrate-agents-tail.py" --base-mcp claude
+        continue
+      fi
+      # 选装共享调度时由模块在部署成功后一次合并基础项与收件工具。
+      case ",$shared_modules," in
+        *,agent-runtime,*) ;;
+        *) python3 "$root/scripts/migrate-agents-tail.py" --antigravity-mcp ;;
+      esac ;;
     *) case "$host" in opencode) prefix=OC ;; pi) prefix=PI ;; dsh) prefix=DSH ;; codex) prefix=CODEX ;; esac
        AGENT_SKILLS_HOST_ONLY=1 AGENT_SKILLS_HOST_PREFIX="$prefix" AGENT_SKILLS_SHARED_MODULES="$shared_modules" \
          AGENT_SKILLS_MEM_RESTART=0 \

@@ -48,6 +48,8 @@ bash scripts/verify-subagents.sh --apply   # 调用现有 setup，集中确认�
 
 **工作流路由条目**由 `tests/setup-preflight.py` 的 `check_multi_agent_auto_trigger()` 提供并已接入统一门禁：公共规则在实质独立线索出现时主动加载 `multi-agent`；无合格分支或 skill 缺失时实现保持单会话。`quick-do` 保持单会话实现，但允许标准档的独立功能复核。条目检查标准档默认、轻量档显式选择及高风险不得降级的公共指引，并在隔离 HOME 运行真实 `inject_agents_md`，确认 OpenCode 和 Pi 收到完整公共块。`tests/source-bench.py` 另用真实 `skills-sync.sh` 检查 `unslop-changes` 与 `project-rules-setup` 随 base 安装；后者的分层路由和 checker／测试文件组织也有契约断言。该回归还锁定会话压缩工具分工：Pi/OpenCode 保留 Magic Context；DSH 保留现有适配。Billion Context 可为其他支持的宿主提供会话级压缩／检索，按宿主文档选择启动器或插件入口；每个 host/session 只使用一个会话压缩器。这些只验证分发和文本契约，不验证模型执行。
 
+`check_base_mcp_routes()` 检查 Web 请求头只跟随原地址、Claude 的 `mcphub-web` 不重复登记、Codex 保留 TOML 注释。`check_retired_mcp()` 检查分步移除旧 MCP 时保留未选宿主和自装条目。`check_ponytail_hosts_install()` 覆盖 Claude Code 与 agy 的选择和重复安装。
+
 **Billion Context 安装模块**由 `check_billion_context_module()` 覆盖，并由统一入口回归验证：模块默认关闭，显式选中后安装一次全局 `bili`，只给本轮选中的 Claude Code 注册原生集成；Pi/OpenCode/DSH 保留 Magic Context，Codex 需用 `bili codex` 才会压缩，其他支持的客户端只提示对应启动器。还验证新模块触发 Node 前置、CLI 已有时不重复安装、插件失败向上传递。
 
 **档位真实模型验收**只在获得模型调用授权时进行，不进离线门禁。隔离项目和 HOME，使用待验公共规则、Skill 和真实 Reviewer；凭据只通过受控环境变量传入，不写临时文件或日志。关闭子进程 stdin（如 `stdin=subprocess.DEVNULL`），并核对宿主入库的实际用户消息与预期提示完全一致，避免启动脚本混入提示。用相同的小型开发任务对照默认与显式轻量档：前者检查实现后单独审视并清理授权差异、主 Agent 验证、加载 `verification` 及 Reviewer 完成；审视后无需改动也可。后者检查低风险任务由主 Agent 验证且未委派；另用安全边界修复（如不可信路径或权限校验）检查轻量档仍委派，以及只读任务不启动开发流程。两档均核对真实保护和基线外用户改动。记录宿主、模型、工具轨迹和结果；单次成功不保证稳定，超时或只启动未完成不能算复核通过。
@@ -151,8 +153,10 @@ Pi UI 同时服务终端日常开发（TUI）与 T3 Code（`pi --mode rpc`），
 
 ### `later` 与 `gpu-watch` 持久化条目
 
+- 共享调度：`npm ci --prefix agent-runtime` 后由 `node --experimental-strip-types tests/agent-runtime.mjs`（并接入 `bash scripts/check.sh --with-tests`）驱动真实 MCP Streamable HTTP 服务与生产 Pi/OpenCode inbox adapter；使用临时数据目录、动态 loopback 端口和一次性项目目录，核对 bearer/Host/Origin 校验、later MCP 工具、服务重启后的到期恢复、Pi `followUp`、OpenCode `queue`、投递失败后的 release 重试与成功后的 ack。GPU Watch 使用真实子进程探针，验证双项目及同项目多会话隔离、规则重读、服务重启、空卡去重、探针改动拦截和停止。另起真实 stdio 子进程，模拟三端身份，验证 Codex 线程、Claude Code 切会话拒收、agy 顶层后台收件和确认，并通过本地图片接口检查 MCP 回图和落盘。`tests/dsh-deploy.e2e.mjs` 使用隔离宿主依赖验证 DSH 两种提醒路径和三份 profile。自动回归不启动真实客户端或 GPU；Windows 明确 SKIP。实机验收时在各端排一条带唯一标记的提醒，核对原会话的第二轮回复和收件箱；agy 要用交互界面挂 `runtime_wait`。
+
 - `node --experimental-strip-types tests/pi-later.mjs`：用假的 `ExtensionAPI` 驱动真实 `pi/extensions/later.ts`，核对 `later` 工具与 `/later` 命令的灵活时长解析（`35 minutes`、`1h30m` 等）、32 位上限校验、工具调用期间刷新状态栏并在触发/清理时清除、`sendUserMessage(..., { deliverAs: "followUp" })` 到点注入、`session_shutdown` 清理内存定时器且保留落盘，以及 `session_start` 恢复未到期与补发已到期排程。
-- `node tests/opencode-later.mjs`：驱动真实 `opencode/v2/later.js` 与 `opencode/v2/later-cli.js`，核对 `options.codemode === false` 直调注册、启用 `experimental.automation` 时按会话隔离的创建/查询/按 id 与 `all` 删除（参数 `automationID`）、禁用时回退进程内 `setTimeout` 并显式标出内存态（`delivery: "queue"`、上限拒绝、错误日志与 `dispose()` 清理），以及 TUI `consume()` 同步返回与 Enter 键清框逻辑；未连接真实 `opencode` 服务或 ACP 前端。
+- `node tests/opencode-later.mjs`：驱动真实 `opencode/v2/later.js` 与 `opencode/v2/later-cli.js`，核对 `options.codemode === false` 直调注册、启用 `experimental.automation` 时按会话隔离的创建/查询/按 id 与 `all` 删除（参数 `automationID`）、禁用时回退进程内 `setTimeout` 并显式标出内存态（`delivery: "queue"`、上限拒绝、错误日志与 `dispose()` 清理），以及 TUI `consume()` 同步返回与 Enter 键清框逻辑。RPC 缺失、版本不匹配或未返回后端标记时，排程、查询、取消和侧栏均不得操作旧后端。此项不连接真实 `opencode` 服务或 ACP 前端。
 - `node --experimental-strip-types tests/gpu-watch.mjs`：覆盖 `gpu-watch/core.mjs`（项目根发现与隔离、声明式卡过滤、NVIDIA CSV 解析、部分失败保留去重、自定义 JSON 探针契约、SHA-256 探针信任边界、`cwd`/环境变量透传、侧栏格式化）、`gpu-watch/cli.mjs`（`runOpenCodeTick` 透传项目目录）、`probe-template.py` 实跑、`pi/extensions/gpu-watch.ts`（`/gpu-watch` 含 `trust`、工具、TUI 状态栏/右栏、RPC 回执、跨重启恢复）与 `opencode/v2/gpu-watch.js` + `gpu-watch-cli.js`（`experimental.automation` 持久化、`trust` RPC、内存回退显式提示、TUI 侧栏与命令）。
 
 ## 功能复核与整理审查分开

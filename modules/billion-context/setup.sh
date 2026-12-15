@@ -95,7 +95,17 @@ for host in pi opencode dsh; do
   fi
 done
 if has_host antigravity; then
-  if command -v agy >/dev/null 2>&1; then
+  if [ "$IS_WIN" = 0 ] && [ "${AGENT_SKILLS_NO_CONFIG_WRITE:-0}" != 1 ]; then
+    src="$(dirname "$0")/bili-agy.sh"
+    dest="$HOME/.local/bin/bili-agy"
+    mkdir -p "$(dirname "$dest")"
+    if [ -L "$dest" ] || { [ -e "$dest" ] && ! grep -qx '# agent-skills: bili-agy' "$dest"; }; then
+      echo "ERROR: 保留已有 $dest，请核对同名入口" >&2
+      exit 1
+    fi
+    if ! cmp -s "$src" "$dest" || [ ! -x "$dest" ]; then install -m 755 "$src" "$dest"; fi
+    echo "Antigravity 压缩会话：$dest（bili antigravity，沿用当前终端的 HTTP 代理，需安装 agy）"
+  elif command -v agy >/dev/null 2>&1; then
     echo "Antigravity 压缩会话请使用：bili antigravity"
   else
     echo "Antigravity 可用启动入口：bili antigravity（需先安装 agy CLI）"

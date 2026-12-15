@@ -195,37 +195,53 @@ def load_jsonc(path):
 
 def merge_dict(base, over):
     out = dict(base)
+    old_url = base.get('url') or base.get('serverUrl')
+    new_url = over.get('url') or over.get('serverUrl')
+    endpoint_entry = any(k in base or k in over for k in ('url', 'serverUrl'))
+    endpoint_changed = endpoint_entry and any(k in over for k in ('url', 'serverUrl')) and old_url != new_url
+    if endpoint_changed:
+        # 地址改变后只沿用高优先级层显式提供的请求头和地址别名。
+        out.pop('headers', None)
+        for key in ('url', 'serverUrl'):
+            if key not in over:
+                out.pop(key, None)
     for k, v in over.items():
-        out[k] = merge_dict(out[k], v) if isinstance(out.get(k), dict) and isinstance(v, dict) else v
+        # MCP 请求头绑定整张端点配置，不能跨 JSON 层拼接。
+        if endpoint_entry and k == 'headers':
+            out[k] = v
+        else:
+            out[k] = merge_dict(out[k], v) if isinstance(out.get(k), dict) and isinstance(v, dict) else v
     return out
 
 
 def oc_mcp_entry(env, home, name):
     oc_dir = expand_home(env.get('OPENCODE_CONFIG_DIR') or Path(env.get('XDG_CONFIG_HOME') or home / '.config') / 'opencode', home)
     oc = merge_dict(load_jsonc(oc_dir / 'opencode.json'), load_jsonc(oc_dir / 'opencode.jsonc'))
-    mcp = oc.get('mcp') if isinstance(oc.get('mcp'), dict) else {}
-    servers = mcp.get('servers') if isinstance(mcp.get('servers'), dict) else {}
-    entry = servers.get(name) if isinstance(servers.get(name), dict) else mcp.get(name)
+    mcp = oc['mcp'] if isinstance(oc.get('mcp'), dict) else {}
+    servers = mcp['servers'] if isinstance(mcp.get('servers'), dict) else {}
+    entry = servers[name] if isinstance(servers.get(name), dict) else mcp.get(name)
     return entry if isinstance(entry, dict) else None
 
 
 def discover_web_mcp(env, home):
     raw_host = (env.get('MCPHUB_HOST') or '').strip().rstrip('/')
+    override = None
     if usable_str(raw_host):
         if re.match(r'^https?://', raw_host):
             url = raw_host + '/mcp/web' if re.match(r'^https?://[^/]+$', raw_host) else raw_host
         else:
             url = f'https://{raw_host}/mcp/web'
-        return url, None
+        override = url
     pi_dir = expand_home(env.get('PI_CODING_AGENT_DIR') or home / '.pi/agent', home)
     pi_servers = load_jsonc(pi_dir / 'mcp.json').get('mcpServers')
     pi_web = pi_servers.get('web') if isinstance(pi_servers, dict) else None
     for candidate in (pi_web, oc_mcp_entry(env, home, 'web')):
         if isinstance(candidate, dict):
-            url = candidate.get('url') or candidate.get('serverUrl')
-            if usable_str(url) and re.match(r'^https?://', url.strip()):
+            url = candidate.get('url') or candidate.get('serverUrl') or ''
+            # 请求头只跟随原服务，不能把密钥转给另一个地址。
+            if usable_str(url) and re.match(r'^https?://', url.strip()) and (not override or override == url.strip()):
                 return url.strip(), clean_headers(candidate.get('headers'))
-    return None, None
+    return override, None
 
 
 def discover_node_bin(env, home):
@@ -431,48 +447,91 @@ def retire_context_mode(host):
         print('已退役共享 Context Mode MCP，备份：', backup)
 
 
-def antigravity_mcp():
+def codex_mcp(path, raw, additions):
+    # Codex 入口已要求 Python 3.11；保留用户的注释和其他表。
+    import tomllib
+    source = raw.decode('utf-8')
+    config = tomllib.loads(source)
+    existing = config.get('mcp_servers', {})
+    if not isinstance(existing, dict):
+        raise TypeError('mcp_servers 应为 TOML 表')
+    for name, entry in additions.items():
+        if name in existing or (name == 'web' and 'mcphub-web' in existing):
+            continue
+        source += f'\n[mcp_servers.{name}]\n'
+        for key, value in entry.items():
+            if key == 'headers':
+                fields = ', '.join(f'{json.dumps(k, ensure_ascii=False)} = {json.dumps(v, ensure_ascii=False)}' for k, v in value.items())
+                source += f'http_headers = {{ {fields} }}\n'
+            else:
+                source += f'{key} = {json.dumps(value, ensure_ascii=False)}\n'
+    tomllib.loads(source)
+    save_mcp(path, raw, source.encode())
+
+
+def base_servers(host, env, home):
+    additions = {}
+    url, headers = discover_web_mcp(env, home)
+    if url:
+        additions['web'] = {'url': url}
+        if headers:
+            additions['web']['headers'] = headers
+    else:
+        print('提示：未发现 Web MCP 地址，保留本机配置；可设置 MCPHUB_HOST 后重跑。', file=sys.stderr)
+    if host != 'codex' and env.get('AGENT_SKILLS_SKIP_CODEGRAPH') != '1':
+        command, args = discover_codegraph_cmd(env, home)
+        if command:
+            additions['codegraph'] = {'command': command, 'args': args}
+    return additions
+
+
+def sync_mcp(host):
     env = os.environ
     home = Path(env.get('HOME') or Path.home())
-    p = home / '.gemini/config/mcp_config.json'
-    backups = Path(env.get('XDG_DATA_HOME') or home / '.local/share') / 'agent-skills/.backups'
+    if env.get('AGENT_SKILLS_NO_CONFIG_WRITE') == '1':
+        return 0
     try:
+        additions = base_servers(host, env, home)
+        if host == 'dsh':
+            print(json.dumps(additions))
+            return 0
+        if host == 'codex':
+            path = expand_home(env.get('CODEX_HOME') or home / '.codex', home) / 'config.toml'
+            codex_mcp(path, read_target(path), additions)
+            return 0
+        agy = host == 'antigravity'
+        p = home / '.gemini/config/mcp_config.json' if agy else expand_home(env.get('CLAUDE_CONFIG_DIR') or home, home) / '.claude.json'
         raw = read_target(p)
         config = json.loads(raw) if raw.strip() else {}
         if not isinstance(config, dict) or not isinstance(config.get('mcpServers', {}), dict):
             raise ValueError('需要含 mcpServers 对象的 JSON 配置')
         orig_servers = config.get('mcpServers')
         servers = dict(orig_servers or {})
+        for name, entry in additions.items():
+            if name == 'web' and 'mcphub-web' in servers:
+                continue
+            if name not in servers:
+                if not agy:
+                    entry['type'] = 'http' if 'url' in entry else 'stdio'
+                servers[name] = entry
+            elif name == 'web' and isinstance(servers[name], dict):
+                current = servers[name]
+                key = 'serverUrl' if 'serverUrl' in current and 'url' not in current else 'url'
+                if 'command' not in current and not usable_str(current.get(key)):
+                    merged = {**entry, **current, key: entry['url']}
+                    # 空地址不能证明旧请求头适用于新端点。
+                    merged.pop('headers', None)
+                    if 'headers' in entry:
+                        merged['headers'] = entry['headers']
+                    if key != 'url':
+                        merged.pop('url', None)
+                    if not agy:
+                        merged['type'] = 'http'
+                    servers[name] = merged
 
-        # 1. web (Streamable HTTP；沿用宿主默认懒加载，保留已有有效 URL 与 stdio 桥接)
-        cur_web = servers.get('web')
-        if cur_web is None or isinstance(cur_web, dict):
-            cur_url = (cur_web or {}).get('url') or (cur_web or {}).get('serverUrl')
-            if not usable_str(cur_url) and (not cur_web or 'command' not in cur_web):
-                url, headers = discover_web_mcp(env, home)
-                if url:
-                    entry = dict(cur_web or {})
-                    key = 'serverUrl' if 'serverUrl' in entry and 'url' not in entry else 'url'
-                    entry[key] = url
-                    if headers and 'headers' not in entry:
-                        entry['headers'] = headers
-                    servers['web'] = entry
-
-        # 2. codegraph (stdio)
-        cur_cg = servers.get('codegraph')
-        if cur_cg is None or (isinstance(cur_cg, dict) and 'url' not in cur_cg and 'serverUrl' not in cur_cg
-                              and str(cur_cg.get('type', '')).lower() != 'remote'
-                              and (not usable_str(cur_cg.get('command')) or cur_cg.get('args') in (None, ['serve', '--mcp']))):
-            cg_cmd, cg_args = discover_codegraph_cmd(env, home)
-            if cg_cmd:
-                entry = dict(cur_cg or {})
-                entry['command'] = cg_cmd
-                entry['args'] = cg_args
-                servers['codegraph'] = entry
-
-        # 3. claude-mem MCP 检索端 (stdio；不写 Antigravity hooks，保留非 thedotmack 自定义条目)
+        # claude-mem MCP 检索端 (stdio；不写 Antigravity hooks，保留非 thedotmack 自定义条目)
         cur_mem = servers.get('claude-mem')
-        if is_managed_claude_mem(cur_mem):
+        if agy and is_managed_claude_mem(cur_mem):
             mem_cmd, mem_args = discover_claude_mem_cmd(env, home)
             if mem_cmd:
                 entry = dict(cur_mem or {})
@@ -480,28 +539,33 @@ def antigravity_mcp():
                 entry['args'] = mem_args
                 servers['claude-mem'] = entry
 
+        runtime = env.get('AGENT_RUNTIME_STDIO')
+        if agy and runtime:
+            node = env.get('AGENT_RUNTIME_NODE')
+            if not node or not os.access(node, os.X_OK) or not Path(runtime).is_file():
+                raise ValueError('agent-runtime 或 Node.js 不可用')
+            entry = {
+                'command': node, 'args': [runtime, 'antigravity'], 'timeoutSeconds': -1,
+                'tools': {'runtime_wait': {'background': 'always', 'eager': True}},
+            }
+            if 'agent_runtime' in servers and servers['agent_runtime'] != entry:
+                raise ValueError('保留已有 agent_runtime，请核对同名 MCP 配置')
+            servers['agent_runtime'] = entry
+
         if not servers:
             return 0
-        if isinstance(orig_servers, dict) and servers == orig_servers:
-            if os.name != 'nt' and p.is_file():
+        if servers != orig_servers:
+            config['mcpServers'] = servers
+            save_mcp(p, raw, (json.dumps(config, ensure_ascii=False, indent=2) + '\n').encode())
+        if agy:
+            if os.name != 'nt':
                 p.chmod(0o600)
-            print(f'Antigravity: MCP 配置已同步 ({", ".join(servers)}) → {p}')
+            backups = Path(env.get('XDG_DATA_HOME') or home / '.local/share') / 'agent-skills/.backups'
             bridge_t3_antigravity_mcp(home, p, backups)
-            return 0
-        config['mcpServers'] = servers
-        new_bytes = (json.dumps(config, ensure_ascii=False, indent=2) + '\n').encode()
-        if raw.strip():
-            backups.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(prefix='antigravity-mcp_config.json.bak-', dir=backups, delete=False) as f:
-                f.write(raw)
-        replace(p, new_bytes)
-        if os.name != 'nt':
-            p.chmod(0o600)
-        print(f'Antigravity: 已更新 MCP 配置 ({", ".join(servers)}) → {p}')
-        bridge_t3_antigravity_mcp(home, p, backups)
+        print(f'{host}: MCP 配置已同步 → {p}')
         return 0
-    except (OSError, ValueError) as e:
-        print(f'WARN: {p}: {e}', file=sys.stderr)
+    except (OSError, ValueError, TypeError, ImportError) as e:
+        print(f'ERROR: {host} MCP 配置失败，检查配置格式与文件权限（{type(e).__name__}）', file=sys.stderr)
         return 1
 
 
@@ -542,6 +606,7 @@ def main():
     parser.add_argument('--sync-global', action='store_true', help='同步本账号已配置宿主')
     parser.add_argument('--sync-host', choices=HOSTS, help='只同步指定宿主的用户级公共块（目录不存在也创建）')
     parser.add_argument('--antigravity-skills', action='store_true', help='清理旧 skills.json 中重复的共享 Skill 目录条目')
+    parser.add_argument('--base-mcp', choices=('codex', 'claude', 'dsh', 'antigravity'))
     parser.add_argument('--antigravity-mcp', action='store_true', help='同步 Antigravity 基础 MCP 配置并桥接 T3 隔离目录')
     parser.add_argument('--apply', action='store_true', help='确认项目不再需要随仓分发公共块，备份后移除')
     parser.add_argument('--retire-context-mode', choices=('codex', 'claude', 'antigravity'))
@@ -555,6 +620,10 @@ def main():
         except (OSError, ValueError, TypeError, ImportError, AttributeError) as e:
             print(f'ERROR: {args.retire_context_mode} 退役失败，请核对配置与权限（{type(e).__name__}）', file=sys.stderr)
             return 1
+    if args.base_mcp:
+        if args.projects or args.apply or args.sync_global or args.sync_host or args.antigravity_skills or args.antigravity_mcp:
+            parser.error('--base-mcp 须单独使用')
+        return sync_mcp(args.base_mcp)
     if args.antigravity_skills:
         if args.projects or args.apply or args.sync_global or args.sync_host or args.antigravity_mcp:
             parser.error('--antigravity-skills 须单独使用')
@@ -562,7 +631,7 @@ def main():
     if args.antigravity_mcp:
         if args.projects or args.apply or args.sync_global or args.sync_host:
             parser.error('--antigravity-mcp 须单独使用')
-        return antigravity_mcp()
+        return sync_mcp('antigravity')
     if args.sync_host and (args.sync_global or args.apply or args.projects):
         parser.error('--sync-host 须与 --sync-global、--apply 和项目目录分开使用')
     if not args.sync_host and (args.sync_global == bool(args.projects) or (args.sync_global and args.apply)):

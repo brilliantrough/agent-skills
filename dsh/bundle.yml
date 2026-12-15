@@ -5,6 +5,8 @@
       name: agent-skills-dsh
     - id: agent-skills-agent-bus
       name: agent-skills-dsh/agent-bus
+    - id: agent-skills-runtime
+      name: agent-skills-dsh/runtime
     - id: agent-skills-reviewer
       name: '@deepseek-ai/dsh-agent-preset'
       config:

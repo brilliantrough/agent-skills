@@ -1,66 +1,13 @@
-export const MAX_DELAY_MS = 2_147_483_647;
+import { callOpenCodeRuntimeTool } from "./runtime-adapter.js";
+import { isRuntimeInstalled } from "../../agent-runtime/client.mjs";
+
+import { MAX_DELAY_MS, dur, formatLaterMessage, hhmm, parseDelay } from "../../agent-runtime/messages.mjs";
+export { MAX_DELAY_MS, dur, formatLaterMessage, hhmm, parseDelay };
 export const NAME_PREFIX = "later:";
-
-const UNIT = {
-  s: 1000, sec: 1000, secs: 1000, second: 1000, seconds: 1000,
-  m: 60_000, min: 60_000, mins: 60_000, minute: 60_000, minutes: 60_000,
-  h: 3_600_000, hr: 3_600_000, hrs: 3_600_000, hour: 3_600_000, hours: 3_600_000,
-  d: 86_400_000, day: 86_400_000, days: 86_400_000,
-};
-
-export const hhmm = (t) => new Date(t).toTimeString().slice(0, 5);
-
-export const dur = (ms) => {
-  const safe = Math.max(0, ms);
-  if (safe < 60_000) return `${Math.round(safe / 1000)}s`;
-  const h = Math.floor(safe / 3_600_000);
-  const m = Math.round((safe % 3_600_000) / 60_000);
-  return h ? `${h}h${m}m` : `${m}m`;
-};
-
-export function parseDelay(raw) {
-  if (typeof raw !== "string") return undefined;
-  const s = raw.trim().toLowerCase();
-  if (!s) return undefined;
-  let pos = 0;
-  let total = 0;
-  let matched = 0;
-  for (const m of s.matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)\s*/g)) {
-    if (m.index !== pos) return undefined;
-    const unit = UNIT[m[2]];
-    if (!unit) return undefined;
-    total += Number(m[1]) * unit;
-    pos = m.index + m[0].length;
-    matched++;
-  }
-  if (pos !== s.length || matched === 0) return undefined;
-  const ms = Math.round(total);
-  return Number.isFinite(ms) && ms > 0 ? ms : undefined;
-}
 
 export const singleLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 export const buildName = (text) => `${NAME_PREFIX} ${singleLine(text).slice(0, 60)}`;
 export const isLaterAutomation = (item) => typeof item?.name === "string" && item.name.startsWith(NAME_PREFIX);
-
-function formatIsoMinute(ts = Date.now()) {
-  const d = new Date(ts);
-  const pad = (n) => String(n).padStart(2, "0");
-  const offsetMin = -d.getTimezoneOffset();
-  const sign = offsetMin >= 0 ? "+" : "-";
-  const abs = Math.abs(offsetMin);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
-}
-
-export function formatLaterMessage({ text, scheduledBy = "unknown", scheduledAt = Date.now(), delayMs }) {
-  const delayNote = typeof delayMs === "number" && delayMs > 0 ? ` (delay: ${dur(delayMs)})` : "";
-  return [
-    "[plugin-message] source: later",
-    `Scheduled-By: ${scheduledBy} · Scheduled-At: ${formatIsoMinute(scheduledAt)}${delayNote}`,
-    "Note: 此条消息由 later 插件按预设时间自动注入，并非用户此刻手动输入；请结合当前会话最新状态判断是否仍需执行，勿盲从过期前提。",
-    "",
-    text,
-  ].join("\n");
-}
 
 export function stripPluginEnvelope(text) {
   const s = String(text ?? "");
@@ -202,6 +149,7 @@ export const laterStatusRpc = {
   id: "agent-skills-later",
   methods: {
     status: { input: sessionInput, output: { type: "object" } },
+    runtime: { input: { ...sessionInput, properties: { ...sessionInput.properties, input: { type: "object" } } }, output: { type: "object" } },
     cancelMemory: { input: sessionInput, output: { type: "array", items: { type: "string" } } },
   },
   events: { changed: { schema: sessionInput } },
@@ -213,10 +161,31 @@ export default {
     const jobs = new Map();
     let nextId = 1;
     const last = new Map();
+    const shared = isRuntimeInstalled();
+    async function runShared(sessionID, input, source) {
+      const params = { ...input };
+      if (params.action === "cancel" && typeof params.id === "string" && /^#?\d+$/.test(params.id)) {
+        params.id = Number(params.id.replace(/^#/, ""));
+      }
+      if (!params.action || params.action === "schedule") params.scheduledBy = source;
+      const result = await callOpenCodeRuntimeTool(ctx, "later", params, sessionID);
+      if (params.action !== "list") changed(sessionID, params.action === "cancel" ? "已取消" : "已排程");
+      return result;
+    }
+
     const rpc = await ctx.rpc?.register(laterStatusRpc, {
+      async runtime({ sessionID, input }) {
+        if (!shared) return { installed: false };
+        return { installed: true, ...await runShared(sessionID, input, "user") };
+      },
       async status({ sessionID }) {
+        if (shared) {
+          const result = await runShared(sessionID, { action: "list" });
+          const jobs = result.details.jobs;
+          return { shared: true, nativeDue: jobs[0]?.at ?? null, rows: jobs.map((job) => ({ id: String(job.id), at: job.at, preview: singleLine(job.prompt).slice(0, 60) })), last: last.get(sessionID) ?? null };
+        }
         // Native automation is already included by the TUI; only process-local jobs are missing there.
-        return { rows: await listLater({ jobs, sessionID }), last: last.get(sessionID) ?? null };
+        return { shared: false, rows: await listLater({ jobs, sessionID }), last: last.get(sessionID) ?? null };
       },
       async cancelMemory({ sessionID }) {
         const ids = await cancelLater({ jobs, sessionID, all: true });
@@ -253,7 +222,7 @@ export default {
           "Schedule a prompt to be sent back to THIS session after a delay, as a real user message " +
           "(fires immediately if idle, queued until the current turn finishes if busy). " +
           "Call this directly on the current session (do not invoke from a temporary subagent expecting to wake the parent). " +
-          "Persists via OpenCode native automation when enabled (survives 60m idle eviction and restart); otherwise falls back to process-local timers. " +
+          "Persists through the shared runtime when installed, otherwise OpenCode native automation when available (then process-local timers). " +
           "Note: OpenCode's native /goal does not pause for later timers alone. " +
           "Actions: schedule (default, needs delay+prompt), list, cancel (needs id or all=true).",
         input: {
@@ -268,6 +237,10 @@ export default {
           additionalProperties: false,
         },
         async execute(args, c) {
+          if (shared) {
+            const result = await runShared(c.sessionID, args, "agent");
+            return { content: result.content, metadata: result.details };
+          }
           const action = args?.action ?? "schedule";
           const auto = ctx.experimental?.automation;
 

@@ -232,13 +232,13 @@ def check_module_selection():
         subprocess.run(["bash", str(runner), "--host", "pi", "--selected", "\n".join(selected)],
                        env=env, capture_output=True, text=True, check=True)
         assert log.read_text().splitlines() == ["alpha", "beta"]
-        (modules / 'alpha/setup.sh').write_text('# hosts: pi,opencode,dsh\nexit 23\n')
+        (modules / 'alpha/setup.sh').write_text('# hosts: pi,opencode,dsh,codex\nexit 23\n')
         env.update(AGENT_SKILLS_HOST_ONLY='1', _AMOD=str(runner), MODULE_RUN=str(runner),
                    PLAN_MOD_PATH=str(runner), PLAN_WRITE_CFG='0', MODULE_SELECTION='alpha', PLAN_MODULES='alpha')
         for host, start in [('pi', 'if [ -n "${_AMOD:-}" ]; then'), ('opencode', 'if [ -n "$MODULE_RUN" ] &&'),
-                            ('dsh', 'if [[ -f "$PLAN_MOD_PATH" ]]; then')]:
+                            ('dsh', 'if [[ -f "$PLAN_MOD_PATH" ]]; then'), ('codex', 'if [ -f "$PLAN_MOD_PATH" ]; then')]:
             text = (ROOT / f'{host}-setup.sh').read_text()
-            block = text[text.rindex(start):].split('\nfi\n', 1)[0] + '\nfi\necho completed\n'
+            block = 'warn() { echo "$*" >&2; }\n' + text[text.rindex(start):].split('\nfi\n', 1)[0] + '\nfi\necho completed\n'
             p = subprocess.run(['bash', '-c', block], env=env, capture_output=True, text=True)
             assert p.returncode == 1 and 'completed' not in p.stdout and 'alpha' in p.stderr, (host, p.stderr)
     print("模块选择：--select 零安装，--selected 按名单顺序执行")
@@ -776,6 +776,123 @@ printf 'NAMES:%s\\n' "${{names[*]}}"
     print("外部依赖：skip/core/full 过滤正确；通用 update 非交互且不删除未选项")
 
 
+def check_base_mcp_routes():
+    with tempfile.TemporaryDirectory(prefix="setup-base-mcp-") as td:
+        home = pathlib.Path(td)
+        bindir = home / ".local/bin"
+        bindir.mkdir(parents=True)
+        codegraph = bindir / "codegraph"
+        codegraph.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        codegraph.chmod(0o755)
+        pi = home / ".pi/agent/mcp.json"
+        pi.parent.mkdir(parents=True)
+        pi.write_text(json.dumps({"mcpServers": {"web": {"url": "https://web.example/mcp", "headers": {"X-Suite": "preserve"}}}}))
+        env = agents_env(home, PATH=f"{bindir}:{os.environ['PATH']}", MCPHUB_HOST="", AGENT_SKILLS_NO_CONFIG_WRITE="0")
+        script = ROOT / "scripts/migrate-agents-tail.py"
+        codex = home / ".codex/config.toml"
+        codex.parent.mkdir(parents=True)
+        codex.write_text('# preserve this comment\n[mcp_servers.custom]\ncommand = "kept"\n')
+
+        def run(host, **extra):
+            return subprocess.run([sys.executable, script, "--base-mcp", host], env=env | extra,
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+        # A URL in the higher-priority OpenCode JSONC layer must not inherit headers from JSON.
+        oc = home / ".config/opencode"
+        oc.mkdir(parents=True)
+        (oc / "opencode.json").write_text(json.dumps({"mcp": {"servers": {"web": {
+            "url": "https://old.example/mcp/web", "headers": {"Authorization": "DUMMY_OLD"},
+        }}}}))
+        (oc / "opencode.jsonc").write_text('{"mcp":{"servers":{"web":{"url":"https://new.example/mcp/web"}}}}')
+        result = run("dsh", OPENCODE_CONFIG_DIR=str(oc), PI_CODING_AGENT_DIR=str(home / ".pi/no-web"))
+        assert result.returncode == 0, result.stdout + result.stderr
+        web = json.loads(result.stdout)["web"]
+        assert web == {"url": "https://new.example/mcp/web"}, web
+
+        (oc / "opencode.jsonc").write_text('{"mcp":{"servers":{"web":{"serverUrl":"https://alias.example/mcp/web"}}}}')
+        result = run("dsh", OPENCODE_CONFIG_DIR=str(oc), PI_CODING_AGENT_DIR=str(home / ".pi/no-web"))
+        assert result.returncode == 0, result.stdout + result.stderr
+        web = json.loads(result.stdout)["web"]
+        assert web == {"url": "https://alias.example/mcp/web"}, web
+
+        (oc / "opencode.jsonc").write_text(json.dumps({"mcp": {"servers": {"web": {
+            "serverUrl": "https://new.example/mcp/web", "headers": {"Authorization": "DUMMY_NEW"},
+        }}}}))
+        result = run("dsh", OPENCODE_CONFIG_DIR=str(oc), PI_CODING_AGENT_DIR=str(home / ".pi/no-web"))
+        assert result.returncode == 0, result.stdout + result.stderr
+        web = json.loads(result.stdout)["web"]
+        assert web == {"url": "https://new.example/mcp/web", "headers": {"Authorization": "DUMMY_NEW"}}, web
+
+        (oc / "opencode.jsonc").write_text('{"mcp":{"servers":{"web":{"serverUrl":"https://old.example/mcp/web"}}}}')
+        result = run("dsh", OPENCODE_CONFIG_DIR=str(oc), PI_CODING_AGENT_DIR=str(home / ".pi/no-web"))
+        assert result.returncode == 0, result.stdout + result.stderr
+        web = json.loads(result.stdout)["web"]
+        assert web == {"url": "https://old.example/mcp/web", "headers": {"Authorization": "DUMMY_OLD"}}, web
+
+        (oc / "opencode.jsonc").write_text(json.dumps({"mcp": {"servers": {"web": {
+            "serverUrl": "https://old.example/mcp/web", "headers": {"X-High": "DUMMY_HIGH"},
+        }}}}))
+        result = run("dsh", OPENCODE_CONFIG_DIR=str(oc), PI_CODING_AGENT_DIR=str(home / ".pi/no-web"))
+        assert result.returncode == 0, result.stdout + result.stderr
+        web = json.loads(result.stdout)["web"]
+        assert web == {"url": "https://old.example/mcp/web", "headers": {"X-High": "DUMMY_HIGH"}}, web
+
+        first = run("codex", MCPHUB_HOST="https://web.example/mcp")
+        assert first.returncode == 0, first.stdout + first.stderr
+        toml = codex.read_text()
+        import tomllib
+        assert "# preserve this comment" in toml
+        assert tomllib.loads(toml)["mcp_servers"]["web"]["http_headers"] == {"X-Suite": "preserve"}
+        assert "mcp_servers.custom" in toml and 'command = "kept"' in toml
+        assert run("codex", CODEX_HOME=str(codex.parent)).returncode == 0 and codex.read_text() == toml
+
+        claude = home / ".claude.json"
+        claude.write_text(json.dumps({"mcpServers": {"web": {}}}))
+        result = run("claude")
+        assert result.returncode == 0, result.stdout + result.stderr
+        web = json.loads(claude.read_text())["mcpServers"]["web"]
+        assert web == {"type": "http", "url": "https://web.example/mcp", "headers": {"X-Suite": "preserve"}}, web
+
+        claude.write_text(json.dumps({"mcpServers": {"web": {
+            "url": "", "headers": {"Authorization": "DUMMY_OLD"},
+        }}}))
+        result = run("claude", MCPHUB_HOST="https://new.example/mcp")
+        assert result.returncode == 0, result.stdout + result.stderr
+        web = json.loads(claude.read_text())["mcpServers"]["web"]
+        assert web == {"type": "http", "url": "https://new.example/mcp"}, web
+
+        claude.write_text(json.dumps({"mcpServers": {"web": {
+            "url": "", "headers": {"Authorization": "DUMMY_OLD"},
+        }}}))
+        result = run("claude", MCPHUB_HOST="https://web.example/mcp")
+        assert result.returncode == 0, result.stdout + result.stderr
+        web = json.loads(claude.read_text())["mcpServers"]["web"]
+        assert web == {"type": "http", "url": "https://web.example/mcp",
+                       "headers": {"X-Suite": "preserve"}}, web
+
+        claude.write_text(json.dumps({"mcpServers": {"mcphub-web": {"type": "http", "url": "https://web.example/mcp", "headers": {"X-Suite": "preserve"}}, "custom": {"command": "kept"}}}))
+        result = run("claude")
+        assert result.returncode == 0, result.stdout + result.stderr
+        servers = json.loads(claude.read_text())["mcpServers"]
+        assert "web" not in servers and servers["mcphub-web"]["headers"] == {"X-Suite": "preserve"}
+        assert servers["custom"]["command"] == "kept" and servers["codegraph"]["command"] == str(codegraph)
+
+        agy = home / ".gemini/config/mcp_config.json"
+        agy.parent.mkdir(parents=True)
+        agy.write_text(json.dumps({"mcpServers": {"custom": {"command": "kept"}, "codegraph": {"url": "https://remote.example/mcp"}}}))
+        result = run("antigravity")
+        assert result.returncode == 0, result.stdout + result.stderr
+        servers = json.loads(agy.read_text())["mcpServers"]
+        assert servers["custom"]["command"] == "kept" and servers["codegraph"]["url"] == "https://remote.example/mcp"
+        assert servers["web"]["url"] == "https://web.example/mcp" and (agy.stat().st_mode & 0o777) == 0o600
+
+        assert json.loads(run("dsh", MCPHUB_HOST="other.example").stdout)["web"] == {"url": "https://other.example/mcp/web"}
+        result = run("dsh")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert json.loads(result.stdout)["web"]["headers"] == {"X-Suite": "preserve"}
+        assert json.loads(run("dsh", AGENT_SKILLS_SKIP_CODEGRAPH="1").stdout) == {"web": json.loads(result.stdout)["web"]}
+        print("OpenCode JSON/JSONC 地址变更丢弃旧请求头；Claude 空 Web 槽位补 HTTP 类型；其余宿主路由与重跑保留自定义项")
+
+
 def check_retired_mcp():
     import tomllib
     with tempfile.TemporaryDirectory(prefix="retired-mcp-") as td:
@@ -826,6 +943,79 @@ def check_retired_mcp():
         print("Codex、Claude、agy 退役：未选宿主、自装服务与 T3 独立配置保留，重跑幂等")
 
 
+def check_ponytail_hosts_install():
+    module = ROOT / "modules/ponytail-hosts/setup.sh"
+    source = module.read_text(encoding="utf-8")
+    assert "# default: N" in source and "# hosts: any" in source
+    with tempfile.TemporaryDirectory(prefix="setup-ponytail-hosts-") as td:
+        home = pathlib.Path(td)
+        bindir = home / "bin"
+        state = home / "state"
+        bindir.mkdir()
+        state.mkdir()
+        log = home / "calls.log"
+        claude = bindir / "claude"
+        claude.write_text('''#!/usr/bin/env bash
+set -euo pipefail
+printf 'claude %s\\n' "$*" >> "$PLUGIN_LOG"
+case "$*" in
+  "plugin list --json") if [ -f "$PLUGIN_STATE_DIR/claude.json" ]; then cat "$PLUGIN_STATE_DIR/claude.json"; else printf '[]\\n'; fi ;;
+  "plugin marketplace list --json") if [ -f "$PLUGIN_STATE_DIR/marketplaces.json" ]; then cat "$PLUGIN_STATE_DIR/marketplaces.json"; else printf '[]\\n'; fi ;;
+  "plugin marketplace add DietrichGebert/ponytail --scope user") printf '[{"name":"ponytail"}]\\n' > "$PLUGIN_STATE_DIR/marketplaces.json" ;;
+  "plugin install ponytail@ponytail --scope user -y") printf '[{"id":"ponytail@ponytail"}]\\n' > "$PLUGIN_STATE_DIR/claude.json" ;;
+  *) exit 2 ;;
+esac
+''', encoding="utf-8")
+        agy = bindir / "agy"
+        agy.write_text('''#!/usr/bin/env bash
+set -euo pipefail
+printf 'agy %s\\n' "$*" >> "$PLUGIN_LOG"
+case "$*" in
+  "plugin list --json") if [ -f "$PLUGIN_STATE_DIR/agy.json" ]; then cat "$PLUGIN_STATE_DIR/agy.json"; else printf '[]\\n'; fi ;;
+  "plugin install https://github.com/DietrichGebert/ponytail") printf '[{"name":"ponytail"}]\\n' > "$PLUGIN_STATE_DIR/agy.json" ;;
+  *) exit 2 ;;
+esac
+''', encoding="utf-8")
+        claude.chmod(0o755)
+        agy.chmod(0o755)
+        env = os.environ | {"HOME": str(home), "PATH": f"{bindir}:{os.environ['PATH']}",
+                            "PLUGIN_LOG": str(log), "PLUGIN_STATE_DIR": str(state)}
+
+        def run(selected):
+            result = subprocess.run(["bash", str(module)], env=env | {"AGENT_SKILLS_SELECTED_HOSTS": selected},
+                                    capture_output=True, text=True, check=False)
+            assert result.returncode == 0, result.stdout + result.stderr
+            return result
+
+        run("claude,antigravity")
+        assert log.read_text().splitlines() == [
+            "claude plugin list --json", "claude plugin marketplace list --json",
+            "claude plugin marketplace add DietrichGebert/ponytail --scope user",
+            "claude plugin install ponytail@ponytail --scope user -y",
+            "agy plugin list --json", "agy plugin install https://github.com/DietrichGebert/ponytail",
+        ]
+        log.unlink()
+        second = run("claude,antigravity")
+        assert log.read_text().splitlines() == ["claude plugin list --json", "agy plugin list --json"]
+        assert "unchanged: Claude Code Ponytail" in second.stdout and "unchanged: agy Ponytail" in second.stdout
+
+        log.unlink()
+        (state / "claude.json").unlink()
+        run("claude")
+        assert log.read_text().splitlines() == [
+            "claude plugin list --json", "claude plugin marketplace list --json",
+            "claude plugin install ponytail@ponytail --scope user -y",
+        ]
+        log.unlink()
+        run("pi,opencode,codex,dsh")
+        assert not log.exists(), "未选中宿主时不得触碰 Claude Code 或 agy"
+        (state / "agy.json").write_text("{bad-json")
+        bad = subprocess.run(["bash", module], env=env | {"AGENT_SKILLS_SELECTED_HOSTS": "antigravity"},
+                             capture_output=True, text=True, check=False)
+        assert bad.returncode != 0 and log.read_text().splitlines() == ["agy plugin list --json"]
+    print("Ponytail 宿主模块：Claude/agy 安装、重复运行与宿主选择均通过")
+
+
 def check_codex_codegraph_exact_name():
     text = (ROOT / "modules/codegraph/setup.sh").read_text(encoding="utf-8")
     match = re.search(r'  codex\)\n(.*?)\n    ;;', text, re.S)
@@ -847,7 +1037,7 @@ codex() {{
         subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True)
         assert log.read_text().splitlines() == ["codegraph"]
         log.unlink()
-        env["LIST_OUT"] = "codegraph: local"
+        env["LIST_OUT"] = "codegraph: remote"
         subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True)
         assert not log.exists(), "已有完整 codegraph 名称时不应重复注册"
     print("Codex CodeGraph：仅完整名称视为已登记，相似名称不误判")
@@ -1866,7 +2056,7 @@ fi
         known = ",".join(line.split()[0] for line in listed.splitlines() if line.strip())
         dsh_listed = subprocess.run(["bash", str(ROOT / "modules/run.sh"), "--host", "dsh", "--list"],
                                     capture_output=True, text=True, check=True).stdout
-        assert "codegraph" not in {line.split()[0] for line in dsh_listed.splitlines() if line.strip()}
+        assert "codegraph" in {line.split()[0] for line in dsh_listed.splitlines() if line.strip()}
         all_listed = subprocess.run(["bash", str(ROOT / "modules/run.sh"), "--list"],
                                     capture_output=True, text=True, check=True).stdout
         assert "codegraph" in {line.split()[0] for line in all_listed.splitlines() if line.strip()}
@@ -1973,6 +2163,7 @@ def check_unified_update():
         assert log.read_text().splitlines() == expected
         assert (home / '.gemini/AGENTS.md').is_file() and not (home / '.claude/CLAUDE.md').exists()
         assert (home / '.gemini/config/mcp_config.json').is_file()
+        assert not (home / '.claude.json').exists()
         assert (home / '.gemini/config/skills/demo-research/SKILL.md').read_text() == 'research'
         installed = home / '.agents/skills/demo-research/SKILL.md'
         assert installed.read_text() == 'research'
@@ -2038,6 +2229,7 @@ def check_unified_update():
             "module:opencode,pi,dsh,codex,claude,antigravity"]
         assert (home / ".claude/CLAUDE.md").is_file() and (home / ".claude/agents/verification-reviewer.md").is_file()
         assert (home / ".gemini/AGENTS.md").is_file()
+        assert json.loads((home / '.claude.json').read_text())["mcpServers"]["codegraph"]["args"] == ["serve", "--mcp"]
         log.unlink()
         uname_stub = bin_dir / "uname"
         uname_stub.write_text("#!/bin/sh\necho MINGW64_NT-10.0\n"); uname_stub.chmod(0o755)
@@ -2582,6 +2774,7 @@ def check_playwright_cli_module():
     listed = subprocess.run(["bash", str(ROOT / "modules/run.sh"), "--host", "common", "--list"],
                             capture_output=True, text=True, check=True).stdout
     rows = {line.split()[0]: line.split() for line in listed.splitlines() if line.strip()}
+    assert rows["agent-runtime"][1:3] == ["N", "any"], listed
     assert "playwright-cli" in rows, listed
     assert rows["playwright-cli"][1] == "N" and rows["playwright-cli"][2] == "any", rows["playwright-cli"]
     all_known = ",".join(sorted(rows))
@@ -2596,7 +2789,7 @@ def check_playwright_cli_module():
     import fcntl, pty, select, termios
     legacy_env = os.environ | {
         "AGENT_SKILLS_MODULE_SELECTION": "strictdoc",
-        "AGENT_SKILLS_MODULE_KNOWN": "agent-reach,billion-context,light-science,strictdoc",
+        "AGENT_SKILLS_MODULE_KNOWN": ",".join(sorted(set(rows) - {"playwright-cli"})),
     }
     legacy_auto = subprocess.run(
         ["bash", str(ROOT / "modules/run.sh"), "--host", "common", "--select", "--yes"],
@@ -2634,7 +2827,7 @@ def check_playwright_cli_module():
     assert pty_proc.wait(timeout=5) == 0, buf.decode("utf-8", "replace")
     prompt_text = buf.decode("utf-8", "replace")
     assert "playwright-cli" in prompt_text
-    for old_mod in ("agent-reach", "billion-context", "light-science", "strictdoc"):
+    for old_mod in set(rows) - {"playwright-cli"}:
         assert old_mod not in prompt_text, prompt_text
     assert pty_out.splitlines() == ["playwright-cli", "strictdoc"], pty_out
 
@@ -2689,7 +2882,7 @@ def check_playwright_cli_module():
         assert "https://fnm.vercel.app/install" not in curl_text, curl_text
         curl_log.unlink(missing_ok=True)
 
-        for selected_module in ("playwright-cli", "billion-context"):
+        for selected_module in ("playwright-cli", "billion-context", "agent-runtime"):
             curl_log.unlink(missing_ok=True)
             uh_pref.write_text(
                 f"SHARED_HOSTS=none\nSHARED_EXTERNAL=skip\nSHARED_MODULES={selected_module}\nSHARED_MODULES_KNOWN={all_known}\n",
@@ -2839,6 +3032,11 @@ if [ "$1" = install ] && [ "$2" = -g ]; then
 #!/usr/bin/env bash
 case "$1" in
   --version) echo '0.1.219';;
+  antigravity)
+    [[ "$2" = -- && "$*" != *proxy.example* ]] || exit 2
+    unset HTTP_PROXY HTTPS_PROXY NO_PROXY
+    shift 2
+    exec "$BILI_CLIENT_BIN" "$@";;
   plugin)
     case "$2" in
       list) cat "$BILI_TEST_STATUS";;
@@ -2881,6 +3079,15 @@ exit 2
         assert "bili gemini" in first.stdout and "bili copilot" in first.stdout
         assert "bili zed" in first.stdout and "bili hermes" in first.stdout
 
+        launcher = home / ".local/bin/bili-agy"
+        (bindir / "agy").write_text('#!/bin/sh\necho "$BILI_UPSTREAM_PROXY $HTTPS_PROXY $# $1"\n')
+        proxy = "http://proxy.example:8080"
+        launched = subprocess.run([launcher, "one argument"], check=True, capture_output=True, text=True,
+                                  env=env | {"PATH": f"{home}/npm-prefix/bin:{env['PATH']}",
+                                             "HTTPS_PROXY": proxy, "BILI_UPSTREAM_PROXY": ""})
+        assert launched.stdout.strip() == f"{proxy} {proxy} 1 one argument"
+        launcher.unlink()
+
         # 已有 Claude 集成不重装，Pi/OpenCode/DSH 仍使用 Magic Context。
         status_file.write_text("agent status version\nclaude installed (managed settings block + MCP) unknown\ncodex not installed\n",
                                encoding="utf-8")
@@ -2893,6 +3100,7 @@ exit 2
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20,
         )
         assert magic_only.returncode == 0, magic_only.stdout + magic_only.stderr
+        assert not launcher.exists(), "未选 agy 时不安装其启动器"
         assert npm_log.read_text(encoding="utf-8").splitlines() == ["prefix -g"] and not bili_log.exists()
         for host in ("pi", "opencode", "dsh"):
             assert f"保留 {host} 当前 Magic Context" in magic_only.stdout
@@ -2926,6 +3134,8 @@ def main():
     check_pi_magic_guard()
     check_context_mode_retirement()
     check_retired_mcp()
+    check_base_mcp_routes()
+    check_ponytail_hosts_install()
     check_codex_codegraph_exact_name()
     check_external_skip_filter()
     check_opencode_compaction_plan()

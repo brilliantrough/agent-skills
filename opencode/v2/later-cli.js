@@ -9,13 +9,17 @@ export default {
     const auto = () => ctx.client.experimental?.automation;
 
     const last = new Map();
-    const remote = mountSidebar && ctx.client.rpc?.(laterStatusRpc);
+    const remote = ctx.client.rpc?.(laterStatusRpc);
     const locationOf = (id) => ({ location: ctx.data.session.get(id)?.location });
+    // TUI 可能在另一台机器上，只有服务端能确认是否使用共享调度。
+    function isShared(value) {
+      if (typeof value !== "boolean") throw new Error("无法通过 RPC 确认排程后端，请检查服务端 later 插件");
+      return value;
+    }
     async function readQueue(sessionID) {
-      const [local, server] = await Promise.all([
-        laterSnapshot({ auto: auto(), jobs, sessionID }),
-        mountSidebar ? remote.status({ sessionID }, locationOf(sessionID)) : { rows: [] },
-      ]);
+      const server = await remote?.status?.({ sessionID }, locationOf(sessionID));
+      if (isShared(server?.shared)) return { rows: server.rows, recent: server.last, nativeDue: server.nativeDue };
+      const local = await laterSnapshot({ auto: auto(), jobs, sessionID });
       const rows = [...local.rows, ...server.rows.map(row => ({ ...row, id: `Agent ${row.id}` }))].sort((a, b) => a.at - b.at);
       const recent = [last.get(sessionID), server.last, local.last].filter(Boolean).sort((a, b) => b.at - a.at)[0];
       return { rows, recent, nativeDue: local.rows.find((row) => !row.id.startsWith("#"))?.at };
@@ -32,7 +36,7 @@ export default {
       ].join("\n") : "";
       return { text, nativeDue };
     });
-    const unsubscribe = remote?.events.on("changed", ({ data }) => sidebar.changed(data.sessionID));
+    const unsubscribe = remote?.events.on("changed", ({ data }) => sidebar?.changed(data.sessionID));
     function changed(sessionID, action) {
       last.set(sessionID, { at: Date.now(), action });
       sidebar?.changed(sessionID);
@@ -54,12 +58,21 @@ export default {
       void Promise.resolve().then(fn).catch((error) => toast(`later ${label}失败：${error?.message ?? error}`, "error"));
     }
 
+    async function shared(sessionID, input) {
+      const result = await remote?.runtime?.({ sessionID, input }, locationOf(sessionID));
+      if (!isShared(result?.installed)) return false;
+      toast(result.content);
+      sidebar?.changed(sessionID);
+      return true;
+    }
+
     function consume(text) {
       const trimmed = text.trim();
       if (/^\/?later\s+list$/i.test(trimmed)) {
         const route = ctx.ui.router.current();
         if (route.type !== "session") { toast("later：请先进入一个会话", "warning"); return true; }
         runAsync(async () => {
+          if (await shared(route.sessionID, { action: "list" })) return;
           const { rows } = await readQueue(route.sessionID);
           changed(route.sessionID, "手动查询");
           toast(rows.length ? rows.map((r) => `${r.id} ${new Date(r.at).toLocaleTimeString()}(${dur(r.at - Date.now())}后) ${r.preview}`).join("\n") : "later：没有待发送的排程");
@@ -75,7 +88,8 @@ export default {
         const all = arg.toLowerCase() === "all";
         runAsync(async () => {
           const sessionID = route.sessionID;
-          const serverIds = all && remote ? await remote.cancelMemory({ sessionID }, locationOf(sessionID)) : [];
+          if (await shared(sessionID, all ? { action: "cancel", all: true } : { action: "cancel", id: arg })) return;
+          const serverIds = all ? await remote.cancelMemory({ sessionID }, locationOf(sessionID)) : [];
           const cancelled = await cancelLater({ auto: auto(), jobs, sessionID, id: arg, all });
           cancelled.push(...serverIds.map(id => `Agent ${id}`));
           changed(route.sessionID, cancelled.length ? "手动已取消" : "手动取消未匹配");
@@ -92,6 +106,7 @@ export default {
       const route = ctx.ui.router.current();
       if (route.type !== "session") { toast("later：请先进入一个会话", "warning"); return true; }
       runAsync(async () => {
+        if (await shared(route.sessionID, { action: "schedule", delay: match[1], prompt })) return;
         const res = await scheduleLater({ auto: auto(), sessionID: route.sessionID, ms, text: prompt, scheduledBy: "user", scheduleMemory });
         changed(route.sessionID, res.backend === "memory" ? "手动已排程(内存)" : "手动已排程");
         const suffix = res.backend === "memory" ? "（内存态·重启不保留）" : "";

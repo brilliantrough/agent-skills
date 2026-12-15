@@ -331,7 +331,7 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 | [`exp-calibration`](skills/research/exp-calibration/SKILL.md) | 代理指标怎么信、快慢实现解耦等价、早停稳定性 | 竞争区间锚点标定、TOST／2×2 与 CRN 分辨阈值、三区《信任契约》与强制升格门禁 |
 | `kernel-worker` | 有界算子任务的薄委派入口 | 真实负载、数值/计量契约、资源隔离与结果交接；专业能力按需引用独立kernel-knowledge |
 | [`research-evidence`](skills/research/research-evidence/SKILL.md) | 文献检索／精读、引用查证、真实实验数据图 | 按既有工作区调用 literature-search／light-chart；保留来源、独立单位与版本，不启用上游目录／记忆／总控 |
-| [`gpu-idle-watch`](skills/research/gpu-idle-watch/SKILL.md) | 项目级 GPU/加速器空卡监测、NPU/PPU/Slurm 自定义探针 | 用户级插件按会话持久化、去重与回注，项目规则与探针落 `.agents/gpu-watch*`；隐式探针先验信任，任务结束即关闭 |
+| [`gpu-idle-watch`](skills/research/gpu-idle-watch/SKILL.md) | 项目级 GPU/加速器空卡监测、NPU/PPU/Slurm 自定义探针 | 项目规则与探针放在 `.agents/gpu-watch*`；可选[共享调度](modules/agent-runtime/README.md)，先信任探针，任务结束即关闭 |
 
 `exp-*` 同时保留主张—竞争解释—对照、独立单位与确认性分析边界，区分执行、质量核查和科学判断；[分析参考](skills/research/exp-workflow/references/evidence-interpretation.md)按问题取用，不新增台账。关键依据换版经 `save-mem` 标出受影响的结论、图件与待复核范围。
 
@@ -605,6 +605,7 @@ PS：上游 `install.ps1` / winget 面向零前提用户；本项目约定 Git B
 | claude-mem | 优先复用 `~/.claude/plugins/marketplaces/thedotmack` runtime；缺失/过旧时询问官方 `--ide codex-cli` 安装器 |
 | 本地记忆插件 | 注册 `claude-mem@claude-mem-local`，自带 MCP、skills、hooks |
 | Ponytail | 官方 `ponytail@ponytail`；Node 须在启动 Codex 的 PATH 中 |
+| Web | 从 `MCPHUB_HOST` 或本机 Pi、OpenCode 读取地址，保留已有 `web`／`mcphub-web`；切换地址不复制原请求头 |
 | CodeGraph | 由 `modules/codegraph` 处理：缺则装 CLI，以 `codex mcp add` 注册；保留现有 `mcp_servers.codegraph`，各项目运行 `codegraph init` |
 | skills | 共用同步器刷新 base（漂移先备份），按档位补装外部设计 skill（默认 `core`）、更新已登记第三方 |
 | Magic Context / notify | 不安装；不动原生压缩；缺 `ctx_*` 的记忆技能仅 best effort |
@@ -728,6 +729,8 @@ skills 重跑套件同步器即可；共享目录的更新也影响 OpenCode。c
 
 ### 画图 `image_gen`
 
+Pi、OpenCode V2、DSH 使用原生插件或桥接。Codex、Claude Code 与 agy 在 Linux/macOS 选装 [agent-runtime](modules/agent-runtime/README.md) 后，通过同一 stdio MCP 使用[生图核心](image-gen/README.md)。
+
 把调研结论、对比、流程画成图。Pi、DSH（经 pi2dsh）、OpenCode v2 共用 `image-gen/core.mjs`，只有薄适配层不同。详见 [`image-gen/README.md`](image-gen/README.md)。
 
 - 首次运行自动从 Pi 的 `models.json` 挑一个 OpenAI 协议 provider，写 `~/.local/share/agent-skills/image-gen.json`（`0600`）；填 `base_url`、`api_key`，可选 `model`／`output_dir`／`size`／`quality`
@@ -849,7 +852,8 @@ OpenCode setup 单独询问是否刷新 Magic Context，默认 Y；v2 兼容基�
 | `/later cancel <id/all>` | 取消排程 |
 
 - `sendUserMessage` + `deliverAs:followUp`：空闲即发，忙时排队等本轮结束
-- 排程仅存于当前 Pi 进程；退出、重启、切换会话即丢。挂机用 tmux 保持 Pi 常驻
+- 默认按会话保存排程，`/reload` 或重启后 `/resume` 原会话恢复，补发最近 7 天内到期的提醒。要准点执行，请保持 Pi 在线。
+- Linux/macOS 可在 `setup.sh` 中选装 [agent-runtime](modules/agent-runtime/README.md)，与 OpenCode V2、DSH、Codex、Claude Code 和 agy 共用 `later` 和 GPU Watch 后台服务。宿主退出后服务仍可采样和保存提醒，不会自行打开会话。
 
 ### goal：无人值守续跑
 
@@ -1097,8 +1101,8 @@ later 5h 查看当前实验的运行结果
 | `later cancel all` | 取消全部 |
 
 - **排程时不调模型**：TUI 拦截输入并清空；到点向目标会话提交用户消息
-- **两类计时器互相独立**：输入框排程由 TUI 管理；Agent 调用 `later` 工具的排程由服务端管理，各自查询和取消
-- **仅进程内有效**：对应进程退出／重启后丢失未触发排程；v2 关 TUI 不一定停止后台服务
+- 默认优先用 OpenCode 的 `experimental.automation` 持久化；不可用时，TUI 和服务端各用进程内定时器，对应进程退出后丢失。
+- 选装 [agent-runtime](modules/agent-runtime/README.md) 且服务端插件支持时，手动命令和工具共用原会话的排程。远程 TUI 由服务端接入，服务异常不回退到本地。
 
 输入框拦截必须走 TUI API；不能把 v1 server 的 `chat.message` 当成“不发模型”的拦截器。
 

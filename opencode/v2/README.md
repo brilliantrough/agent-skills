@@ -7,6 +7,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `index.js` | 注册 v2 服务端能力，并清理注册资源；Ponytail 由官方包原生加载 |
+| `runtime-adapter.js` | 选装 `agent-runtime` 时，按会话工作目录接收 `later` 和 GPU Watch 消息，核对目标后用 `delivery: "queue"` 投递。以下两项的原生调度仅在未安装时使用 |
 | `later.js` | 注册顶层直调 `later` 工具（`codemode: false`）；启用 `experimental.automation` 时持久化到当前会话，不可用时回退进程内定时器并明确标出内存态 |
 | `gpu-watch.js` | 注册顶层直调 `gpu_watch` 工具（`codemode: false`）；按当前项目 `.agents/gpu-watch*` 解析配置与探针并校验信任指纹，启用 `experimental.automation` 时经 `gpu-watch-runner.mjs` 跨重启持续监测空卡，不可用时退回内存定时并标出内存态 |
 | `request-affinity.js` | 会话级缓存键、sticky session 请求头 |
@@ -45,7 +46,7 @@ setup 将本套件旧入口移入 `$CFG/.agent-skills-backups/<时间戳>/`，�
 
 宿主升级前先停进程、备份，再升级二进制并运行 setup；会话数据库迁移由 OpenCode 正常启动完成。Magic Context 的共享库升级是另一项维护任务。
 
-启用 `experimental.automation` 时，`later` 工具与 TUI 共用按会话隔离的持久化排程（以 `later:` 前缀区分，跨 TUI 退出、60 分钟目录空闲驱逐与服务重启保留）；禁用或不可用时退回进程内 `setTimeout` 独立排程，失败时输出日志不再静默吞错。OpenCode 上游边界仍适用：原生 `/goal` 不会仅因 `later` 排程暂停等待；`opencode acp` 在空闲时退订消息流且实时流不推 `user_message_chunk`，需触发 `loadSession` 重放才能在 ACP 前端看到完整注入历史。
+TUI 通过服务端 RPC 确认排程后端。选装共享服务后，TUI 与工具共用排程；RPC 缺失、后端不明或服务异常时直接报错，不另建定时器。只有服务端明确未安装共享服务且启用 `experimental.automation` 时，`later` 工具与 TUI 共用按会话隔离的持久化排程（以 `later:` 前缀区分，跨 TUI 退出、60 分钟目录空闲驱逐与服务重启保留）；禁用或不可用时退回进程内 `setTimeout` 独立排程，失败时输出日志不再静默吞错。OpenCode 上游边界仍适用：原生 `/goal` 不会仅因 `later` 排程暂停等待；`opencode acp` 在空闲时退订消息流且实时流不推 `user_message_chunk`，需触发 `loadSession` 重放才能在 ACP 前端看到完整注入历史。
 
 ## 输出与会话
 

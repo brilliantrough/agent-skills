@@ -10,7 +10,7 @@
   "pi": {
     "extensions": [
       "pi/extensions/ui/index.ts",
-      "pi/extensions/later.ts",
+      "pi/extensions/runtime-adapter.ts",
       "pi/extensions/gpu-watch.ts",
       "pi/extensions/goal.ts",
       "pi/extensions/agent-bus.ts",

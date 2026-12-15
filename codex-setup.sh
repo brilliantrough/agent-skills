@@ -1190,7 +1190,8 @@ if [ "$PLAN_WRITE_CFG" = 1 ]; then
   python3 "$SOURCE_ROOT/scripts/migrate-agents-tail.py" --retire-context-mode codex || exit 1
 fi
 
-# ---- 4. CodeGraph 与其它可选能力统一由 modules/run.sh 处理(本脚本不再内联注册)----
+# ---- 4. Web 使用用户级 TOML，CodeGraph 仍遵循可选模块选择 ----
+python3 "$SOURCE_ROOT/scripts/migrate-agents-tail.py" --base-mcp codex || exit 1
 
 # ---- 5. skills:共用同步器刷新 base/research(漂移先备份)、补装外部设计依赖并更新第三方 ----
 # Codex 0.158.0 的插件不注册 agent roles；使用原生 agents TOML。
@@ -1262,7 +1263,7 @@ fi
 # 名单在计划阶段用 --select 一次问完,这里只执行已选项。
 if [ -f "$PLAN_MOD_PATH" ]; then
   bash "$PLAN_MOD_PATH" --host codex --repo "${AGENT_SKILLS_REPO:-brilliantrough/agent-skills}" \
-    --ref "${AGENT_SKILLS_REF:-main}" --selected "$PLAN_MODULES" || warn "模块安装未完全成功"
+    --ref "${AGENT_SKILLS_REF:-main}" --selected "$PLAN_MODULES" || { warn "模块安装未完全成功"; exit 1; }
 else
   warn "取不到 modules/run.sh,跳过可选模块"
 fi

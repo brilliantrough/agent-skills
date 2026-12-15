@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { isRuntimeInstalled } from "../../agent-runtime/client.mjs";
+import { callOpenCodeRuntimeTool, sessionDirectory } from "./runtime-adapter.js";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -178,6 +180,7 @@ export const gpuWatchStatusRpc = {
 export default {
   id: "agent-skills.gpu-watch",
   async setup(ctx, options = {}) {
+    const shared = isRuntimeInstalled();
     const memoryTimers = new Map();
     const recentlyStopped = new Set();
     const runners = options.runners;
@@ -194,6 +197,21 @@ export default {
     let rpc;
     function emitChanged(sessionID) {
       void rpc?.events.emit("changed", { sessionID }).catch(() => {});
+    }
+
+    async function runShared(action, { sessionID, target, probe, interval }) {
+      const { content, details } = await callOpenCodeRuntimeTool(ctx, TOOL, { action, target, probe, interval }, sessionID);
+      if (action === "check") return { text: content, ok: details.ok, idle: details.idle };
+      if (action === "status") {
+        const view = formatSidebar(details);
+        return {
+          text: content, record: details, nativeDue: details.nextDueAt ?? null,
+          sidebarText: view ? [view.title, ...view.rows].join("\n") : "",
+        };
+      }
+      emitChanged(sessionID);
+      return action === "start" ? { text: content, record: details, backend: "runtime" }
+        : { text: content, record: details, deleted: [] };
     }
 
     async function runMemoryTick(sessionID) {
@@ -243,6 +261,7 @@ export default {
     }
 
     async function start({ sessionID, target, probe, interval, source = "Agent ", trustExplicit = false }) {
+      if (shared) return runShared("start", { sessionID, target, probe, interval });
       const spec = resolveSpec({ cwd: ctx.location?.directory || "", target, probe, interval });
       const auto = ctx.experimental?.automation;
       if (auto?.create && spec.intervalMs < 60_000) {
@@ -341,6 +360,7 @@ export default {
     }
 
     async function stop({ sessionID, source = "Agent " }) {
+      if (shared) return runShared("stop", { sessionID });
       const auto = ctx.experimental?.automation;
       clearMemory(sessionID);
       const deleted = await deleteSessionAutomations(auto, sessionID);
@@ -366,6 +386,7 @@ export default {
     }
 
     async function check({ sessionID, target, probe }) {
+      if (shared) return runShared("check", { sessionID, target, probe });
       const cur = readWatch(watchKey("opencode", sessionID));
       const reuseCurrent = !target && !probe && cur?.active;
       const spec = reuseCurrent
@@ -390,6 +411,7 @@ export default {
     }
 
     async function status({ sessionID }) {
+      if (shared) return runShared("status", { sessionID });
       const snap = await watchSnapshot({
         auto: ctx.experimental?.automation,
         sessionID,
@@ -399,7 +421,7 @@ export default {
       return {
         text: formatStatusText(snap.record, { nextDueAt: snap.nativeDue, showBackend: true }),
         sidebarText: snap.view ? [snap.view.title, ...snap.view.rows].join("\n") : "",
-        nativeDue: snap.nativeDue,
+        nativeDue: snap.nativeDue ?? null,
         record: snap.record,
       };
     }
@@ -409,7 +431,7 @@ export default {
       start: (args) => start({ ...args, source: args.source ?? "手动", trustExplicit: Boolean(args.probe) }),
       stop: (args) => stop({ ...args, source: args.source ?? "手动" }),
       check,
-      trust: (args) => trustTarget({ cwd: ctx.location?.directory || "", target: args.target, probe: args.probe }),
+      trust: async (args) => trustTarget({ cwd: shared ? await sessionDirectory(ctx, args.sessionID) : ctx.location?.directory || "", target: args.target, probe: args.probe }),
     });
 
     const registration = await ctx.tool.transform((editor) => {
@@ -420,8 +442,8 @@ export default {
           "Monitor local or remote GPUs/accelerators and wake THIS session (delivery=queue) when a new idle card appears. " +
           "Built-in nvidia-smi supports local/SSH hosts; for project-specific rules, Ascend NPU, PPU or Slurm, " +
           "customize <projectRoot>/.agents/gpu-watch.json or <projectRoot>/.agents/gpu-watch/probe.py (or probes/<name>.py) outputting JSON {summary, idle:[{id,label}]}. " +
-          "Implicit project probes require /gpu-watch trust before first use. " +
-          "Persists across OpenCode service restarts via experimental.automation (falls back to memory timers with notice when unavailable). " +
+          "Project probes require /gpu-watch trust before first use; shared runtime checks explicit probes too. " +
+          "Uses the shared runtime when installed, otherwise experimental.automation or memory timers with notice. " +
           "Stop monitoring when waiting tasks finish. Actions: start, status, stop, check.",
         input: {
           type: "object",
@@ -438,7 +460,7 @@ export default {
           const action = args?.action;
           if (action === "status") {
             const res = await status({ sessionID: c.sessionID });
-            return { content: res.text, metadata: { active: Boolean(res.record?.active), backend: res.record?.backend } };
+            return { content: res.text, metadata: { active: Boolean(res.record?.active), backend: res.record?.backend ?? null } };
           }
           if (action === "stop") {
             const res = await stop({ sessionID: c.sessionID, source: "Agent " });
@@ -446,7 +468,7 @@ export default {
           }
           if (action === "check") {
             const res = await check({ sessionID: c.sessionID, target: args?.target, probe: args?.probe });
-            return { content: res.text, metadata: { ok: res.ok, idle: res.sample.idle.length } };
+            return { content: res.text, metadata: { ok: res.ok, idle: shared ? res.idle : res.sample.idle.length } };
           }
           if (action === "start") {
             const res = await start({

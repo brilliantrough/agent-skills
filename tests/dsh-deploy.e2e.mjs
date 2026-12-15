@@ -4,7 +4,7 @@
 // 注入后只读使用该隔离运行时的 node_modules，并把测试会改写的包复制成本地副本；不得指向 live runtime。
 import assert from "node:assert/strict";
 import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -84,8 +84,6 @@ async function snapshot(paths) {
   for (const path of paths) await walk(path);
   return rows.join("\n");
 }
-
-const digest = async (paths) => createHash("sha256").update(await snapshot(paths)).digest("hex");
 
 // 事务残留的判据：暂存目录、runtime 换位目录、被中断的临时／交换名（都带数字时间戳后缀）。
 // 不把 `.bak-` 算残留：成功写入会按设计保留备份；这些位置由快照逐字节比对覆盖。
@@ -319,14 +317,14 @@ hostCase("deploy：三 profile 部署的事务结果与幂等", async (box) => {
   assert.equal((await lstat(launcher)).mode & 0o777, 0o755, "启动器必须可执行");
   const credentials = join(box.env.DSH_HOME, ".credentials.yaml");
   assert.equal((await lstat(credentials)).mode & 0o777, 0o600, "凭据必须是 owner-only");
+  const written = await readFile(credentials, "utf8");
+  for (const [name, value] of Object.entries(KEYS)) assert.match(written, new RegExp(`${name}: ${value}`), `凭据缺 ${name}`);
   assert.ok(!existsSync(vendor));
   for (const profile of ["headless", "web", "tui"]) {
     const patch = await readFile(join(box.env.DSH_HOME, "profiles", profile, "cordis.patch.yml"), "utf8");
     assert.doesNotMatch(patch, /context-mode|context_mode/);
     assert.ok(patch.includes("/user/skills") && patch.includes("magic-context-dsh"));
   }
-  const written = await readFile(credentials, "utf8");
-  for (const [name, value] of Object.entries(KEYS)) assert.match(written, new RegExp(`${name}: ${value}`), `凭据缺 ${name}`);
   const headless = await readFile(join(box.env.DSH_HOME, "profiles/headless/cordis.patch.yml"), "utf8");
   assert.ok(!headless.includes("gemini-newapi"), "旧 Gemini 路由必须已迁移");
   assert.match(headless, /google:/);
@@ -347,7 +345,10 @@ hostCase("deploy：三 profile 部署的事务结果与幂等", async (box) => {
     const bundles = JSON.parse(await readFile(join(dir, "package.json"), "utf8")).dsh.profile.bundles;
     for (const name of ["pi2dsh", "agent-skills-dsh", "dsh-plugin-magic-context"]) assert.ok(bundles.includes(name), `${profile} 缺 ${name}`);
   }
-  assert.ok(existsSync(join(box.root, "runtime/bundle/dsh/pi/later.ts")), "bundle 资产未提交");
+  assert.ok(existsSync(join(box.root, "runtime/bundle/dsh/runtime.mjs")), "DSH 原生共享 runtime 适配器未部署");
+  const dshPiPackage = JSON.parse(await readFile(join(box.root, "runtime/bundle/dsh/pi/package.json"), "utf8"));
+  assert.deepEqual(dshPiPackage.pi.extensions, ["./later.ts", "./image-gen.ts"], "未选共享服务时必须保留原有 later");
+  assert.ok(existsSync(join(box.runtime, "bundle/dsh/pi/later.ts")));
   assert.equal(await readFile(join(box.root, "runtime", legacySnapshot), "utf8"), "legacy-snapshot\n", "受管目录内的旧快照必须保留在原路径");
   assert.equal((await lstat(join(box.root, "runtime", legacySnapshot))).mode & 0o777, 0o600, "旧快照权限必须保留");
   assert.equal(await readFile(join(box.root, "runtime", hiddenSnapshot), "utf8"), "hidden-snapshot\n", "隐藏目录内的旧快照也必须保留");
@@ -361,6 +362,67 @@ hostCase("deploy：三 profile 部署的事务结果与幂等", async (box) => {
   assert.equal(second.status, 0, `第二次部署失败：${second.stderr}`);
   assert.ok(!second.stdout.includes("依赖已更新"), "未变化却重装了依赖");
   assert.equal(await snapshot(watched), before, "重复部署必须幂等");
+});
+
+hostCase("DSH 共享适配：三端 MCP、排程和事件确认", async (box) => {
+  const mcp = join(box.tmp, "mcp.json");
+  await writeFile(mcp, JSON.stringify({ web: { url: "https://web.example/mcp", headers: { "X-Suite": "local" } },
+    codegraph: { command: "codegraph", args: ["serve", "--mcp"] } }));
+  box.args.push("--sharedRuntime", "--mcp", mcp);
+  for (let i = 0; i < 2; i++) {
+    const run = box.deploy();
+    assert.equal(run.status, 0, run.stderr);
+  }
+  for (const profile of ["headless", "web", "tui"]) {
+    const patch = await readFile(join(box.env.DSH_HOME, "profiles", profile, "cordis.patch.yml"), "utf8");
+    for (const server of ["web", "codegraph"]) assert.equal(patch.split(`serverName: ${server}`).length, 2);
+    assert.match(patch, /X-Suite: local/);
+  }
+  assert.ok(!existsSync(join(box.runtime, "bundle/dsh/pi/later.ts")));
+  const data = join(box.tmp, "data");
+  const runtime = join(data, "agent-skills/agent-runtime");
+  await mkdir(join(runtime, "lib"), { recursive: true });
+  await symlink(join(REPO, "gpu-watch"), join(runtime, "gpu-watch"));
+  await writeFile(join(runtime, "lib/client.mjs"), `
+export const calls = [];
+export let deliver;
+export function pollInbox(context, signal, send) { deliver = send; }
+export function callRuntimeTool(tool, input, context) { calls.push({tool, input, context}); return {content: tool}; }
+`);
+  const old = process.env.XDG_DATA_HOME;
+  process.env.XDG_DATA_HOME = data;
+  try {
+    const session = { id: randomUUID(), header: { cwd: box.tmp } };
+    let message;
+    const agent = { session, followup(m) { message = m; } };
+    const listeners = {}, tools = {}, commands = {};
+    const plugin = await import(pathToFileURL(join(box.runtime, "bundle/dsh/runtime.mjs")).href);
+    await plugin.apply({
+      agents: { list: () => [agent] },
+      tools: { register(tool) { tools[tool.name] = tool; } },
+      commands: { register(cmd) { commands[cmd.name] = cmd; } },
+      on(event, handler) { listeners[event] = handler; return () => { delete listeners[event]; }; },
+    });
+    const client = await import(pathToFileURL(join(runtime, "lib/client.mjs")).href);
+    const exec = { agent, signal: new AbortController().signal };
+    await commands.later.handler({ ...exec, rawInput: " 10m check" });
+    assert.equal(client.calls[0].input.scheduledBy, "user");
+    await tools.gpu_watch.execute({ action: "status" }, exec);
+    assert.deepEqual(client.calls[1].context, { host: "dsh", sessionID: session.id, projectRoot: await realpath(box.tmp) });
+    let confirmed = false;
+    const sent = client.deliver({ id: randomUUID(), text: "test" }).then(() => { confirmed = true; });
+    const event = { type: "user/message", data: message };
+    listeners["session/event"]({}, event);
+    listeners["session/event"](session, { ...event, data: { source: { kind: "user" } } });
+    await new Promise(done => setImmediate(done));
+    assert.equal(confirmed, false);
+    listeners["session/event"](session, event);
+    await sent;
+    listeners["agent/disposed"]({ agent });
+  } finally {
+    if (old === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = old;
+  }
 });
 
 hostCase("deploy：快照冲突在配置预置前拒绝且零残留", async (box) => {

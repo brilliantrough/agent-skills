@@ -2,6 +2,8 @@
 // 同一套监测同时暴露为 LLM 工具 `gpu_watch`：默认内置本机及 SSH nvidia-smi，项目级配置与探针落 <projectRoot>/.agents/gpu-watch*。
 // 状态按 sessionId 持久化到用户状态目录，跨 /reload 或重启后 /resume 原会话自动恢复。
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { isRuntimeInstalled } from "../../agent-runtime/client.mjs";
+import { callPiRuntimeTool } from "./runtime-adapter.ts";
 import {
   TOOL,
   applySample,
@@ -28,6 +30,7 @@ const sessionKeyOf = (ctx: any): string => String(ctx?.sessionManager?.getSessio
 const sessionCwdOf = (ctx: any): string => String(ctx?.cwd ?? "").trim();
 
 export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
+  const shared = isRuntimeInstalled();
   let lastCtx: any;
   let currentSession = "";
   let currentCwd = "";
@@ -87,6 +90,21 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
         rows: view.rows,
       });
     }
+  }
+
+  async function runShared(params: any, ctx: any) {
+    const result = await callPiRuntimeTool(TOOL, params, ctx);
+    if (params.action !== "check" && ctx.mode === "tui" && currentSession === sessionKeyOf(ctx)) {
+      clearTimer();
+      const record = result.details;
+      emitUi(record);
+      if (record.active) timer = setTimeout(() => refresh(ctx), Math.max(5000, record.nextDueAt - Date.now() + 1500));
+    }
+    return result;
+  }
+
+  function refresh(ctx: any) {
+    void runShared({ action: "status" }, ctx).catch(error => console.error("[gpu-watch]", error.message));
   }
 
   const reply = (ctx: any, text: string, level: "info" | "warning") => {
@@ -250,6 +268,11 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
       syncSession(ctx);
       const parsed = parseCommandArgs(args);
       try {
+        if (shared && parsed.sub !== "trust" && parsed.sub !== "help") {
+          const { sub, ...args } = parsed;
+          const result = await runShared({ action: sub, ...args }, ctx);
+          return reply(ctx, result.content, /探测失败|首次采样失败/.test(result.content) ? "warning" : "info");
+        }
         if (parsed.sub === "status") {
           const rec = loadCurrent();
           emitUi(rec);
@@ -288,7 +311,7 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
       "Monitor local or remote GPUs/accelerators and wake THIS session (deliverAs=followUp) when a new idle card appears. " +
       "Built-in nvidia-smi supports local/SSH hosts; for project-specific rules, Ascend NPU, PPU or Slurm, " +
       "customize <projectRoot>/.agents/gpu-watch.json or <projectRoot>/.agents/gpu-watch/probe.py (or probes/<name>.py) outputting JSON {summary, idle:[{id,label}]}. " +
-      "Implicit project probes require /gpu-watch trust before first use. " +
+      "Project probes require /gpu-watch trust before first use; shared runtime checks explicit probes too. " +
       "Persists per sessionId across /reload and /resume. Stop monitoring when waiting tasks finish. " +
       "Actions: start, status, stop, check.",
     promptSnippet: "Monitor idle GPUs/accelerators and wake this session when new idle cards appear",
@@ -310,6 +333,10 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
     },
     async execute(_id: string, params: any, _signal?: AbortSignal, _onUpdate?: any, ctx?: any) {
       syncSession(ctx);
+      if (shared) {
+        const result = await runShared(params, ctx);
+        return { content: [{ type: "text", text: result.content }], details: result.details };
+      }
       const action = params?.action;
       if (action === "status") {
         const rec = loadCurrent();
@@ -339,6 +366,10 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
     currentSession = sessionKeyOf(ctx);
     currentCwd = sessionCwdOf(ctx);
     memRecord = null;
+    if (shared) {
+      if (ctx?.mode === "tui") refresh(ctx);
+      return;
+    }
     const rec = loadCurrent();
     if (!rec || !rec.active) {
       if (lastCtx?.mode === "tui") lastCtx?.ui?.setStatus?.("gpu-watch", undefined);

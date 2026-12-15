@@ -940,7 +940,7 @@ except FileNotFoundError:
 except Exception as e:
     print(f'image-gen: {cfg} 不是有效 JSON({e}),未改动'); sys.exit(0)
 if not isinstance(cur, dict):
-    cur = {}
+    print(f'image-gen: {cfg} 不是 JSON 对象，未改动'); sys.exit(0)
 det_base = det_key = ''
 try:
     for p in json.load(open(models, encoding='utf-8')).get('providers', {}).values():
@@ -954,7 +954,8 @@ if not (base and api_key):
     print(f'image-gen: 未配置(画图为可选项);需要时写 {cfg} 或设 PI_IMAGE_GEN_API_KEY')
     sys.exit(0)
 new = dict(cur); new.setdefault('model', DEFAULT_MODEL)
-new['base_url'] = base.rstrip('/'); new['api_key'] = api_key
+new['base_url'] = base if ok(cur.get('base_url')) else base.rstrip('/')
+new['api_key'] = api_key
 if new == cur:
     print('image-gen: 已配置,保留本机值'); sys.exit(0)
 os.makedirs(os.path.dirname(cfg), exist_ok=True)
@@ -1952,7 +1953,7 @@ prepare_repo_pi_pkg() {
     echo "跳过: 未选择安装本仓库 Pi 本地包"; return 1
   fi
   local source_dir stage backup backup_base diff_rc n
-  for source_dir in pi context-rewrite image-gen gpu-watch; do
+  for source_dir in pi context-rewrite image-gen gpu-watch agent-runtime; do
     if [ ! -d "$SOURCE_ROOT/$source_dir" ] || [ -L "$SOURCE_ROOT/$source_dir" ]; then
       echo "WARN: Pi 源码目录缺失或是符号链接，保留旧副本: $source_dir" >&2; return 1
     fi
@@ -1987,7 +1988,9 @@ PY
     echo "WARN: Pi 暂存目录创建失败" >&2; return 1
   fi
   # 整目录刷新会同时退役已删除的 output-store；历史 context-output 文件不在受管目录内，保持不动。
-  if ! rm -rf "$stage/pi" "$stage/context-rewrite" "$stage/image-gen" "$stage/gpu-watch" ||
+  if ! rm -rf "$stage/pi" "$stage/context-rewrite" "$stage/image-gen" "$stage/gpu-watch" "$stage/agent-runtime" ||
+     ! mkdir "$stage/agent-runtime" ||
+     ! cp "$SOURCE_ROOT"/agent-runtime/{client,control,security,paths}.mjs "$stage/agent-runtime/" ||
      ! cp -a "$SOURCE_ROOT/pi" "$SOURCE_ROOT/context-rewrite" "$SOURCE_ROOT/image-gen" "$SOURCE_ROOT/gpu-watch" "$stage/" ||
      ! rm -rf "$stage/pi/node_modules" "$stage/context-rewrite/node_modules" "$stage/image-gen/node_modules" "$stage/gpu-watch/node_modules" ||
      ! rm -rf "$stage/package.json" "$stage/package-lock.json" ||

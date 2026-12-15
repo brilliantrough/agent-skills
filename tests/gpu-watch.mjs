@@ -46,6 +46,7 @@ const prevConfigFile = process.env.GPU_WATCH_CONFIG;
 const prevOcBin = process.env.OPENCODE_BIN;
 const prevPath = process.env.PATH;
 
+process.env.XDG_DATA_HOME = join(tmp, "data");
 process.env.AGENT_SKILLS_DATA_DIR = join(tmp, "legacy-data");
 process.env.AGENT_SKILLS_STATE_DIR = join(tmp, "state");
 delete process.env.GPU_WATCH_STATE;

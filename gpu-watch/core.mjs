@@ -575,7 +575,7 @@ export function assertProbeTrusted(spec, file = statePath()) {
   const { trusted, fp } = matchTrustedProbe(spec, file);
   if (trusted) return fp;
   throw new Error(
-    `检测到未信任的项目探针：${fp.display}（首次使用或文件内容已变更）。请先检查脚本内容，确认安全后运行 /gpu-watch trust（或显式传入 probe 参数）再开启监测。`,
+    `检测到未信任的项目探针：${fp.display}（首次使用或文件内容已变更）。请先检查脚本内容，确认安全后运行 /gpu-watch trust 再开启监测。`,
   );
 }
 
@@ -695,7 +695,7 @@ export async function runProbe(spec, runners = {}) {
   };
 }
 
-export async function runWatchSample(record, { fallbackDir = "", runners, stateFile } = {}) {
+export async function runWatchSample(record, { fallbackDir = "", runners = {}, stateFile = statePath() } = {}) {
   const spec = {
     probe: record.probe,
     probeSource: record.probeSource ?? (record.probe ? "project-default" : ""),
@@ -789,7 +789,7 @@ export function formatCheckResult(spec, sample) {
 export function formatStatusText(record, { nextDueAt, showBackend = false } = {}) {
   if (!record || !record.active) return "当前会话未开启 GPU 空卡监测。";
   const backendNote = showBackend
-    ? `，${record.backend === "memory" ? "内存态·重启不保留" : "持久化 automation"}`
+    ? `，${record.backend === "runtime" ? "共享 runtime" : record.backend === "memory" ? "内存态·重启不保留" : "持久化 automation"}`
     : "";
   const lines = [
     `状态：运行中（${record.label}，每 ${formatInterval(record.intervalMs)}${backendNote}）`,

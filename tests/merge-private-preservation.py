@@ -285,11 +285,13 @@ def check_web_migration():
     print("web MCP: Pi / OpenCode v1/v2，预览、备份、凭据/禁用/工具保留、幂等、冲突保留通过")
 
 
-def run_oc_merge(body, tmp, live, major, force, template=None, raw=None, compact=False, env_extra=None):
+def run_oc_merge(body, tmp, live, major, force, template=None, raw=None, compact=False, env_extra=None, jsonc_layer=None):
     engine = tmp / "oc_engine.py"
     engine.write_text(body, encoding="utf-8")
     target, jsonc, tpl, cand = tmp / "opencode.json", tmp / "opencode.jsonc", tmp / "tpl.json", tmp / "cand.json"
     target.write_text(raw if raw is not None else json.dumps(live, indent=2), encoding="utf-8")
+    if jsonc_layer is not None:
+        jsonc.write_text(json.dumps(jsonc_layer, indent=2), encoding="utf-8")
     tpl.write_text(json.dumps(template or {"$schema": "x", "update": "disable", "retry": {"enabled": True}}, indent=2), encoding="utf-8")
     cand.unlink(missing_ok=True)
     env = dict(os.environ)
@@ -451,6 +453,35 @@ def check_opencode_managed_takeover():
     assert web["url"] == "https://local.example/mcp" and web["enabled"] is True
     assert web["headers"] == {"Authorization": "sentinel", "X-Managed": "yes"}
     assert merged["mcp"]["servers"]["custom"] == {"enabled": False}
+    layered_live = {"mcp": {"servers": {"web": {
+        "type": "remote", "url": "https://old.example/mcp/web",
+        "headers": {"Authorization": "DUMMY_OLD", "X-Auth-Low": "DUMMY_LOW"},
+    }}}}
+    layered_template = {"mcp": {"servers": {"web": {
+        "type": "remote", "url": "https://template.example/mcp/web",
+    }}}}
+    cases = [
+        ({"url": "https://new.example/mcp/web"}, "https://new.example/mcp/web", None),
+        ({"url": "https://new.example/mcp/web", "headers": {"Authorization": "DUMMY_NEW"}},
+         "https://new.example/mcp/web", {"Authorization": "DUMMY_NEW"}),
+        ({"url": "https://old.example/mcp/web"}, "https://old.example/mcp/web",
+         {"Authorization": "DUMMY_OLD", "X-Auth-Low": "DUMMY_LOW"}),
+        ({"url": "https://old.example/mcp/web", "headers": {"Authorization": "DUMMY_HIGH"}},
+         "https://old.example/mcp/web", {"Authorization": "DUMMY_HIGH"}),
+        ({"serverUrl": "https://new.example/mcp/web"}, "https://new.example/mcp/web", None),
+    ]
+    for entry, expected_url, expected_headers in cases:
+        with tempfile.TemporaryDirectory() as d:
+            layered = run_oc_merge(
+                body, pathlib.Path(d), layered_live, "2", False, layered_template,
+                jsonc_layer={"mcp": {"servers": {"web": entry}}},
+            )
+        web = layered["mcp"]["servers"]["web"]
+        assert web.get("url") == expected_url and "serverUrl" not in web, web
+        if expected_headers is None:
+            assert "headers" not in web, web
+        else:
+            assert web.get("headers") == expected_headers, web
     raw = '''// keep string contents
 {"apiKey":"sentinel,]suffix","url":"https://private.example/v1?next=1,]suffix",
  "providers":{"claude-newapi":{"settings":{"apiKey":null,"baseURL":""}}},}
@@ -723,6 +754,9 @@ def check_image_gen(tmp):
     got = run()
     if got != {"base_url": "https://keep.example/v1", "api_key": "sk-DET", "model": "gpt-image-2"}:
         failures.append(f"image-gen: 缺 api_key 时应保留 base_url/model 并从 models.json 补 key,得到 {got!r}")
+    cfg.write_text('["custom"]', encoding="utf-8")
+    if run() != ["custom"]:
+        failures.append("image-gen: 已有非对象配置被覆盖")
     node = shutil.which("node") or str(pathlib.Path.home() / ".local/share/pi-node/current/bin/node")
     if pathlib.Path(node).is_file():
         iso_home = tmp / "iso-home"
@@ -739,7 +773,11 @@ def check_image_gen(tmp):
             [node, "--input-type=module", "-e",
              "const { loadConfig } = await import(process.argv[1]); "
              "const c = await loadConfig(); "
-             "if (c.base_url !== 'https://custom.example/v1' || c.api_key !== 'sk-PI-DIR') process.exit(1);",
+             "if (c.base_url !== 'https://custom.example/v1' || c.api_key !== 'sk-PI-DIR') process.exit(1); "
+             "const fs = await import('node:fs/promises'); const path = process.env.IMAGE_GEN_CONFIG; "
+             "const partial = JSON.stringify({api_key: 'keep', quality: 'high'}); await fs.writeFile(path, partial); "
+             "await loadConfig().then(() => process.exit(1), () => {}); "
+             "if (await fs.readFile(path, 'utf8') !== partial) process.exit(1);",
              (ROOT / "image-gen/core.mjs").as_uri()],
             env=img_env, capture_output=True, text=True, check=False,
         )

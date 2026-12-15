@@ -54,11 +54,13 @@ modules/<名>/
 | 模块 | 默认 | 宿主 | 说明 |
 | --- | --- | --- | --- |
 | `strictdoc` | Y | any | `.sdoc` 校验工具（`uv tool install strictdoc==0.28.1`）；无 uv 时跳过提示 |
-| `codegraph` | Y | pi,opencode,codex | 代码知识图谱 CLI + MCP 注册；Pi 的条目由配置模板提供。OpenCode 配置根同 setup（`OPENCODE_CONFIG_DIR` > `$XDG_CONFIG_HOME/opencode` > `~/.config/opencode`）；同时识别旧式 `mcp.codegraph` 与 `mcp.servers.codegraph`，JSON／JSONC 中已有 remote／带 `url` 的条目均保留；JSONC 需要变更时先由根 setup 归一化；不写配置的计划只装 CLI |
+| `codegraph` | Y | 六端 | 代码知识图谱 CLI + MCP 注册；Pi 的条目由配置模板提供。OpenCode 配置根同 setup（`OPENCODE_CONFIG_DIR` > `$XDG_CONFIG_HOME/opencode` > `~/.config/opencode`）；同时识别旧式 `mcp.codegraph` 与 `mcp.servers.codegraph`，JSON／JSONC 中已有 remote／带 `url` 的条目均保留；JSONC 需要变更时先由根 setup 归一化；不写配置的计划只装 CLI |
+| [`agent-runtime`](agent-runtime/README.md) | N | any | Linux/macOS 共享 `later` 与 GPU Watch；Pi、OpenCode V2、DSH 走原生插件；Codex、Claude Code、agy 通过同一 MCP 调度和[生图](../image-gen/README.md) |
 | `agent-reach` | N | any | 官方只读检索 CLI + 无头浏览器；安装器来自 base 组的 `agent-reach-install` skill |
 | [`light-science`](light-science/README.md) | N | any | 需 research 组；固定版 literature-search／light-chart，不装整包或 Python／R 环境；含非商业许可资源 |
 | [`playwright-cli`](playwright-cli/README.md) | N | any | Microsoft `@playwright/cli` 与包内官方 skill（需 Node 20+）；默认复用本机浏览器，不装 MCP 或自动下浏览器 |
 | [`billion-context`](billion-context/README.md) | N | any | 全局 `bili` CLI；只对本轮选中的 Claude Code 注册原生集成，Codex 用 `bili codex` 启动，Pi/OpenCode/DSH 保留 Magic Context |
+| [`ponytail-hosts`](ponytail-hosts/README.md) | N | any | 为本轮选中的 Claude Code 与 agy 安装 Ponytail 官方插件；其余四端已有接入 |
 
 ## 迁移节奏
 

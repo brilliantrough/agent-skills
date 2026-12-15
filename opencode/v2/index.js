@@ -1,3 +1,4 @@
+import runtimeAdapter from "./runtime-adapter.js";
 import later from "./later.js";
 import gpuWatch from "./gpu-watch.js";
 import affinity from "./request-affinity.js";
@@ -11,7 +12,7 @@ export default {
     const cleanups = [];
     const cleanup = async () => { for (const stop of cleanups.reverse()) await stop?.(); };
     try {
-      for (const plugin of [later, gpuWatch, affinity, context, image, agentBus]) cleanups.push(await plugin.setup(ctx));
+      for (const plugin of [runtimeAdapter, later, gpuWatch, affinity, context, image, agentBus]) cleanups.push(await plugin.setup(ctx));
       return cleanup;
     } catch (error) { await cleanup(); throw error; }
   },
