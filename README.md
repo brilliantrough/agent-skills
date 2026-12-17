@@ -280,10 +280,10 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 | `steady-do` | 日常功能、插件、扩展；长程或无人值守运行 | 当前会话澄清、实现、验证；已有计划且用户要求执行时直接按计划做；明确要求“做到完成”时用可判定谓词＋原生唤醒＋`decisions.tsv` 逐轮推进 |
 | [`multi-agent`](skills/base/multi-agent/SKILL.md) | 独立分支、多 Agent、发散调研或 Swarm | 只读发散探索按信息维度并行 3-5 路；写入分片按模块或竞速派发、主会话集成；没有值得拆的分支就串行 |
 | [`plan-brief`](skills/base/plan-brief/SKILL.md) | 大框架、长程移植、多阶段任务 | 写清依赖、可并行分片和验收，规划完成后停下；用户可让原会话执行，指定跨会话时才生成启动 prompt、报告和审查 |
-| [`goal-run`](skills/base/goal-run/SKILL.md) | 高密度对齐后拉满预算无人值守跑通全任务 | 只读发散调研→统一对齐需求与验证基座→落盘并先校准 M0→一键全速跑通全里程碑（支持原生 `/goal` 与 `t3-plan-execute`） |
-| [`goal-explore`](skills/base/goal-explore/SKILL.md) | 方法论已知但瓶颈未知的多轮探索与无人值守调优 | 只读摸底并挂载领域方法论→Grilling 敲定决策树与自治边界→落盘《探索策略蓝图》→M0 门禁后逐轮观察／鉴别／Keep 或 Revert 直到收敛 |
+| [`goal-run`](skills/base/goal-run/SKILL.md) | 高密度对齐后拉满预算无人值守跑通全任务 | 只读发散调研→统一对齐需求与验证基座→落盘（有 Orca 时先做跨模型只读互审）并校准 M0→一键全速跑通全里程碑（优先 `orca-plan-execute`，也支持原生 `/goal` 与 `t3-plan-execute`） |
+| [`goal-explore`](skills/base/goal-explore/SKILL.md) | 方法论已知但瓶颈未知的多轮探索与无人值守调优 | 只读摸底并挂载领域方法论→Grilling 敲定决策树与自治边界→落盘《探索策略蓝图》（有 Orca 时先做跨模型只读互审）→M0 门禁后逐轮观察／鉴别／Keep 或 Revert 直到收敛 |
 | [`t3-plan-execute`](skills/base/t3-plan-execute/SKILL.md) | T3 Code 的 Antigravity 主会话双核协作 | Gemini 规划并用原生只读子代理审结构、品味与观感；获授权后委派 OpenCode（默认 GPT）落地与功能复核 |
-| [`orca-plan-execute`](skills/base/orca-plan-execute/SKILL.md) | Orca 会话的双核协作 | 主会话定方案并审结构、品味与观感；获授权后经 Orca 自带编排派另一 Agent 落地与功能复核，命令与恢复随上游指南 |
+| [`orca-plan-execute`](skills/base/orca-plan-execute/SKILL.md) | Orca 会话的跨 Agent／跨模型双核协作 | 主会话起草→异构只读审方案→主会话定稿；获执行授权后经 Orca 派另一 Agent 落地与功能复核（附无阻塞即放行），再审结构与观感 |
 
 按不确定性、耦合、风险与交接需求选择，不按字数分档：
 

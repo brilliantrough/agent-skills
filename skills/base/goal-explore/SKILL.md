@@ -57,7 +57,7 @@ description: "方法论驱动的探索型无人值守流程：面向终极目标
    - **树外未知异常处置**：遇到决策树未覆盖的未知现象或报错时，**只允许执行 1 次轻量只读鉴别探针**澄清事实并保留日志；若仍属树外，记录异常、依赖范围与重开条件，不再试改本枝。能证明其他授权分支不依赖该异常就继续；共用参考、安全或授权前提受影响且无法隔离，才暂停整项上报。
 5. **硬件互斥与运行拓扑**：
    - 确认是否独占设备；多卡／长耗时评测**严禁**并发跑多路可写实验争抢同一批设备，必须串行运行；但在不争抢独占卡的环节（如实现/优化 ↔ 复现/单测/剖析脚本、假设分析 ↔ 代码取证），主动用 [`multi-agent`](../multi-agent/SKILL.md) 的 **2 人后台直连小队**（`agent_send` + `agent_wait`）并发协作以加快单轮收敛。
-   - 敲定无人值守运行方式：支持原生 `/goal` 的宿主优先使用；周期长命令用原生后台任务与 `later` 衔接，缺空闲卡时用 `gpu_watch`（见 `gpu-idle-watch`）监测空卡并在等卡结束时主动关闭；需要在 T3 Code 内双核协作时可嵌套 [`t3-plan-execute`](../t3-plan-execute/SKILL.md)。
+   - 敲定无人值守运行方式：在 Orca 会话中优先按 [`orca-plan-execute`](../orca-plan-execute/SKILL.md) 做蓝图跨模型只读互审，并按需跨 Agent／模型委派实现或复核（执行期仍严守独占设备串行）；支持原生 `/goal` 的宿主优先使用；周期长命令用原生后台任务与 `later` 衔接，缺空闲卡时用 `gpu_watch`（见 `gpu-idle-watch`）监测空卡并在等卡结束时主动关闭；在 T3 Code 内双核协作时可嵌套 [`t3-plan-execute`](../t3-plan-execute/SKILL.md)。
 
 ## 阶段 2：落盘《探索策略蓝图》与一键启动门禁（Hard Gate）
 
@@ -71,7 +71,8 @@ description: "方法论驱动的探索型无人值守流程：面向终极目标
    - **执行拓扑与纪律**：设备独占／串行规则、`decisions.tsv` 记录路径、分叉互赖标注（互惠耦合的分叉按 [`multi-agent`](../multi-agent/SKILL.md) 小队模式组队并在 `decisions.tsv` 记小队板），以及项目 `AGENTS.md` 用户纪律引用。
    - **前沿态势区（动态更新）**：初始为空基线，阶段 3 每轮结束后原位覆盖更新（小队模式的分叉同时读小队板的同步点与裁决），确保任意时刻中断都能一页接手。
 2. **初始化决策台账**：按项目约定目录记录实验台账（默认在计划旁或工作目录写入 `decisions.tsv`，列头：`round | hypothesis | probe_or_change | metric_before | metric_after | correctness | status(Keep/Revert/Prune) | commit_or_ref | next_branch`）。如仓库已有实验记录文件则沿用原路径，不另造平行台账。
-3. **Hard Gate（启动确认）**：向用户展示《探索策略蓝图》路径、方法论决策树摘要与自治边界，给出填好实际路径的命令后等待。认可方案不等于启动。Pi 用 `/goal goal-explore 按 docs/plans/...-explore.md 从 M0 执行`，OpenCode 用原生 `/goal 按 docs/plans/...-explore.md 从 M0 执行`；普通消息不会开启 Pi 自动续跑；没有 goal 命令的宿主按蓝图执行，等待长任务时登记原生完成唤醒。**收到指向已确认蓝图的启动指令后**，重读该蓝图，从 M0 或已有可信检查点继续，不重做访谈。蓝图缺失、指向不明或关键前提变化时，只澄清受影响部分。
+3. **Orca 跨模型蓝图互审（有 Orca 时默认优先；与 `orca-plan-execute` 并用时自动衔接）**：当前会话处于 Orca 受管环境（`ORCA_CLI_COMMAND` 非空，且具备 `ORCA_AGENT_SESSION_ID` 或 `ORCA_TERMINAL_HANDLE`）时，蓝图初稿落盘后、提交 Hard Gate 确认前，直接按 [`orca-plan-execute`](../orca-plan-execute/SKILL.md) 标准动作示范，自动向本机 `opencode`／`pi` 派发 **1 轮只读**异构审方案（查 M0 观测口径、决策树盲区、鉴别探针与自治边界漏洞，必写“无阻塞性缺陷即放行、只读不改文件”，派完即等唤醒）。主会话吸收阻塞项原位定稿后再交用户确认；只读互审不争抢独占硬件，也不授权改动代码。
+4. **Hard Gate（启动确认）**：向用户展示《探索策略蓝图》路径、方法论决策树摘要与自治边界，给出填好实际路径的命令后等待。认可方案不等于启动。Pi 用 `/goal goal-explore 按 docs/plans/...-explore.md 从 M0 执行`，OpenCode 用原生 `/goal 按 docs/plans/...-explore.md 从 M0 执行`；普通消息不会开启 Pi 自动续跑；没有 goal 命令的宿主按蓝图执行，等待长任务时登记原生完成唤醒。**收到指向已确认蓝图的启动指令后**，重读该蓝图，从 M0 或已有可信检查点继续，不重做访谈。蓝图缺失、指向不明或关键前提变化时，只澄清受影响部分。
 
 ## 阶段 3：无人值守多轮探索闭环
 

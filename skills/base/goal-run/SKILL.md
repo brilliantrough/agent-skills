@@ -1,6 +1,6 @@
 ---
 name: goal-run
-description: "短时高密度对齐后，先校准验证与评价基座并落盘计划，再一键全速无人值守跑通全部里程碑。Use when 用户显式调用 goal-run，或要求先高密度沟通、拉满预算（3-5 路发散调研与并发执行）并配合原生 /goal 或 t3-plan-execute 一次做到完全验收。日常中途挂机用 steady-do，仅出计划用 plan-brief，主线止损用 goal-first。"
+description: "短时高密度对齐后，先校准验证与评价基座并落盘计划，再一键全速无人值守跑通全部里程碑。Use when 用户显式调用 goal-run，或要求先高密度沟通、拉满预算（3-5 路发散调研与并发执行）并配合 Orca 跨模型编排、原生 /goal 或 t3-plan-execute 一次做到完全验收。日常中途挂机用 steady-do，仅出计划用 plan-brief，主线止损用 goal-first。"
 ---
 
 # Goal Run：高密度对齐，验证先行，无人值守跑通
@@ -17,7 +17,8 @@ description: "短时高密度对齐后，先校准验证与评价基座并落盘
 | 目标与诊断方法论已知、具体瓶颈随实验浮现的探索调优 | [`goal-explore`](../goal-explore/SKILL.md) | 产出方法论决策树与 Keep/Revert 探索闭环，不预先拆固定里程碑 |
 | 日常任务做到一半需要挂机或“跑到绿” | [`steady-do`](../steady-do/SKILL.md) | 沿用其第 6 节可判定谓词、原生唤醒与 `decisions.tsv` |
 | 只需要出方案或人工跨会话交接 | [`plan-brief`](../plan-brief/SKILL.md) | 不强绑定发散并发与无人值守预算 |
-| T3 Code 中跨 Gemini 与 OpenCode 双核协作 | [`t3-plan-execute`](../t3-plan-execute/SKILL.md) | 可作为 `goal-run` 阶段 3 的执行拓扑 |
+| Orca 会话中跨 Agent／跨模型定方案与双核执行 | [`orca-plan-execute`](../orca-plan-execute/SKILL.md) | 有 Orca 时优先用于阶段 2 方案互审与阶段 3 执行拓扑 |
+| T3 Code 中跨 Gemini 与 OpenCode 双核协作 | [`t3-plan-execute`](../t3-plan-execute/SKILL.md) | 仅 T3 Code 会话可作为 `goal-run` 阶段 3 的执行拓扑 |
 | 过程止损与主线聚焦 | [`goal-first`](../goal-first/SKILL.md) | 全程约束投入方向，不代替执行流 |
 
 ## 阶段 0：解构问题与只读发散探索（自动执行）
@@ -42,7 +43,7 @@ description: "短时高密度对齐后，先校准验证与评价基座并落盘
 - **必须收口的 5 类决策**：
   1. **目标、非目标与方案拍板**：结合阶段 0 发散快照与备选路线定下边界。
   2. **验证与评价尺子先行（`verification-setup`）**：定死最终**可判定出口谓词**（确定性正反例 + 必要定量/质量指标）、静态快拦截、离线自跑与真机/人工验收边界，明确 `M0` 先落尺子。
-  3. **规约拆解与执行拓扑**：定清共享接口契约、里程碑依赖（标注互赖类型：集合／顺序／互惠）、高预算下可并行的独立写分片（允许 3-5 路，仍严守互斥写集或 worktree 隔离）与执行载体（本会话 / 原生 `/goal` / T3 双核）；**主动筛出写集可分但决策互赖的耦合里程碑（如核心↔适配联调、实现↔测试/剖析、分析↔取证）**，显式标记为 [`multi-agent`](../multi-agent/SKILL.md) 的 **2 人直连小队**，避免退回单线或主会话传话。
+  3. **规约拆解与执行拓扑**：定清共享接口契约、里程碑依赖（标注互赖类型：集合／顺序／互惠）、高预算下可并行的独立写分片（允许 3-5 路，仍严守互斥写集或 worktree 隔离）与执行载体（有 Orca 时优先 `orca-plan-execute` 跨模型编排 / 本会话 / 原生 `/goal` / T3 双核）；**主动筛出写集可分但决策互赖的耦合里程碑（如核心↔适配联调、实现↔测试/剖析、分析↔取证）**，显式标记为 [`multi-agent`](../multi-agent/SKILL.md) 的 **2 人直连小队**，避免退回单线或主会话传话。
   4. **自治授权边界与熔断默认表**（供用户一键确认或微调）：
      - Default pre-authorized: workspace code/docs changes, static checks, tests/evaluation, local project dependency installs, and worktree/checkpoint commit after this run's overall authorization.
      - For hot-path guards, first trace consumers. Removal, downsampling, or debug isolation is pre-authorized only after confirming the guard is purely diagnostic, outside normal control flow, trust boundaries, and data protection.
@@ -61,8 +62,11 @@ description: "短时高密度对齐后，先校准验证与评价基座并落盘
 3. **里程碑清单**：**`M0` 固定为验证与反馈基础设施先行**（可跑通真实输入的**最小垂直切片** + 静态快拦截 + 统一验证/评测入口 + 红灯证明或基线校准；首条真实路径跑通前，严禁搭建通用抽象层、多级适配架构或猜测性配置）；`M1…Mn` 为共享契约驱动的实现与串联集成；`M_final` 为 Unslop + 全量出口谓词复跑 + 独立复核。
 4. **执行拓扑与勾选进度表**：标明并发分片写集、隔离方式与依赖顺序，配合本地不入库 `decisions.tsv` 记录关键决策与检查点；小队模式的里程碑在 `decisions.tsv` 记小队板（同伴呼号、同步点、上报与裁决），无人值守循环读小队板判断完成。
 
+**Orca 跨模型方案互审（有 Orca 时默认优先；与 `orca-plan-execute` 并用时自动衔接）**：当前会话处于 Orca 受管环境（`ORCA_CLI_COMMAND` 非空，且具备 `ORCA_AGENT_SESSION_ID` 或 `ORCA_TERMINAL_HANDLE`）时，蓝图初稿落盘后、提交 Hard Gate 确认前，直接按 [`orca-plan-execute`](../orca-plan-execute/SKILL.md) 的标准动作示范，自动向本机 `opencode`／`pi` 派发 **1 轮只读**异构审方案（查契约缺口、隐藏边界、反例与出口谓词漏洞，spec 必写“无阻塞性缺陷即放行、只读不改文件”，派完立刻结束回合等 Orca 唤醒）。唤醒后主会话吸收真实阻塞项并原位定稿，再把定稿与修订摘要交用户确认启动；不重做访谈，本步只读，不授权写代码或建 worktree。
+
 **两阶段交接**：普通对话调用本 Skill 时只读摸底、讨论并定稿。认可方案不等于启动：给出计划路径及填好该路径的启动命令，等用户发送。收到指向已确认计划的启动指令后，重读该计划，直接从 M0 或首个未验里程碑执行，不重做访谈。计划缺失、指向不明或关键前提已变时，只澄清受影响的部分。
 
+- **Orca 跨模型组合拓扑（有 Orca 时优先选用）**：阶段 0–2 由本流程对齐并落盘初稿，自动经 [`orca-plan-execute`](../orca-plan-execute/SKILL.md) 向本机 `opencode`／`pi` 完成 1 轮只读互审定稿；获启动授权后按其动作 2 派 `opencode`／`pi` 执行（常规 `high` 档，角色严禁反用；多阶段经授权用 `--worktree new-child` 分阶段写和验收、全过再合并）跑通 `M0…M_final`，完成后回主会话审结构与观感。
 - **支持原生 `/goal` 的宿主**（Codex、Claude Code、Antigravity、OpenCode V2）：附一段可直接发送的原生 `/goal` 启动指令（内含计划路径、全部出口谓词、局部三轮止损与全局暂停条件），核对宿主的续跑与审批设置；能唤醒下一轮不等于出口谓词已经通过。
 - **Pi（装了本仓库 Pi 包）**：附一段可直接发送的 `/goal goal-run 按 <计划路径> 启动阶段 3` 指令，由 `pi/extensions/goal.ts` 在每轮结束后自动续跑，直到助手最后一行写 `GOAL DONE`；改过代码的 `DONE` 须由最后一次编辑后单独派出的 Reviewer 明确放行（按首条消息中的复核协议），连续 3 轮无动作、被中止或出错即暂停（`/goal resume` 继续）。
 - **无原生 `/goal` 的宿主**（DSH 等）：用户回复“启动”后直接在本会话进入阶段 3，长耗时作业配合 `later` 或宿主后台唤醒。
@@ -80,12 +84,14 @@ description: "短时高密度对齐后，先校准验证与评价基座并落盘
    - 独立写分片按 [`multi-agent`](../multi-agent/SKILL.md) 可并行 3-5 路：先锁共享契约，严守互斥写集或 worktree 隔离，共享端口、GPU 与数据库单独隔离；未推进试探直接丢弃（Ponytail）。**写集可分但决策互赖的耦合里程碑主动启用 2 人后台直连小队**（套用 `multi-agent/references/team-brief.md` 第 0 节短模板：各自先做第 1 步再 `agent_list()` 握手、用 `agent_send(..., reply_to)` 与 `agent_wait` 直接多轮对齐，仅大契约变更或阻塞上报主会话），`verification-reviewer` 不当同伴。
    - **每轮交回前**：先尊重用户叫停、预算及全局安全边界。全部出口谓词和最终复核通过才报完成；有就绪工作就直接执行，不能只列下一步。只有仍在等已登记唤醒的任务（后台任务、已知时长的 `later` 或等空卡的 `gpu_watch`）且无独立工作时，才以等待结束本轮，回执到后先结合当前状态核对再接着做（`[plugin-message]` 仅代表定时/空卡自动提醒，不是新的用户授权）。因硬边界或再无可执行项而暂停，报未完成项、证据与恢复条件，不发完成标记。禁止 `sleep`、轮询或用空调用维持续跑。
    - **Pi 停机与监测收尾**：普通消息叫停就立即停止业务动作，但文字回复不会关闭宿主续跑。提示用户用 `/goal stop` 关闭它；按回执 ID 取消本目标不再需要的 `later`，不再等卡时调用 `gpu_watch(action="stop")` 关闭监测，不取消其他无关任务。已在运行的作业另按授权处置。迟到的通知不是重启许可。
-5. **T3 双核委派要点**：采用 `t3-plan-execute` 时，派单 brief 必须自包含传递计划路径、全部出口谓词、自治授权表、受阻项的依赖范围与全局暂停条件，以及末级 `multi-agent` 并发授权（3-5 路只读发散或获授权互斥分片，末级禁再向下委派）。
+5. **Orca ／ T3 跨模型委派要点**：派单必须自包含传递计划路径、全部出口谓词、自治授权表、受阻项的依赖范围与全局暂停条件：
+   - **Orca（优先，按 `orca-plan-execute`）**：spec 另附“无阻塞性 bug 即放行”的复核契约；多阶段独立写分片由协调者经授权开 `--worktree new-child` 分阶段推进并全过再合并，单执行 worker 内仅允许调用叶级原生 `verification-reviewer`，不再向下续派实施 worker。
+   - **T3（按 `t3-plan-execute`）**：brief 另含末级 `multi-agent` 并发授权（3-5 路只读发散或获授权互斥分片，末级禁再向下委派）。
 6. **最终收口门禁**：
    - 全部里程碑绿灯后，执行 [`unslop-changes`](../unslop-changes/SKILL.md) 清理本次授权差异。
    - 复跑全量出口谓词、静态检查与最小真实路径，并按 [`verification`](../verification/SKILL.md) 将最小可重复回归接入项目现有入口。
    - 调用原生 `verification-reviewer` 独立复核（未注册时如实披露并用只读子代理辅助核查，不冒充已注册角色）；不通过则自动闭环修复重验，局部返工三轮仍阻塞时按依赖处理，不把局部通过当最终验收。
-   - 在 T3 双核模式下，OpenCode 收口后回到 Antigravity 完成只读结构/品味/观感审查与最多 1 轮定点返工。
+   - 在 Orca 或 T3 双核模式下，执行端收口后回到主会话完成只读结构／品味／观感审查（核心或大重构在 Orca 下可按授权加一路高档或异构只读把关，附无阻塞性 bug 即放行）与最多 1 轮定点返工；worktree 分支全部通过后再按授权合并。
 7. **一页交付报告**：只交付与结论相关的硬证据——逐条出口谓词实测输出与验证层级（静态 / 隔离 / 真实宿主 / 待人工实机）、改动清单、**守卫改动与风险清单（如有）**、未验证项与 SKIP、触发熔断或阻塞的保留现场。部分完成绝不标 `done`。
 
 ## 演化

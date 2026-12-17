@@ -245,6 +245,7 @@ def main():
             "skills/base/deepseek-efficiency/SKILL.md",
             "skills/base/unslop-changes/SKILL.md",
             "skills/base/t3-plan-execute/SKILL.md",
+            "skills/base/orca-plan-execute/SKILL.md",
             "skills/base/verification-setup/SKILL.md",
             "skills/base/verification-setup/references/domain-probes.md",
             "skills/base/goal-run/SKILL.md",

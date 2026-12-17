@@ -180,6 +180,7 @@ def entry_asset_closure():
         "skills/base/deepseek-efficiency/SKILL.md",
         "skills/base/unslop-changes/SKILL.md",
         "skills/base/t3-plan-execute/SKILL.md",
+        "skills/base/orca-plan-execute/SKILL.md",
         "skills/base/verification-setup/SKILL.md",
         "skills/base/verification-setup/references/domain-probes.md",
         "skills/base/goal-run/SKILL.md",
@@ -633,6 +634,14 @@ def main():
         for token in ("providerInstanceId", "codex-newapi/gpt-6.2-sol", "verification-reviewer",
                       "EnableWriteTools", "invoke_subagent", "t3_thread_send", "轻量档", "goal-run", "3-5"):
             assert token in t3_skill, token
+        orca_skill = (sync_home / ".agents/skills/orca-plan-execute/SKILL.md").read_text(encoding="utf-8")
+        orca_header = orca_skill.split("---", 2)[1]
+        assert "disable-model-invocation" not in orca_header
+        for token in ("严禁反用", "只读审方案", "无阻塞即放行", "无阻塞性 bug 即放行", "--worktree new-child",
+                      "verification-reviewer", "ORCA_CLI_COMMAND", "ORCA_AGENT_SESSION_ID", "ORCA_TERMINAL_HANDLE",
+                      "skills get orchestration", "worker-start", "--spec-file -", "--agent opencode", "--agent pi",
+                      "立刻结束本回合等待 Orca 唤醒", "定稿与只读互审均不等于授权写代码"):
+            assert token in orca_skill, token
         vs_skill = (sync_home / ".agents/skills/verification-setup/SKILL.md").read_text(encoding="utf-8")
         vs_probes = (sync_home / ".agents/skills/verification-setup/references/domain-probes.md").read_text(encoding="utf-8")
         assert vs_probes == (ROOT / "skills/base/verification-setup/references/domain-probes.md").read_text(encoding="utf-8")
@@ -643,7 +652,7 @@ def main():
         gr_skill = (sync_home / ".agents/skills/goal-run/SKILL.md").read_text(encoding="utf-8")
         gr_header = gr_skill.split("---", 2)[1]
         assert "disable-model-invocation" not in gr_header
-        for token in ("只读发散探索", "verification-setup", "可判定出口谓词", "禁止中途停下请示", "3 轮", "/goal", "t3-plan-execute", "最小垂直切片", "守卫改动与风险清单"):
+        for token in ("只读发散探索", "verification-setup", "可判定出口谓词", "禁止中途停下请示", "3 轮", "/goal", "orca-plan-execute", "跨模型方案互审", "本步只读，不授权写代码或建 worktree", "t3-plan-execute", "最小垂直切片", "守卫改动与风险清单"):
             assert token in gr_skill, token
         ge_skill = (sync_home / ".agents/skills/goal-explore/SKILL.md").read_text(encoding="utf-8")
         ge_header = ge_skill.split("---", 2)[1]
@@ -666,6 +675,9 @@ def main():
             "守卫／校验改动与风险清单",
             "unslop-changes",
             "verification-reviewer",
+            "orca-plan-execute",
+            "跨模型蓝图互审",
+            "只读互审不争抢独占硬件，也不授权改动代码",
         ):
             assert token in ge_skill, token
         for name, workflow in (("goal-run", gr_skill), ("goal-explore", ge_skill)):
@@ -839,6 +851,7 @@ def main():
         assert not touched and not (common_home / ".local/share/agent-skills/dsh/home").exists(), touched
         assert not (common_home / ".gemini/config/skills.json").exists()
         assert (common_home / ".gemini/config/skills/t3-plan-execute/SKILL.md").is_file()
+        assert (common_home / ".gemini/config/skills/orca-plan-execute/SKILL.md").is_file()
         assert (common_home / ".gemini/config/skills/verification-setup/SKILL.md").is_file()
         assert (common_home / ".gemini/config/skills/goal-run/SKILL.md").is_file()
         assert (common_home / ".gemini/config/skills/goal-explore/SKILL.md").is_file()
