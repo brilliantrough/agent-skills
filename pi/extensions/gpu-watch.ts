@@ -196,6 +196,7 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
       minFreeMiB: spec.minFreeMiB,
       gpuIndices: spec.gpuIndices,
       minIdleCards: spec.minIdleCards,
+      allowShared: spec.allowShared,
       timeoutSec: spec.timeoutSec,
       seen: {},
       createdAt: now,
@@ -254,6 +255,7 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
         minFreeMiB: cur.minFreeMiB,
         gpuIndices: cur.gpuIndices,
         minIdleCards: cur.minIdleCards,
+        allowShared: cur.allowShared,
         timeoutSec: cur.timeoutSec,
       }
       : resolveSpec({ ...params, cwd: currentCwd });

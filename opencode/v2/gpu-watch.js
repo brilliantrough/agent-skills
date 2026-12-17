@@ -326,6 +326,7 @@ export default {
         minFreeMiB: spec.minFreeMiB,
         gpuIndices: spec.gpuIndices,
         minIdleCards: spec.minIdleCards,
+        allowShared: spec.allowShared,
         timeoutSec: spec.timeoutSec,
         seen: sample.ok ? nextSeen : {},
         createdAt: now,
@@ -402,6 +403,7 @@ export default {
           minFreeMiB: cur.minFreeMiB,
           gpuIndices: cur.gpuIndices,
           minIdleCards: cur.minIdleCards,
+          allowShared: cur.allowShared,
           timeoutSec: cur.timeoutSec,
         }
         : resolveSpec({ cwd: ctx.location?.directory || "", target, probe });

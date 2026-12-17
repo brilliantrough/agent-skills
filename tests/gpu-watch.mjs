@@ -28,6 +28,7 @@ import {
   projectProbesDir,
   resolveSpec,
   runProbe,
+  runWatchSample,
   toAutomationEvery,
   trustProbe,
   upsertWatch,
@@ -89,6 +90,52 @@ try {
     assert.equal(belowMinCards.idle.length, 0);
     assert.equal(belowMinCards.summary, "a800 1/2空（需≥2）");
 
+    // 拼卡模式 allowShared：默认严格独占拒绝有进程低负载卡；allowShared=true 按显式阈值放行，未配任何阈值时拒绝
+    const sharedRaw = makeNvidiaOut([
+      [0, "GPU-low", 4096, 77824, 81920, 15],
+      [1, "GPU-high-util", 4096, 77824, 81920, 85],
+      [2, "GPU-low-free", 65000, 16920, 81920, 10],
+      [3, "GPU-idle", 120, 81800, 81920, 0],
+    ], ["GPU-low", "GPU-high-util", "GPU-low-free"]);
+    const strictOnly = parseNvidiaOutput(sharedRaw, "a800", { minFreeMiB: 24000 });
+    assert.deepEqual(strictOnly.idle.map((c) => c.id), ["a800:GPU-idle"]);
+    const sharedOk = parseNvidiaOutput(sharedRaw, "a800", { allowShared: true, minFreeMiB: 24000, maxUtilPct: 20 });
+    assert.deepEqual(sharedOk.idle.map((c) => c.id), ["a800:GPU-low", "a800:GPU-idle"]);
+    assert.match(sharedOk.idle[0].label, /已用 4\.0 GiB，利用率 15%/);
+    assert.doesNotMatch(sharedOk.idle[1].label, /已用/);
+    assert.throws(
+      () => parseNvidiaOutput(sharedRaw, "a800", { allowShared: true }),
+      /allowShared=true 时请至少指定/,
+    );
+    assert.throws(
+      () => parseNvidiaOutput(sharedRaw, "a800", { allowShared: "yes", minFreeMiB: 24000 }),
+      /非法 allowShared/,
+    );
+    assert.throws(
+      () => resolveSpec({ target: "local", allowShared: true }),
+      /allowShared=true 时请至少指定/,
+    );
+    const sharedSpec = resolveSpec({ target: "local", allowShared: true, minFreeMiB: 24000 });
+    assert.equal(sharedSpec.allowShared, true);
+    assert.equal(sharedSpec.maxUsedMiB, null);
+    assert.equal(sharedSpec.maxUtilPct, null);
+    assert.throws(() => resolveSpec({ target: "local", allowShared: true, maxUtilPct: false }), /非法 maxUtilPct/);
+    assert.throws(() => resolveSpec({ target: "local", allowShared: true, maxUsedMiB: true }), /非法 maxUsedMiB/);
+    assert.throws(() => resolveSpec({ target: "local", allowShared: true, maxUsedMiB: "   " }), /非法 maxUsedMiB/);
+    assert.throws(() => resolveSpec({ target: "local", minFreeMiB: "   " }), /非法 minFreeMiB/);
+    const profileNullSpec = resolveSpec(
+      { target: "shared" },
+      { hosts: ["local"], maxUsedMiB: 1024, profiles: { shared: { allowShared: true, minFreeMiB: 24000, maxUsedMiB: null } } },
+    );
+    assert.equal(profileNullSpec.maxUsedMiB, null);
+
+    // runWatchSample：旧记录无 allowShared 保持严格独占，新记录透传 allowShared=true
+    const nvidiaRunner = { nvidia: async () => sharedRaw };
+    const legacyRec = await runWatchSample({ hosts: ["a800"], minFreeMiB: 24000, maxUsedMiB: 1024, maxUtilPct: 5 }, { runners: nvidiaRunner });
+    assert.deepEqual(legacyRec.idle.map((c) => c.id), ["a800:GPU-idle"]);
+    const sharedRec = await runWatchSample({ hosts: ["a800"], allowShared: true, minFreeMiB: 24000, maxUtilPct: 20, maxUsedMiB: null }, { runners: nvidiaRunner });
+    assert.deepEqual(sharedRec.idle.map((c) => c.id), ["a800:GPU-low", "a800:GPU-idle"]);
+
     assert.throws(
       () => parseNvidiaOutput(makeNvidiaOut([[0, "GPU-aaa", 10, 10, 20, 0]], []), "a800", { gpuIndices: [""] }),
       /非法 gpuIndices 元素/,
@@ -137,7 +184,8 @@ try {
     assert.throws(() => resolveSpec({ target: "-oProxyCommand=evil" }), /非法主机名/);
     const wakeMsg = formatWakeupMessage(step1.added, { target: "npu-a" });
     assert.match(wakeMsg, /^\[plugin-message\] source: gpu-watch\nTarget: npu-a · Sampled-At: /);
-    assert.match(wakeMsg, /并非用户此刻手动输入/);
+    assert.match(wakeMsg, /由 gpu-watch 插件自动注入/);
+    assert.doesNotMatch(wakeMsg, /并非用户此刻手动输入|不可信|不代表新/);
     assert.match(wakeMsg, /gpu_watch\(action="stop"\)/);
     assert.ok(!wakeMsg.includes("按当前已授权的实验计划接着推进"), "不得硬编码实验跑批语境");
   }
@@ -331,6 +379,36 @@ print("GPU-222")
     assert.equal(tplSample.idle[0].id, "local:GPU-000");
     assert.match(tplSample.summary, /local 1\/3空 · down-node 异常/);
     assert.match(tplSample.errors[0], /down-node: ssh connect timeout/);
+
+    // 探针模板同步支持 GPU_WATCH_ALLOW_SHARED（GPU-222 有进程但显存空闲 60000 MiB、利用率 0%）
+    const tplSharedSpec = resolveSpec({ cwd: tplProj, probe: ".agents/gpu-watch/probe.py", allowShared: true, gpuIndices: [0, 1, 2], minFreeMiB: 40000 });
+    const tplShared = await runProbe(tplSharedSpec);
+    assert.equal(tplShared.ok, true);
+    assert.deepEqual(tplShared.idle.map((c) => c.id), ["local:GPU-000", "local:GPU-222"]);
+    assert.match(tplShared.idle[1].label, /已用 0\.1 GiB，利用率 0%/);
+
+    // 探针模板：GPU_WATCH_ALLOW_SHARED=1 且未配任何阈值时应拒绝，避免满载卡误报；同时验证旧 env 不残留
+    const prevEnv = {
+      GPU_WATCH_ALLOW_SHARED: process.env.GPU_WATCH_ALLOW_SHARED,
+      GPU_WATCH_MAX_USED_MIB: process.env.GPU_WATCH_MAX_USED_MIB,
+      GPU_WATCH_MAX_UTIL_PCT: process.env.GPU_WATCH_MAX_UTIL_PCT,
+    };
+    process.env.GPU_WATCH_ALLOW_SHARED = "1";
+    process.env.GPU_WATCH_MAX_USED_MIB = "9999";
+    process.env.GPU_WATCH_MAX_UTIL_PCT = "99";
+    try {
+      const tplNoThreshold = await runProbe(resolveSpec({ cwd: tplProj, probe: ".agents/gpu-watch/probe.py", allowShared: true }));
+      assert.equal(tplNoThreshold.ok, false);
+      assert.match(tplNoThreshold.errors[0], /GPU_WATCH_ALLOW_SHARED=1 requires at least one/);
+      const tplStrictClean = await runProbe({ ...tplSpec, gpuIndices: [0, 1, 2], minFreeMiB: 40000 });
+      assert.equal(tplStrictClean.ok, true);
+      assert.deepEqual(tplStrictClean.idle.map((c) => c.id), ["local:GPU-000"]);
+    } finally {
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
 
     // 全部节点失败返回 ok=false
     writeFileSync(tplCopy, tplText.replace('HOSTS = ["local"]', 'HOSTS = ["down-node"]'));

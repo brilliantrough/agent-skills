@@ -33,7 +33,7 @@ node "$cli" stop
 
 - 服务每秒检查到期任务，GPU 按各自间隔采样（默认 10 分钟，最短 10 秒）。适配器长轮询收件，单次最长 25 秒，不调用模型轮询。服务使用启动时的环境；SSH、Python 和探针所用命令须在该环境下可用。
 - 宿主退出后，正在运行的服务继续计时和采样。宿主不在线时只保存消息，不会自行启动模型。机器重启后需再启动服务或打开匹配的宿主；停机期间无法追溯瞬时空卡。服务重启后恢复 SQLite 状态，补处理到期任务。
-- Pi 用 `followUp`，收到该消息的 `message_start` 才确认，忙时每 20 秒续租。OpenCode 用 `queue`，服务端接受消息后确认。DSH 用 `followup` 队列，入站用户消息写入会话记录后确认。Codex、Claude Code、agy 各按自身接收 API 核对。失败释放，领取者中断后租约在 60 秒到期。入队与确认之间崩溃可能重复投递，消息不是新的执行授权。
+- Pi 用 `followUp`，收到该消息的 `message_start` 才确认，忙时每 20 秒续租。OpenCode 用 `queue`，服务端接受消息后确认。DSH 用 `followup` 队列，入站用户消息写入会话记录后确认。Codex、Claude Code、agy 各按自身接收 API 核对。失败释放，领取者中断后租约在 60 秒到期。入队与确认之间崩溃可能重复投递。
 - `stop` 先核对 PID 和服务实例。Windows 通过认证请求关闭服务，不用强杀进程来模拟 POSIX 信号。
 - 更新不自动重启已有服务。要停机或切回原后端，先处理共享任务并退出使用该服务的宿主，否则适配器会重新启动服务。Codex、Claude Code、agy 如需卸载，先在相应客户端移除 `agent_runtime` 登记。执行 `stop` 后，可把安装目录 `agent-skills/agent-runtime` 在数据目录下移走，再重开宿主。取消模块勾选只停更，不卸载。保留状态目录 `${XDG_STATE_HOME:-$HOME/.local/state}/agent-skills/agent-runtime`，其中含任务正文、数据库和私有令牌。
 

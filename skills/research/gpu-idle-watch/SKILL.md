@@ -25,6 +25,7 @@ description: 为 Pi、OpenCode、Codex、Claude Code 或 agy 当前会话开启�
   "minIdleCards": 2,
   "profiles": {
     "a800": { "hosts": ["node-a", "node-b"], "minIdleCards": 4 },
+    "shared": { "hosts": ["local"], "allowShared": true, "minFreeMiB": 24000, "maxUtilPct": 20 },
     "npu": { "probe": ".agents/gpu-watch/probes/npu.py" }
   }
 }
@@ -33,6 +34,7 @@ description: 为 Pi、OpenCode、Codex、Claude Code 或 agy 当前会话开启�
 - `gpuIndices`：只监测指定卡号（例如 `[4, 5, 6, 7]`），忽略其余卡。
 - `minFreeMiB`：单卡最小可用显存（MiB），默认 `0`。
 - `minIdleCards`：单机至少同时空出该张数才触发提醒，默认 `1`；未达标时侧栏仍显示当前空卡数。
+- `allowShared`：布尔值，默认 `false`（严格独占，要求无计算进程且满足默认 `maxUsedMiB=1024`、`maxUtilPct=5`）。设为 `true` 后允许拼低负载有进程卡，只按显式配置的 `minFreeMiB`、`maxUsedMiB`、`maxUtilPct` 筛选（须至少指定其一），适合精度评测、调试等非测速任务；若需按用户名等业务条件筛选，则写项目探针。
 - 探针查找顺序：显式 `probe` 参数 → 命中 `profile.probe` → 顶层 `probe` → `target` 匹配 `.agents/gpu-watch/probes/<名称>.{py,sh,mjs,js}` → 默认 `.agents/gpu-watch/probe.{py,sh,mjs,js}` → 内置 `nvidia-smi` 主机。
 
 ## 初始化项目探针
@@ -62,7 +64,7 @@ description: 为 Pi、OpenCode、Codex、Claude Code 或 agy 当前会话开启�
 
 - `idle`（必填）：每项须含稳定唯一的 `id`（优先硬件 UUID/卡编号，用于去重）和可读 `label`。
 - `scopes` / `failedScopes` / `errors`（多机推荐）：部分节点失败时不清空其历史去重记录；全部节点失败时写一行原因到 `stderr` 并以非零退出码退出。
-- 运行环境：底座以 `<projectRoot>` 为 `cwd` 启动探针，并透传 `GPU_WATCH_PROJECT_DIR`、`GPU_WATCH_MAX_USED_MIB`、`GPU_WATCH_MAX_UTIL_PCT`，以及配置了的 `GPU_WATCH_MIN_FREE_MIB`、`GPU_WATCH_MIN_IDLE_CARDS`、`GPU_WATCH_GPU_INDICES`。
+- 运行环境：底座以 `<projectRoot>` 为 `cwd` 启动探针，并透传 `GPU_WATCH_PROJECT_DIR`，以及生效的 `GPU_WATCH_MAX_USED_MIB`、`GPU_WATCH_MAX_UTIL_PCT`、`GPU_WATCH_MIN_FREE_MIB`、`GPU_WATCH_MIN_IDLE_CARDS`、`GPU_WATCH_ALLOW_SHARED`、`GPU_WATCH_GPU_INDICES`。
 
 ## 常用动作与信任边界
 

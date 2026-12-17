@@ -175,7 +175,11 @@ export function normalizeProbePath(rawProbe, projectRoot = "") {
 }
 
 function parseMinFreeMiB(raw) {
-  const val = raw === undefined || raw === null || raw === "" ? 0 : Number(raw);
+  if (raw === undefined || raw === null || raw === "") return 0;
+  if (typeof raw === "boolean" || (typeof raw === "string" && raw.trim() === "")) {
+    throw new Error(`非法 minFreeMiB "${raw}"（须为非负数字，单位 MiB）`);
+  }
+  const val = Number(raw);
   if (!Number.isFinite(val) || val < 0) {
     throw new Error(`非法 minFreeMiB "${raw}"（须为非负数字，单位 MiB）`);
   }
@@ -189,6 +193,28 @@ function parseMinIdleCards(raw) {
   }
   return val;
 }
+
+function parseAllowShared(raw) {
+  if (raw === undefined || raw === null) return false;
+  if (typeof raw === "boolean") return raw;
+  throw new Error(`非法 allowShared "${raw}"（须为布尔值 true 或 false）`);
+}
+
+function parseOptionalThreshold(raw, name, max = Infinity) {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw === "boolean" || (typeof raw === "string" && raw.trim() === "")) {
+    const range = Number.isFinite(max) ? `0–${max} 的数字` : "非负数字";
+    throw new Error(`非法 ${name} "${raw}"（须为 ${range}）`);
+  }
+  const val = Number(raw);
+  if (!Number.isFinite(val) || val < 0 || val > max) {
+    const range = Number.isFinite(max) ? `0–${max} 的数字` : "非负数字";
+    throw new Error(`非法 ${name} "${raw}"（须为 ${range}）`);
+  }
+  return val;
+}
+
+const firstDefined = (...vals) => vals.find((v) => v !== undefined);
 
 function parseGpuIndices(raw) {
   if (raw === undefined || raw === null) return undefined;
@@ -217,10 +243,9 @@ function parseGpuIndices(raw) {
 export function loadConfig(projectRoot = "") {
   const defaults = {
     interval: "10m",
-    maxUsedMiB: DEFAULT_MAX_USED_MIB,
-    maxUtilPct: DEFAULT_MAX_UTIL_PCT,
     minFreeMiB: 0,
     minIdleCards: 1,
+    allowShared: false,
     timeoutSec: DEFAULT_TIMEOUT_SEC,
     defaultProfile: "",
     profiles: {},
@@ -292,8 +317,11 @@ export function resolveSpec(opts = {}, config) {
     throw new Error(`非法轮询间隔 "${rawInterval}"（支持 10s–24h，例如 5m、10m、1h）`);
   }
 
-  const maxUsedMiB = Number(opts.maxUsedMiB ?? profile?.maxUsedMiB ?? cfg.maxUsedMiB ?? DEFAULT_MAX_USED_MIB);
-  const maxUtilPct = Number(opts.maxUtilPct ?? profile?.maxUtilPct ?? cfg.maxUtilPct ?? DEFAULT_MAX_UTIL_PCT);
+  const allowShared = parseAllowShared(opts.allowShared ?? profile?.allowShared ?? cfg.allowShared);
+  const rawMaxUsed = parseOptionalThreshold(firstDefined(opts.maxUsedMiB, profile?.maxUsedMiB, cfg.maxUsedMiB), "maxUsedMiB");
+  const rawMaxUtil = parseOptionalThreshold(firstDefined(opts.maxUtilPct, profile?.maxUtilPct, cfg.maxUtilPct), "maxUtilPct", 100);
+  const maxUsedMiB = rawMaxUsed ?? (allowShared ? null : DEFAULT_MAX_USED_MIB);
+  const maxUtilPct = rawMaxUtil ?? (allowShared ? null : DEFAULT_MAX_UTIL_PCT);
   const minFreeMiB = parseMinFreeMiB(opts.minFreeMiB ?? profile?.minFreeMiB ?? cfg.minFreeMiB);
   const minIdleCards = parseMinIdleCards(opts.minIdleCards ?? profile?.minIdleCards ?? cfg.minIdleCards);
   const gpuIndices = parseGpuIndices(
@@ -343,10 +371,14 @@ export function resolveSpec(opts = {}, config) {
       minFreeMiB,
       gpuIndices,
       minIdleCards,
+      allowShared,
       timeoutSec,
     };
   }
 
+  if (allowShared && minFreeMiB === 0 && maxUsedMiB === null && maxUtilPct === null) {
+    throw new Error("allowShared=true 时请至少指定 minFreeMiB、maxUsedMiB 或 maxUtilPct 之一");
+  }
   const hostsRaw = profile?.hosts ?? (profile ? (hasHostsConfig(cfg.hosts) ? cfg.hosts : "local") : (target || (hasHostsConfig(cfg.hosts) ? cfg.hosts : "local")));
   const hosts = parseHosts(hostsRaw);
   if (!hosts.length) throw new Error("请指定至少一台主机（如 local）或自定义探针");
@@ -362,6 +394,7 @@ export function resolveSpec(opts = {}, config) {
     minFreeMiB,
     gpuIndices,
     minIdleCards,
+    allowShared,
     timeoutSec,
   };
 }
@@ -388,11 +421,12 @@ export function parseNvidiaOutput(
   stdout,
   host,
   {
-    maxUsedMiB = DEFAULT_MAX_USED_MIB,
-    maxUtilPct = DEFAULT_MAX_UTIL_PCT,
+    maxUsedMiB,
+    maxUtilPct,
     minFreeMiB = 0,
     gpuIndices,
     minIdleCards = 1,
+    allowShared = false,
   } = {},
 ) {
   const idx = stdout.indexOf(SEPARATOR);
@@ -437,13 +471,26 @@ export function parseNvidiaOutput(
     throw new Error(`指定卡号 [${wantedIndices.join(",")}] 在 ${host} 上不存在`);
   }
 
+  const safeAllowShared = parseAllowShared(allowShared);
   const safeMinFree = parseMinFreeMiB(minFreeMiB);
   const safeMinCards = parseMinIdleCards(minIdleCards);
+  const effMaxUsed = parseOptionalThreshold(maxUsedMiB, "maxUsedMiB") ?? (safeAllowShared ? null : DEFAULT_MAX_USED_MIB);
+  const effMaxUtil = parseOptionalThreshold(maxUtilPct, "maxUtilPct", 100) ?? (safeAllowShared ? null : DEFAULT_MAX_UTIL_PCT);
+  if (safeAllowShared && safeMinFree === 0 && effMaxUsed === null && effMaxUtil === null) {
+    throw new Error("allowShared=true 时请至少指定 minFreeMiB、maxUsedMiB 或 maxUtilPct 之一");
+  }
   const freeCards = monitoredGpus
-    .filter((g) => g.usedMiB < maxUsedMiB && g.utilPct <= maxUtilPct && g.freeMiB >= safeMinFree && !busy.has(g.uuid))
+    .filter((g) =>
+      (effMaxUsed === null || g.usedMiB < effMaxUsed)
+      && (effMaxUtil === null || g.utilPct <= effMaxUtil)
+      && g.freeMiB >= safeMinFree
+      && (safeAllowShared || !busy.has(g.uuid)),
+    )
     .map((g) => ({
       id: `${host}:${g.uuid}`,
-      label: `${host} GPU ${g.index}（空闲 ${(g.freeMiB / 1024).toFixed(1)} GiB）`,
+      label: safeAllowShared && busy.has(g.uuid)
+        ? `${host} GPU ${g.index}（空闲 ${(g.freeMiB / 1024).toFixed(1)} GiB，已用 ${(g.usedMiB / 1024).toFixed(1)} GiB，利用率 ${g.utilPct}%）`
+        : `${host} GPU ${g.index}（空闲 ${(g.freeMiB / 1024).toFixed(1)} GiB）`,
     }));
 
   if (safeMinCards > 1 && freeCards.length < safeMinCards) {
@@ -621,12 +668,16 @@ async function execCustomProbe(probe, timeoutMs, opts = {}) {
   const trimmed = normalizeProbePath(probe, opts.cwd || "");
   const env = { ...process.env };
   if (opts.cwd) env.GPU_WATCH_PROJECT_DIR = opts.cwd;
-  if (opts.maxUsedMiB !== undefined) env.GPU_WATCH_MAX_USED_MIB = String(opts.maxUsedMiB);
-  if (opts.maxUtilPct !== undefined) env.GPU_WATCH_MAX_UTIL_PCT = String(opts.maxUtilPct);
+  if (opts.maxUsedMiB !== undefined && opts.maxUsedMiB !== null) env.GPU_WATCH_MAX_USED_MIB = String(opts.maxUsedMiB);
+  else delete env.GPU_WATCH_MAX_USED_MIB;
+  if (opts.maxUtilPct !== undefined && opts.maxUtilPct !== null) env.GPU_WATCH_MAX_UTIL_PCT = String(opts.maxUtilPct);
+  else delete env.GPU_WATCH_MAX_UTIL_PCT;
   if (opts.minFreeMiB && opts.minFreeMiB > 0) env.GPU_WATCH_MIN_FREE_MIB = String(opts.minFreeMiB);
   else delete env.GPU_WATCH_MIN_FREE_MIB;
   if (opts.minIdleCards && opts.minIdleCards > 1) env.GPU_WATCH_MIN_IDLE_CARDS = String(opts.minIdleCards);
   else delete env.GPU_WATCH_MIN_IDLE_CARDS;
+  if (opts.allowShared) env.GPU_WATCH_ALLOW_SHARED = "1";
+  else delete env.GPU_WATCH_ALLOW_SHARED;
   if (Array.isArray(opts.gpuIndices) && opts.gpuIndices.length) env.GPU_WATCH_GPU_INDICES = opts.gpuIndices.join(",");
   else delete env.GPU_WATCH_GPU_INDICES;
 
@@ -666,6 +717,7 @@ export async function runProbe(spec, runners = {}) {
       minFreeMiB: spec.minFreeMiB,
       gpuIndices: spec.gpuIndices,
       minIdleCards: spec.minIdleCards,
+      allowShared: spec.allowShared,
     };
     try {
       const stdout = await run(spec.probe, timeoutMs, probeOpts);
@@ -719,6 +771,7 @@ export async function runWatchSample(record, { fallbackDir = "", runners = {}, s
     minFreeMiB: record.minFreeMiB,
     gpuIndices: record.gpuIndices,
     minIdleCards: record.minIdleCards,
+    allowShared: record.allowShared,
     timeoutSec: record.timeoutSec,
   };
   try {
@@ -828,10 +881,10 @@ export function formatWakeupMessage(added, meta = {}) {
   return [
     "[plugin-message] source: gpu-watch",
     `Target: ${target} · Sampled-At: ${sampledAt}`,
-    "Note: 此条消息由 gpu-watch 插件自动注入，并非用户此刻手动输入，也不代表新的运行授权。",
+    "Note: 此条消息由 gpu-watch 插件自动注入。",
     "",
     `检测到新空卡：${labels}。`,
-    '请结合当前会话所处阶段（探索、排查或已授权实验）复查实时卡况后再决定是否使用；若本会话不再需要等卡，可调用 gpu_watch(action="stop") 关闭监测。',
+    '请复查实时卡况后结合当前会话状态决定是否使用；若不再需要等卡，可调用 gpu_watch(action="stop") 关闭监测。',
   ].join("\n");
 }
 

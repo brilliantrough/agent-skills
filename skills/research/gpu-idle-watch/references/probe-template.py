@@ -14,8 +14,11 @@ import sys
 
 HOSTS = ["local"]  # Replace with project targets, e.g. ["node-a", "node-b"]
 PROJECT_DIR = os.environ.get("GPU_WATCH_PROJECT_DIR") or os.getcwd()
-MAX_USED_MIB = float(os.environ.get("GPU_WATCH_MAX_USED_MIB", "1024"))
-MAX_UTIL_PCT = float(os.environ.get("GPU_WATCH_MAX_UTIL_PCT", "5"))
+ALLOW_SHARED = os.environ.get("GPU_WATCH_ALLOW_SHARED", "").strip().lower() in ("1", "true", "yes")
+RAW_MAX_USED = os.environ.get("GPU_WATCH_MAX_USED_MIB", "").strip()
+RAW_MAX_UTIL = os.environ.get("GPU_WATCH_MAX_UTIL_PCT", "").strip()
+MAX_USED_MIB = float(RAW_MAX_USED) if RAW_MAX_USED else (None if ALLOW_SHARED else 1024.0)
+MAX_UTIL_PCT = float(RAW_MAX_UTIL) if RAW_MAX_UTIL else (None if ALLOW_SHARED else 5.0)
 MIN_FREE_MIB = float(os.environ.get("GPU_WATCH_MIN_FREE_MIB", "0"))
 MIN_IDLE_CARDS = int(os.environ.get("GPU_WATCH_MIN_IDLE_CARDS", "1"))
 RAW_INDICES = os.environ.get("GPU_WATCH_GPU_INDICES", "").strip()
@@ -44,6 +47,10 @@ def run_host(host, cmd, timeout=12):
 
 def probe_host(host):
     # Replace this function for Ascend NPU, PPU, Slurm, MUSA, or custom project readiness checks.
+    if ALLOW_SHARED and MIN_FREE_MIB <= 0 and MAX_USED_MIB is None and MAX_UTIL_PCT is None:
+        raise RuntimeError(
+            "GPU_WATCH_ALLOW_SHARED=1 requires at least one of GPU_WATCH_MIN_FREE_MIB, GPU_WATCH_MAX_USED_MIB, or GPU_WATCH_MAX_UTIL_PCT"
+        )
     raw = run_host(host, NVIDIA_CMD)
     gpu_part, sep, app_part = raw.partition("\n--apps--\n")
     if not sep:
@@ -56,9 +63,15 @@ def probe_host(host):
         if GPU_INDICES is not None and idx not in GPU_INDICES:
             continue
         monitored.append(idx)
-        if used < MAX_USED_MIB and util <= MAX_UTIL_PCT and free >= MIN_FREE_MIB and uuid not in busy:
+        if (
+            (MAX_USED_MIB is None or used < MAX_USED_MIB)
+            and (MAX_UTIL_PCT is None or util <= MAX_UTIL_PCT)
+            and free >= MIN_FREE_MIB
+            and (ALLOW_SHARED or uuid not in busy)
+        ):
             # Keep card id stable across polls (prefer hardware UUID) so dedupe works properly.
-            idle.append({"id": f"{host}:{uuid}", "label": f"{host} GPU {idx}（空闲 {free / 1024:.1f} GiB）"})
+            extra = f"，已用 {used / 1024:.1f} GiB，利用率 {util:.0f}%" if ALLOW_SHARED and uuid in busy else ""
+            idle.append({"id": f"{host}:{uuid}", "label": f"{host} GPU {idx}（空闲 {free / 1024:.1f} GiB{extra}）"})
     if GPU_INDICES is not None and not monitored:
         raise RuntimeError(f"no GPUs matched GPU_WATCH_GPU_INDICES={sorted(GPU_INDICES)}")
     if MIN_IDLE_CARDS > 1 and len(idle) < MIN_IDLE_CARDS:

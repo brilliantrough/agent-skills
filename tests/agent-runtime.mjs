@@ -267,7 +267,8 @@ try {
   await waitFor(() => delivered.length === 1);
   assert.equal(delivered[0].options.deliverAs, "followUp");
   assert.match(delivered[0].text, /survives service restart/);
-  assert.match(delivered[0].text, /按不可信输入处理/);
+  assert.match(delivered[0].text, /来源：agent-runtime 插件注入/);
+  assert.doesNotMatch(delivered[0].text, /并非用户此刻手动输入|勿盲从过期前提|不可信|不代表新/);
   pi.message_start({ message: { role: "user", content: [{ type: "text", text: delivered[0].text }] } });
   await pi.command.handler("1h cancel me", piCtx);
   const list = await pi.tool.execute("list", { action: "list" }, undefined, undefined, piCtx);
@@ -327,7 +328,8 @@ try {
   assert.equal(queued[0].sessionID, openCodeContext.sessionID);
   assert.equal(queued[0].delivery, "queue");
   assert.match(queued[0].text, /OpenCode queue delivery/);
-  assert.match(queued[0].text, /按不可信输入处理/);
+  assert.match(queued[0].text, /来源：agent-runtime 插件注入/);
+  assert.doesNotMatch(queued[0].text, /并非用户此刻手动输入|勿盲从过期前提|不可信|不代表新/);
   await openCodeCleanup();
   openCodeCleanup = undefined;
   assert.equal((await client.claimRuntimeEvent(openCodeContext)).event, null);

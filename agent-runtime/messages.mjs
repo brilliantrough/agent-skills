@@ -43,7 +43,7 @@ export function formatLaterMessage({ text, scheduledBy = "unknown", scheduledAt 
   return [
     "[plugin-message] source: later",
     `Scheduled-By: ${scheduledBy} · Scheduled-At: ${formatIsoMinute(scheduledAt)}${delayNote}`,
-    "Note: 此条消息由 later 插件按预设时间自动注入，并非用户此刻手动输入；请结合当前会话最新状态判断是否仍需执行，勿盲从过期前提。",
+    "Note: 此条消息由 later 插件按预设时间自动注入，请结合当前会话最新状态继续处理。",
     "",
     text,
   ].join("\n");

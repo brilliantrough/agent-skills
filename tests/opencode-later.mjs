@@ -153,6 +153,7 @@ process.env.XDG_DATA_HOME = join(tmpdir(), `opencode-later-local-${process.pid}`
     assert.equal(prompted[0].sessionID, "ses_a");
     assert.equal(prompted[0].delivery, "queue");
     assert.match(prompted[0].text, /^\[plugin-message\] source: later\nScheduled-By: agent · Scheduled-At: .*\nNote: .*later 插件.*\n\n内存唤醒$/);
+    assert.doesNotMatch(prompted[0].text, /并非用户此刻手动输入|勿盲从过期前提|不可信|不代表新/);
 
     // 注入失败时记录日志，不静默吞错
     rejectPrompt = true;

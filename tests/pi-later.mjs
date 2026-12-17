@@ -74,6 +74,7 @@ assert.match(panels.at(-1).rows[0], /已交给会话/);
 assert.equal(sent.length, 1, "短定时器到点后应发送用户消息");
 assert.equal(sent[0].options.deliverAs, "followUp");
 assert.match(sent[0].text, /^\[plugin-message\] source: later\nScheduled-By: agent · Scheduled-At: .*\nNote: .*later 插件.*\n\n到点立即触发$/);
+assert.doesNotMatch(sent[0].text, /并非用户此刻手动输入|勿盲从过期前提|不可信|不代表新/);
 assert.equal(status, undefined, "最后一个定时器触发后应清除状态栏");
 
 // 2. 工具端校验：上限与非法格式
