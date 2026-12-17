@@ -851,7 +851,7 @@ OpenCode setup 单独询问是否刷新 Magic Context，默认 Y；v2 兼容基�
 | `/later list` | 查看排程 |
 | `/later cancel <id/all>` | 取消排程 |
 
-- `sendUserMessage` + `deliverAs:followUp`：空闲即发，忙时排队等本轮结束
+- `sendUserMessage` + `deliverAs: "steer"`：空闲即发，忙时在下一工具边界实时引导注入
 - 默认按会话保存排程，`/reload` 或重启后 `/resume` 原会话恢复，补发最近 7 天内到期的提醒。要准点执行，请保持 Pi 在线。
 - Linux、macOS 和 Windows（Git Bash）可在 `setup.sh` 中选装 [agent-runtime](modules/agent-runtime/README.md)，与 OpenCode V2（插件包 ≥ 1.0.33）、DSH（仅 Linux/macOS）、Codex、Claude Code 和 agy 共用 `later` 和 GPU Watch 后台服务。宿主退出后服务仍可采样和保存提醒，不会自行打开会话。
 

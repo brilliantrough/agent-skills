@@ -7,7 +7,7 @@ description: 为 Pi、OpenCode、Codex、Claude Code 或 agy 当前会话开启�
 
 ## 底座与项目分工
 
-- **先确认谁在采样**：选装 `agent-runtime` 后，服务按宿主、会话和工作目录保存任务，每轮重读项目规则并校验探针。宿主离线期间服务继续采样；原会话可用后，Pi 用 `followUp`、OpenCode V2 用 `queue` 投递 `[plugin-message]`。服务异常时排查服务，禁止另开本地轮询。未安装时仅 Pi 和 OpenCode 有本套件的原生调度。
+- **先确认谁在采样**：选装 `agent-runtime` 后，服务按宿主、会话和工作目录保存任务，每轮重读项目规则并校验探针。宿主离线期间服务继续采样；原会话可用后，Pi、OpenCode V2、DSH 均用 `steer` 实时引导投递 `[plugin-message]`。服务异常时排查服务，禁止另开本地轮询。未安装时仅 Pi 和 OpenCode 有本套件的原生调度。
 - **Codex、Claude Code、agy**：使用 `agent_runtime` 的 `gpu_watch`。Codex 用线程队列，Claude Code 需启用本机消息并保存会话。agy 须在顶层会话启动监测或恢复等待后挂一次后台 `runtime_wait`；收到一条后仍需等待才重挂。没有收件工具或权限被拒时，明确报告未接收，禁止轮询冒充唤醒。
 - **规则与探针归当前项目**：监测规则、主机列表和自定义探针放在当前项目的 `.agents/gpu-watch.json` 与 `.agents/gpu-watch/`，不读取用户级共享配置或脚本；项目未定制时默认回退本机 `nvidia-smi`。
 - **探针只是无状态单次查询**：脚本只负责运行一次、向 `stdout` 输出单段 JSON 并退出。严禁在脚本内写 `while True` 轮询或调用宿主接口往会话发消息。

@@ -145,7 +145,7 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
 
       if (notify && sample.ok && added.length) {
         const text = formatWakeupMessage(added, { sampledAt: formatIsoMinute(now), target: cur.label || "local" });
-        pi.sendUserMessage(text, { deliverAs: "followUp" });
+        pi.sendUserMessage(text, { deliverAs: "steer" });
         const notifiedSummary = added.length === 1 ? added[0].label : `${added.length} 张空卡`;
         updated = saveCurrent((prev) => {
           if (!prev || !prev.active) return prev;
@@ -310,7 +310,7 @@ export default function (pi: ExtensionAPI, options: { runners?: any } = {}) {
     name: TOOL,
     label: "gpu_watch (空卡监测)",
     description:
-      "Monitor local or remote GPUs/accelerators and wake THIS session (deliverAs=followUp) when a new idle card appears. " +
+      "Monitor local or remote GPUs/accelerators and wake THIS session (deliverAs=steer) when a new idle card appears. " +
       "Built-in nvidia-smi supports local/SSH hosts; for project-specific rules, Ascend NPU, PPU or Slurm, " +
       "customize <projectRoot>/.agents/gpu-watch.json or <projectRoot>/.agents/gpu-watch/probe.py (or probes/<name>.py) outputting JSON {summary, idle:[{id,label}]}. " +
       "Project probes require /gpu-watch trust before first use; shared runtime checks explicit probes too. " +

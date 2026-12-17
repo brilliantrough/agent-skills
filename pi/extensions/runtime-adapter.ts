@@ -50,7 +50,7 @@ export default function runtimeAdapter(pi: ExtensionAPI) {
       pending = { marker, confirm };
       signal.addEventListener("abort", cancel, { once: true });
       try {
-        pi.sendUserMessage(`${event.text}\n${marker}`, { deliverAs: "followUp" });
+        pi.sendUserMessage(`${event.text}\n${marker}`, { deliverAs: "steer" });
         await promise;
       } finally {
         pending = undefined;

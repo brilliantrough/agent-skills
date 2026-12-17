@@ -40,7 +40,7 @@ export async function apply(ctx) {
       signal.addEventListener("abort", cancel, { once: true });
       const timer = setInterval(() => renew().catch(reject), 20_000);
       try {
-        agent.followup(createUserMessage({ content: textBlocks(event.text), source }));
+        agent.steer(createUserMessage({ content: textBlocks(event.text), source }));
         await promise;
       } finally {
         clearInterval(timer);

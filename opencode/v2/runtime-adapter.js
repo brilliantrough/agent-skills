@@ -22,7 +22,7 @@ export default {
       if (await sessionDirectory(ctx, sessionID) !== projectRoot || controller.signal.aborted) {
         throw new Error("OpenCode 会话不在原项目或已关闭");
       }
-      await ctx.session.prompt({ sessionID, text, delivery: "queue" });
+      await ctx.session.prompt({ sessionID, text, delivery: "steer" });
     });
     return async () => {
       controller.abort();

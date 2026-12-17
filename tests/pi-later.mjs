@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * pi/extensions/later.ts 离线回归（零宿主依赖，用假的 ExtensionAPI 驱动真实扩展工厂）：
- * - 工具端支持灵活时长（35 minutes / 1h30m / 0.02s）、通过 tool ctx 刷新状态栏、到点 followUp 注入并清除状态栏
+ * - 工具端支持灵活时长（35 minutes / 1h30m / 0.02s）、通过 tool ctx 刷新状态栏、到点 steer 注入并清除状态栏
  * - 工具与 /later 命令均校验 32 位延迟上限（>24.8 天）与非法格式
  * - /later 5.5h / 1h30m / list / cancel <id|all> 交互与 session_shutdown 清理定时器和状态栏
  */
@@ -72,7 +72,7 @@ await delay(60);
 assert.equal(panels.at(-1).count, 0);
 assert.match(panels.at(-1).rows[0], /已交给会话/);
 assert.equal(sent.length, 1, "短定时器到点后应发送用户消息");
-assert.equal(sent[0].options.deliverAs, "followUp");
+assert.equal(sent[0].options.deliverAs, "steer");
 assert.match(sent[0].text, /^\[plugin-message\] source: later\nScheduled-By: agent · Scheduled-At: .*\nNote: .*later 插件.*\n\n到点立即触发$/);
 assert.doesNotMatch(sent[0].text, /并非用户此刻手动输入|勿盲从过期前提|不可信|不代表新/);
 assert.equal(status, undefined, "最后一个定时器触发后应清除状态栏");
@@ -187,6 +187,7 @@ assert.equal(status, undefined, "收尾取消全部排程，避免测试进程�
     );
     handlers.session_start({}, sessCtx());
     assert.match(sent.at(-1).text, /^\[plugin-message\] source: later[\s\S]*\n\n停机期间已到期$/);
+    assert.equal(sent.at(-1).options.deliverAs, "steer");
     assert.match(panels.at(-1).rows.join(" "), /重启恢复补发/);
     handlers.session_shutdown({}, sessCtx());
   } finally {

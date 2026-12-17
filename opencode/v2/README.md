@@ -7,7 +7,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `index.js` | 注册 v2 服务端能力，并清理注册资源；Ponytail 由官方包原生加载 |
-| `runtime-adapter.js` | 选装 `agent-runtime` 时，按会话工作目录接收 `later` 和 GPU Watch 消息，核对目标后用 `delivery: "queue"` 投递。以下两项的原生调度仅在未安装时使用 |
+| `runtime-adapter.js` | 选装 `agent-runtime` 时，按会话工作目录接收 `later` 和 GPU Watch 消息，核对目标后用 `delivery: "steer"` 实时引导投递。以下两项的原生调度仅在未安装时使用 |
 | `later.js` | 注册顶层直调 `later` 工具（`codemode: false`）；启用 `experimental.automation` 时持久化到当前会话，不可用时回退进程内定时器并明确标出内存态 |
 | `gpu-watch.js` | 注册顶层直调 `gpu_watch` 工具（`codemode: false`）；按当前项目 `.agents/gpu-watch*` 解析配置与探针并校验信任指纹，启用 `experimental.automation` 时经 `gpu-watch-runner.mjs` 跨重启持续监测空卡，不可用时退回内存定时并标出内存态 |
 | `request-affinity.js` | 会话级缓存键、sticky session 请求头 |

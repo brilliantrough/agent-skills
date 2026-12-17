@@ -265,7 +265,7 @@ try {
   await pi.session_start({}, piCtx);
   piShutdown = () => pi.session_shutdown();
   await waitFor(() => delivered.length === 1);
-  assert.equal(delivered[0].options.deliverAs, "followUp");
+  assert.equal(delivered[0].options.deliverAs, "steer");
   assert.match(delivered[0].text, /survives service restart/);
   assert.match(delivered[0].text, /来源：agent-runtime 插件注入/);
   assert.doesNotMatch(delivered[0].text, /并非用户此刻手动输入|勿盲从过期前提|不可信|不代表新/);
@@ -295,7 +295,7 @@ try {
   await retryPi.session_shutdown();
   await retryPi.session_start({}, retryCtx);
   await waitFor(() => attempts.length === 2);
-  assert.equal(attempts[1].options.deliverAs, "followUp");
+  assert.equal(attempts[1].options.deliverAs, "steer");
   assert.match(attempts[1].text, /Scheduled-By: user/);
   assert.notEqual(attempts[0].text, attempts[1].text);
   retryPi.message_start({ message: { role: "user", content: attempts[1].text } });
@@ -326,7 +326,7 @@ try {
   await oc.execute({ action: "schedule", delay: "0.1s", prompt: "OpenCode queue delivery" }, openCodeContext);
   await waitFor(() => queued.length === 1);
   assert.equal(queued[0].sessionID, openCodeContext.sessionID);
-  assert.equal(queued[0].delivery, "queue");
+  assert.equal(queued[0].delivery, "steer");
   assert.match(queued[0].text, /OpenCode queue delivery/);
   assert.match(queued[0].text, /来源：agent-runtime 插件注入/);
   assert.doesNotMatch(queued[0].text, /并非用户此刻手动输入|勿盲从过期前提|不可信|不代表新/);
@@ -335,7 +335,7 @@ try {
   assert.equal((await client.claimRuntimeEvent(openCodeContext)).event, null);
 
   await disposeLater();
-  console.log("PASS: MCP later, bearer/Host/Origin guards, restart, Pi followUp retry/ack, OpenCode queue/ack");
+  console.log("PASS: MCP later, bearer/Host/Origin guards, restart, Pi steer retry/ack, OpenCode steer/ack");
 
   const config = join(projectRoot, ".agents/gpu-watch.json");
   const probe = join(projectRoot, ".agents/gpu-watch/probe.mjs");

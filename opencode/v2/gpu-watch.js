@@ -242,7 +242,7 @@ export default {
         }));
         if (sample.ok && added.length) {
           const text = formatWakeupMessage(added, { sampledAt: formatIsoMinute(now), target: cur.label || "local" });
-          await ctx.session.prompt({ sessionID, text, delivery: "queue" });
+          await ctx.session.prompt({ sessionID, text, delivery: "steer" });
           const notifiedSummary = added.length === 1 ? added[0].label : `${added.length} 张空卡`;
           upsertWatch(key, (prev) => (!prev || !prev.active ? prev : {
             ...prev,
@@ -441,7 +441,7 @@ export default {
         name: TOOL,
         options: { codemode: false },
         description:
-          "Monitor local or remote GPUs/accelerators and wake THIS session (delivery=queue) when a new idle card appears. " +
+          "Monitor local or remote GPUs/accelerators and wake THIS session (delivery=steer) when a new idle card appears. " +
           "Built-in nvidia-smi supports local/SSH hosts; for project-specific rules, Ascend NPU, PPU or Slurm, " +
           "customize <projectRoot>/.agents/gpu-watch.json or <projectRoot>/.agents/gpu-watch/probe.py (or probes/<name>.py) outputting JSON {summary, idle:[{id,label}]}. " +
           "Project probes require /gpu-watch trust before first use; shared runtime checks explicit probes too. " +

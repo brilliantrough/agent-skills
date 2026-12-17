@@ -11,7 +11,7 @@
 | Codex | 服务调用 `codex queue --thread`，命令确认目标线程后才从收件箱移除。服务的 PATH 必须能找到支持 queue 的 Codex。Windows 可用 `codex.exe` 或 npm 全局安装的官方 CLI，提醒正文限 14000 个 UTF-16 码元。离线时等待原线程恢复。 |
 | Claude Code | 需要本机会话消息和会话保存，Windows 注册需 `claude.exe`。找不到会话日志时拒绝新建任务（包括 `--no-session-persistence`）。接收器核对父进程登记，在原会话日志看到对应入站消息后才确认。切换会话后若提示身份变化，请重新连接 MCP。 |
 | agy | 在顶层交互会话排程或恢复等待后调用一次 `runtime_wait`，允许它在后台运行。每次只收一条，仍有待办时重挂。未挂载时消息保留。确认点为写出工具结果，不保证模型已回复；非交互模式可能合并输出。 |
-| DSH | 未选模块时沿用 `pi2dsh` 本地提醒。选中时原生 DSH 插件读取 session ID 与项目 cwd，提供 `/later`、`/gpu-watch` 及 `later`、`gpu_watch` 工具。事件进入 DSH 会话日志后确认，忙时加入 `followup` 队列；自定义探针只由用户输入 `/gpu-watch trust` 授权。 |
+| DSH | 未选模块时沿用 `pi2dsh` 本地提醒。选中时原生 DSH 插件读取 session ID 与项目 cwd，提供 `/later`、`/gpu-watch` 及 `later`、`gpu_watch` 工具。事件进入 DSH 会话日志后确认，忙时按 `steer` 实时引导；自定义探针只由用户输入 `/gpu-watch trust` 授权。 |
 
 **切换前先处理原排程。** 用原来的 `/later list`、`/gpu-watch status` 核对各会话，等任务完成或手动取消，在新后端按需重建。模块不迁移或删除旧任务，原生 automation 仍可能触发。重载宿主后，适配器自动连接或启动本机服务。已安装但服务不可用时直接报错，不新建另一套本地定时器。
 
@@ -33,7 +33,7 @@ node "$cli" stop
 
 - 服务每秒检查到期任务，GPU 按各自间隔采样（默认 10 分钟，最短 10 秒）。适配器长轮询收件，单次最长 25 秒，不调用模型轮询。服务使用启动时的环境；SSH、Python 和探针所用命令须在该环境下可用。
 - 宿主退出后，正在运行的服务继续计时和采样。宿主不在线时只保存消息，不会自行启动模型。机器重启后需再启动服务或打开匹配的宿主；停机期间无法追溯瞬时空卡。服务重启后恢复 SQLite 状态，补处理到期任务。
-- Pi 用 `followUp`，收到该消息的 `message_start` 才确认，忙时每 20 秒续租。OpenCode 用 `queue`，服务端接受消息后确认。DSH 用 `followup` 队列，入站用户消息写入会话记录后确认。Codex、Claude Code、agy 各按自身接收 API 核对。失败释放，领取者中断后租约在 60 秒到期。入队与确认之间崩溃可能重复投递。
+- Pi 用 `steer`，收到该消息的 `message_start` 才确认，忙时每 20 秒续租。OpenCode 用 `steer`，服务端接受消息后确认。DSH 用 `steer`，入站用户消息写入会话记录后确认。Codex、Claude Code、agy 各按自身接收 API 核对。失败释放，领取者中断后租约在 60 秒到期。入队与确认之间崩溃可能重复投递。
 - `stop` 先核对 PID 和服务实例。Windows 通过认证请求关闭服务，不用强杀进程来模拟 POSIX 信号。
 - 更新不自动重启已有服务。要停机或切回原后端，先处理共享任务并退出使用该服务的宿主，否则适配器会重新启动服务。Codex、Claude Code、agy 如需卸载，先在相应客户端移除 `agent_runtime` 登记。执行 `stop` 后，可把安装目录 `agent-skills/agent-runtime` 在数据目录下移走，再重开宿主。取消模块勾选只停更，不卸载。保留状态目录 `${XDG_STATE_HOME:-$HOME/.local/state}/agent-skills/agent-runtime`，其中含任务正文、数据库和私有令牌。
 

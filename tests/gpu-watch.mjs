@@ -476,9 +476,9 @@ print("GPU-222")
 
     handlers.session_start({}, makeCtx());
     await delay(50);
-    assert.equal(sent.length, 1, "重启恢复后发现新空卡应 followUp 唤醒");
+    assert.equal(sent.length, 1, "重启恢复后发现新空卡应 steer 唤醒");
     assert.match(sent[0].text, /local GPU 0（空闲 79\.9 GiB）/);
-    assert.deepEqual(sent[0].options, { deliverAs: "followUp" });
+    assert.deepEqual(sent[0].options, { deliverAs: "steer" });
 
     const rpcNotices = notices.length;
     await cmd.handler("status", makeCtx("rpc"));
@@ -754,7 +754,7 @@ if (op === "session.get") {
     assert.equal(tickRes.ok, true);
     assert.equal(tickRes.notified, 1);
     const delivered = JSON.parse(readFileSync(promptCallsFile, "utf8").trim());
-    assert.equal(delivered.delivery, "queue");
+    assert.equal(delivered.delivery, "steer");
     assert.equal(delivered.resume, true);
     assert.match(delivered.text, new RegExp(`oc-proj GPU 0 \\(${realpathSync(ocProj).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)`));
 
@@ -846,17 +846,36 @@ console.log(JSON.stringify({ summary: "x", idle: [] }));
       await stopServer();
     }
 
-    // 禁用 automation 时退回内存态并显式提示；模拟服务重启后 watchSnapshot 正确对账为非活跃
+    // 禁用 automation 时退回内存态并显式提示；tick 发现新空卡按 delivery=steer 实时引导；模拟服务重启后 watchSnapshot 正确对账为非活跃
     const memTools = new Map();
+    const memPrompted = [];
+    let memCall = 0;
+    const memRunners = {
+      nvidia: async () => (memCall++ === 0
+        ? makeNvidiaOut([[0, "GPU-mem", 40000, 41920, 81920, 80]], ["GPU-mem"])
+        : makeNvidiaOut([[0, "GPU-mem", 100, 81820, 81920, 0]], [])),
+    };
+    const origSetInterval = globalThis.setInterval;
+    const memTicks = [];
+    globalThis.setInterval = (fn, ms) => {
+      memTicks.push(fn);
+      return origSetInterval(() => {}, ms);
+    };
     const stopMem = await ocGpuWatch.setup({
       location: { directory: tmp },
       tool: { transform(fn) { fn({ add(t) { memTools.set(t.name, t); } }); return { dispose() {} }; } },
-      session: { async prompt() {} },
-    }, { runners });
+      session: { async prompt(input) { memPrompted.push(input); } },
+    }, { runners: memRunners });
     try {
       const res = await memTools.get("gpu_watch").execute({ action: "start", target: "local", interval: "10m" }, { sessionID: "ses_mem" });
       assert.equal(res.metadata.backend, "memory");
       assert.match(res.content, /内存态·重启不保留/);
+      assert.equal(memTicks.length, 1);
+      memTicks[0]();
+      await delay(50);
+      assert.equal(memPrompted.length, 1, "内存回退 tick 发现新空卡应注入会话");
+      assert.equal(memPrompted[0].sessionID, "ses_mem");
+      assert.equal(memPrompted[0].delivery, "steer");
       const view = formatSidebar({ active: true, backend: "memory", label: "local", intervalMs: 600_000 });
       assert.match(view.title, /内存态/);
       assert.ok(view.rows.some((r) => r.includes("重启不保留")));
@@ -881,6 +900,7 @@ console.log(JSON.stringify({ summary: "x", idle: [] }));
 
       await memTools.get("gpu_watch").execute({ action: "stop" }, { sessionID: "ses_mem" });
     } finally {
+      globalThis.setInterval = origSetInterval;
       await stopMem();
     }
   }

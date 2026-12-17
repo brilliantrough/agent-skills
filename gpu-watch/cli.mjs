@@ -113,7 +113,7 @@ export async function runOpenCodeTick({ sessionID, server, runners } = {}) {
   const text = formatWakeupMessage(added, { sampledAt: formatIsoMinute(now), target: record.label || "local" });
   await opencodeApi("session.prompt", {
     params: [`sessionID=${sessionID}`],
-    body: { text, delivery: "queue", resume: true },
+    body: { text, delivery: "steer", resume: true },
     server,
   });
 

@@ -204,7 +204,7 @@ export default {
       const timer = setTimeout(() => {
         jobs.delete(id);
         ctx.session
-          .prompt({ sessionID, text: delivered, delivery: "queue" })
+          .prompt({ sessionID, text: delivered, delivery: "steer" })
           .then(() => changed(sessionID, "已交给会话"), (err) => {
             changed(sessionID, "发送失败");
             console.error(`[later] #${id} 注入会话 ${sessionID} 失败:`, err?.message ?? err);
@@ -220,7 +220,7 @@ export default {
         options: { codemode: false },
         description:
           "Schedule a prompt to be sent back to THIS session after a delay, as a real user message " +
-          "(fires immediately if idle, queued until the current turn finishes if busy). " +
+          "(delivery=steer: fires immediately if idle, delivered before the next model step if busy). " +
           "Call this directly on the current session (do not invoke from a temporary subagent expecting to wake the parent). " +
           "Persists through the shared runtime when installed, otherwise OpenCode native automation when available (then process-local timers). " +
           "Note: OpenCode's native /goal does not pause for later timers alone. " +

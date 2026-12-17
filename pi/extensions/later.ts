@@ -1,6 +1,6 @@
 // later — 延迟发送 prompt(挂机等实验结果):/later 5h 查看当前实验结果
 // 同一套排程同时暴露为 LLM 工具 `later`:agent 可自己排程(如实验要跑 5h,排一个 5.5h 后的
-// "查看运行结果并决定下一步"),到点以 followUp 注入当前会话,无需人在场。
+// "查看运行结果并决定下一步"),到点以 steer 实时引导注入当前会话,无需人在场。
 // 排程按 sessionId 持久化到用户状态目录,跨 /reload 或重启后 /resume 原会话自动恢复(到期项立即补发);
 // 可选共享服务在 Pi 退出后继续计时；要准点处理消息，仍需原会话在线。
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -143,8 +143,8 @@ export default function registerLater(pi: ExtensionAPI, runtime?: (input: any, c
     const timer = setTimeout(() => {
       pending.delete(id);
       persist();
-      // 挂机时 agent 可能正忙:followUp 在空闲时立即发送,忙时排队等本轮结束。
-      pi.sendUserMessage(formatLaterMessage({ text, scheduledBy, scheduledAt, delayMs }), { deliverAs: "followUp" });
+      // 空闲时立即开启新一轮，忙时按 steer 在下一工具边界实时注入。
+      pi.sendUserMessage(formatLaterMessage({ text, scheduledBy, scheduledAt, delayMs }), { deliverAs: "steer" });
       status("已交给会话");
     }, ms);
     pending.set(id, { id, at, text, scheduledBy, scheduledAt, delayMs, timer, preview: text.replace(/\s+/g, " ").slice(0, 60) });
@@ -211,7 +211,7 @@ export default function registerLater(pi: ExtensionAPI, runtime?: (input: any, c
     }
     persist();
     for (const job of overdue) {
-      pi.sendUserMessage(formatLaterMessage(job), { deliverAs: "followUp" });
+      pi.sendUserMessage(formatLaterMessage(job), { deliverAs: "steer" });
     }
     if (restored && overdue.length) status(`已恢复 ${restored} 条，补发 ${overdue.length} 条`);
     else if (restored) status(`已恢复 ${restored} 条排程`);
@@ -301,7 +301,7 @@ export default function registerLater(pi: ExtensionAPI, runtime?: (input: any, c
     label: "later (定时自我唤醒)",
     description:
       "Schedule a prompt to be sent back to THIS session after a delay, as a real user message " +
-      "(deliverAs=followUp: fires immediately if idle, queued until the current turn finishes if busy). " +
+      "(deliverAs=steer: fires immediately if idle, delivered at the next tool boundary if busy). " +
       "Use it to wait on long-running background work without a human present: estimate the duration, " +
       "add a safety margin, and schedule the next instruction to yourself (e.g. an experiment needs ~5h " +
       "→ schedule 'check the run results and decide the next step' in 5.5h). " +

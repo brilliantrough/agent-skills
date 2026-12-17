@@ -394,7 +394,7 @@ export function callRuntimeTool(tool, input, context) { calls.push({tool, input,
   try {
     const session = { id: randomUUID(), header: { cwd: box.tmp } };
     let message;
-    const agent = { session, followup(m) { message = m; } };
+    const agent = { session, steer(m) { message = m; } };
     const listeners = {}, tools = {}, commands = {};
     const plugin = await import(pathToFileURL(join(box.runtime, "bundle/dsh/runtime.mjs")).href);
     await plugin.apply({

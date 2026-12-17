@@ -47,7 +47,7 @@ export default {
       const at = Date.now() + ms;
       const timer = setTimeout(async () => {
         jobs.delete(id);
-        try { await ctx.client.session.prompt({ sessionID, text: delivered, delivery: "queue" }); changed(sessionID, "已交给会话"); }
+        try { await ctx.client.session.prompt({ sessionID, text: delivered, delivery: "steer" }); changed(sessionID, "已交给会话"); }
         catch (error) { changed(sessionID, "发送失败"); toast(`later #${id} 发送失败：${error?.message ?? error}`, "error"); }
       }, ms);
       jobs.set(id, { id, timer, at, sessionID, text });
