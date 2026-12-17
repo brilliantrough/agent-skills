@@ -68,7 +68,7 @@ pstack 是重度软件项目的可选实现，不是套件的全局依赖。`tru
 3. **保持 `quick-do` 实现单会话**：当前工作流为 `quick-do` 时不启动 Comment Sicko，由主会话按同一举证、删除和根因修复标准执行；标准档末尾的 `verification-reviewer` 是独立功能复核，不受此限制。需要 Comment Sicko 时先说明原因并获准切换工作流。
 4. **完成判据**：范围内的接受项已修复或有明确阻塞证据，合法例外和范围外债务可追踪，相关真实路径已验证。不能只交删除计数，也不能只删警告而留下已知风险。
 
-官方 skill 带 `disable-model-invocation: true`，单独安装不会自动运行；项目可显式调用，或在已完成上述补丁的 `poteto-mode` review 步骤中接入。跨模块或高风险重构仍按 `verification` 委派独立复核；只有用户显式要求整理时才进入 `consolidator` 与其 Reviewer。
+官方 skill 带 `disable-model-invocation: true`，单独安装不会自动运行；项目可显式调用，或在已完成上述补丁的 `poteto-mode` review 步骤中接入。项目具备异构模型条件时，`comment-sicko` 与整理审查优先配低防御异构模型，避免写代码的同模型自审自放。跨模块或高风险重构仍按 `verification` 委派独立复核；只有用户显式要求整理时才进入 `consolidator` 与其 Reviewer。
 
 ## 我们吸收了什么、没有吸收什么
 

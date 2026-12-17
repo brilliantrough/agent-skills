@@ -324,8 +324,8 @@
       "allowedAgentPresets": ["verification-reviewer"],
       "agentOptions": {
         "provider": "codex-newapi",
-        "model": "gpt-6.2-sol",
-        "reasoningEffort": "max"
+        "model": "gpt-6.3-astra",
+        "reasoningEffort": "high"
       }
     }
   },

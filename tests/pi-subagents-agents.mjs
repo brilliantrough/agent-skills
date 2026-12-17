@@ -45,8 +45,9 @@ for (const role of ROLES) {
   const allowed = [...TOOLS, ...(role === "explore" || role === "general" ? AGENT_BUS_TOOLS : [])];
   check(`${file}: tools 只用 Pi 内置工具${allowed.length > TOOLS.length ? "与套件 agent-bus 工具" : ""}`, tools.length > 0 && tools.every((t) => allowed.includes(t)), tools.join(","));
   if (role.endsWith("reviewer")) {
+    const expectedThinking = role === "verification-reviewer" ? "high" : "max";
     check(`${file}: reviewer 只读，不含 edit/write`, !tools.includes("edit") && !tools.includes("write"));
-    check(`${file}: reviewer 固定 thinking: max`, fm.thinking === "max", String(fm.thinking));
+    check(`${file}: reviewer 固定 thinking: ${expectedThinking}`, fm.thinking === expectedThinking, String(fm.thinking));
   }
 }
 

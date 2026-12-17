@@ -54,21 +54,23 @@ curl -sm3 -o /dev/null -w '%{http_code}\n' https://pypi.tuna.tsinghua.edu.cn/sim
 - 缓存放大盘：pip/uv/HF 缓存目录指向大容量盘（软链或配置），别塞爆 /home 小盘。
 - 源配置三处：pip（`pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple`）、conda（`~/.condarc` 清华 channels）、uv（`UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple`，写进 `~/.config/uv/uv.toml` 或 shell 配置）。
 - apt 源**只提醒不改**：告知清华/中科大镜像地址与手动换法，是否换由用户决定（发行版格式差异大，改错会搞坏 apt）。
-- 底座事实全部记入宿主机层（阶段 5 落盘）。
+- 底座事实全部记入宿主机层（阶段 5 固化）。
 
 已有 conda/uv/pip 配置的，逐项查实况后只补缺，不覆盖既有配置（尤其已有私密/内网源时保留本机值）。
 
-**数据底座**（算力服务器必做，与平台无关）：按 [model-datasets](../model-datasets/SKILL.md) skill 落地——/data 大盘准备（按现状决策：直接用/软链/初始化 LVM+fstab）、`/data/models|datasets|hub` 目录、uv tool 装 `hf`/`modelscope` CLI、镜像环境变量（HF_ENDPOINT=hf-mirror、HF_HOME、HF_HUB_DISABLE_XET=1）、`dl` 脚本与验证清单（下个 tiny 模型试通后清理）。/data 初始化含分区/格式化，动手前先向用户确认盘是空的。
+**数据底座**（算力服务器必做，与平台无关）：按 [model-datasets](../model-datasets/SKILL.md) 落地：
+- `/data` 大盘准备（按现状选直接用／软链／初始化 LVM+fstab；涉及分区或格式化前先向用户确认盘为空）与 `/data/models|datasets|hub` 目录；
+- 用 `uv tool` 装 `hf`／`modelscope` CLI，配置镜像环境变量（`HF_ENDPOINT=hf-mirror`、`HF_HOME`、`HF_HUB_DISABLE_XET=1`）与 `dl` 脚本，下个 tiny 模型试通后清理。
 
 ## 阶段 3：平台调研
 
-**第一入口是厂商官方文档/下载中心，不是公共镜像源。** 平台专用 wheel（torch 后端包、平台版 triton、厂商通信库）在 PyPI/清华源不存在或版本错误——公共源搜不到只证明“不在公共源”，不证明平台不支持；厂商文档怎么写就怎么装。用宿主可用的 web 搜索工具（本项目规范：tavily/firecrawl，不用内置弱搜索）。
+**先查厂商官方文档与下载中心，再查公共镜像源。** 平台专用 wheel（torch 后端包、平台版 triton、厂商通信库）在 PyPI/清华源不存在或版本错误——公共源搜不到只证明“不在公共源”，不证明平台不支持；厂商文档怎么写就怎么装。用宿主可用的 web 搜索工具（本项目规范：tavily/firecrawl，不用内置弱搜索）。
 
 检索路径（依次）：
 1. 厂商官网 → 文档中心/下载中心 → 安装指南：找 pip index-url、离线 SDK 包、驱动固件下载、版本兼容矩阵。
 2. 厂商 GitHub org（如 MooreThreads、Ascend、ROCm）→ torch 后端仓库 README：版本匹配行、生态支持声明（哪些库上游原生、哪些厂商 fork）。
 3. 检索式参考：`{{厂商}} {{SDK名}} 安装指南 pip 源`、`{{厂商}} pytorch wheel index-url`、`site:{{官方域}}`。
-4. 查到 index-url 后必须实查闭环：`python -m pip index versions torch --index-url <厂商源>`——文档可能落后，以实查为准并记录日期。
+4. 查到 index-url 后须实查核实：`python -m pip index versions torch --index-url <厂商源>`——文档可能落后，以实查为准并记录日期。
 
 逐项查证清单（对照 platforms.md 注册表，含各平台官方入口）：
 
@@ -88,9 +90,9 @@ curl -sm3 -o /dev/null -w '%{http_code}\n' https://pypi.tuna.tsinghua.edu.cn/sim
 - 验证阶梯逐级走，每级通过再上一级：
   L1 工具链/版本查询 → L2 ldd 无缺库 → L3 单设备可见+小 matmul+autocast+synchronize → L4 单进程通信库 → L5 双进程 torchrun all-reduce → L6 短真实 workload。
 - 任何一级失败：回阶段 3 重查兼容集，不重复硬装。
-- 全程记录：确切版本、命令、路径、输出摘要（脱 PID/作业名）——阶段 5 落盘要用。
+- 全程记录：确切版本、命令、路径、输出摘要（脱 PID/作业名）——阶段 5 固化要用。
 
-## 阶段 5：落盘交棒
+## 阶段 5：固化交棒
 
 按 [accel-skill-template](../accel-skill-template/SKILL.md) 固化验证过的知识：
 平台三层是**固定通用名**三件套（accel-platform-install / accel-pytorch-python / accel-pytorch-code-porting，已随套装装在本机）——**就地改写正文**为当前平台（每件头部有「如何特化」指引），不新建平台名 skill；宿主机事实进 host 层（本机命名，永不入安装名单）。

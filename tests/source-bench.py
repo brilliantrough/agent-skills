@@ -637,15 +637,15 @@ def main():
         orca_skill = (sync_home / ".agents/skills/orca-plan-execute/SKILL.md").read_text(encoding="utf-8")
         orca_header = orca_skill.split("---", 2)[1]
         assert "disable-model-invocation" not in orca_header
-        for token in ("严禁反用", "只读审方案", "无阻塞即放行", "无阻塞性 bug 即放行", "--worktree new-child",
+        for token in ("角色不可反用", "只读审方案", "无阻塞即放行", "无阻塞性 bug 即放行", "--worktree new-child",
                       "verification-reviewer", "ORCA_CLI_COMMAND", "ORCA_AGENT_SESSION_ID", "ORCA_TERMINAL_HANDLE",
                       "skills get orchestration", "worker-start", "--spec-file -", "--agent opencode", "--agent pi",
-                      "立刻结束本回合等待 Orca 唤醒", "定稿与只读互审均不等于授权写代码"):
+                      "结束本回合等待 Orca 唤醒", "定稿与只读互审均不等于授权写代码"):
             assert token in orca_skill, token
         vs_skill = (sync_home / ".agents/skills/verification-setup/SKILL.md").read_text(encoding="utf-8")
         vs_probes = (sync_home / ".agents/skills/verification-setup/references/domain-probes.md").read_text(encoding="utf-8")
         assert vs_probes == (ROOT / "skills/base/verification-setup/references/domain-probes.md").read_text(encoding="utf-8")
-        for token in ("验证蓝图待确认", "同一层级", "红灯证明", "反推规划", "轻量版", "不是所有任务的必经门槛", "Evaluation", "references/domain-probes.md", "P0 极简封顶", "按需停顿"):
+        for token in ("验证蓝图待确认", "同一层级", "红灯证明", "反推规划", "轻量版", "不是所有任务的必经门槛", "Evaluation", "references/domain-probes.md", "P0 最小必需项", "按需停顿"):
             assert token in vs_skill, token
         for token in ("PyTorch", "插件", "桌面", "反伪绿灯"):
             assert token in vs_probes, token
@@ -671,7 +671,7 @@ def main():
             "exp-calibration",
             "pytorch-perf-tuning",
             "Escalate-only",
-            "反守卫锚定",
+            "核实既有检查的真实用途",
             "守卫／校验改动与风险清单",
             "unslop-changes",
             "verification-reviewer",

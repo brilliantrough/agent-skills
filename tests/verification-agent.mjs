@@ -47,7 +47,7 @@ assert.doesNotMatch(await read("templates/codex/agents/consolidation-reviewer.to
 const oc = JSON.parse(await read("templates/opencode/opencode.json"));
 const agent = oc.agents["verification-reviewer"];
 assert.equal(agent.mode, "subagent");
-assert.equal(agent.model, "codex-newapi/gpt-6.2-sol#max");
+assert.equal(agent.model, "codex-newapi/gpt-6.3-astra#high");
 assert.match(agent.system, /verification\/references\/reviewer\.md/);
 assert.deepEqual(agent.permissions.map((rule) => [rule.action, rule.effect]), [
   ["read", "allow"], ["grep", "allow"], ["glob", "allow"], ["shell", "allow"],
@@ -62,7 +62,8 @@ assert.equal(preset.config.plugins[1].name, "agent-skills-dsh/verification-polic
 assert.equal(tool.config.toolName, "verification_review");
 assert.equal(tool.config.agentPreset, "verification-reviewer");
 assert.deepEqual(tool.config.allowedAgentPresets, ["verification-reviewer"]);
-assert.equal(tool.config.agentOptions.model, "gpt-6.2-sol");
+assert.equal(tool.config.agentOptions.model, "gpt-6.3-astra");
+assert.equal(tool.config.agentOptions.reasoningEffort, "high");
 assert.match(await read("dsh/bundle.yml"), /tool-verification-review/);
 const pkg = JSON.parse(await read("dsh/package.json"));
 assert.equal(pkg.exports["./verification-policy"], "./verification-policy.mjs");
@@ -186,7 +187,7 @@ try {
       await writeFile(join(dir, file), "test\n");
     }
   }
-  await writeFile(join(verifyPi, "models.json"), JSON.stringify({ providers: { "codex-newapi": { models: [{ id: "gpt-6.2-sol" }] } } }));
+  await writeFile(join(verifyPi, "models.json"), JSON.stringify({ providers: { "codex-newapi": { models: [{ id: "gpt-6.3-astra" }, { id: "gpt-6.2-sol" }] } } }));
   await writeFile(join(verifyPi, "settings.json"), JSON.stringify({ packages: ["npm:pi-subagents"] }));
   const verifySkill = join(verifyHome, ".agents/skills/verification/references");
   await mkdir(verifySkill, { recursive: true });
@@ -211,7 +212,7 @@ try {
   const fakeOcBin = join(tmp, "verify-all-oc");
   await mkdir(fakeOcBin, { recursive: true });
   await writeFile(join(fakeOcBin, "opencode"),
-    "#!/usr/bin/env bash\nprintf '[{\"id\":\"verification-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.2-sol\",\"variant\":\"max\"}},{\"id\":\"consolidation-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.2-sol\",\"variant\":\"max\"}}]'\n");
+    "#!/usr/bin/env bash\nprintf '[{\"id\":\"verification-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.3-astra\",\"variant\":\"high\"}},{\"id\":\"consolidation-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.2-sol\",\"variant\":\"max\"}}]'\n");
   await chmod(join(fakeOcBin, "opencode"), 0o755);
   const allInstalled = spawnSync("bash", [verifier], {
     env: { ...verifyEnv, PATH: `${fakeOcBin}${delimiter}${process.env.PATH}`, AGENT_SKILLS_PREFERENCES: savedHosts },
@@ -264,8 +265,10 @@ if (fs.existsSync(agentDir)) {
     if (name.endsWith(".md")) roles.add(name.slice(0, -3));
   }
 }
-const model = { providerID: "codex-newapi", id: "gpt-6.2-sol", variant: "max" };
-console.log(JSON.stringify([...roles].sort().map((id) => ({ id, mode: "subagent", model }))));
+const modelFor = (id) => id === "verification-reviewer"
+  ? { providerID: "codex-newapi", id: "gpt-6.3-astra", variant: "high" }
+  : { providerID: "codex-newapi", id: "gpt-6.2-sol", variant: "max" };
+console.log(JSON.stringify([...roles].sort().map((id) => ({ id, mode: "subagent", model: modelFor(id) }))));
 ' "$cfg_native" "$pwd_native"
 `);
   await chmod(join(ocBin, "opencode"), 0o755);

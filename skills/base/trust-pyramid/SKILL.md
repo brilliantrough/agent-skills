@@ -65,6 +65,7 @@ description: 把信任金字塔用于项目工程质量：改善 Codebase/API，
 - 评估或安装 pstack 时，读取并执行[项目级接入与特化](references/pstack.md)。套件不全局代装；一旦项目明确采用，就在目标宿主交付能调用的 Swarm、Arena、worktree 和从 commit 到 PR／merge 的流程，把适用的静态检查接入项目。按约定终点验收，逐项说清阻塞或用户指定的裁剪。
 - 用户请求整理时调用 `consolidator` 并遵守其独立审查要求；`consolidation-reviewer` 检查 Codebase／API 语义、真实保护和整理价值，不代替 Static analysis 的确定性工具。普通开发只清理本次自建的临时物。
 - 开发默认标准档：用 [`unslop-changes`](../unslop-changes/SKILL.md) 清理本次改动，加载 [`verification`](../verification/SKILL.md) 并委派 `verification-reviewer` 独立复核。显式轻量档的低风险任务由主 Agent 验证；项目要求、跨模块共享接口、高风险、发布或证据存疑仍须独立复核。功能 Reviewer 快查相关旧条目，不作整理签收。
+- **防防御性膨胀的三道防线**：同类防御性废话或绕路补丁重复出现第 2 次，优先按上文升格进项目静态检查硬拦；每次改动由实现者用 [`unslop-changes`](../unslop-changes/SKILL.md) 做初筛自洁；机器拦不住的过度工程、多余抽象与体验偏离，交给双核异构审查（如 Orca／T3 下由低防御模型反审）或阶段性 [`consolidator`](../consolidator/SKILL.md) 统一重构，不依赖同模型单次自审一步到位。
 - 其它质量审查沿用项目审查入口，按适用配方提出有位置、有后果的发现，只列命中的配方；Agent 的判断标明是判断，不写成确定性工具的结果。
 - 研究执行与科学证据交给已安装的 `exp-*`；缺少相关能力时说明并沿用项目流程，不自动安装。
 

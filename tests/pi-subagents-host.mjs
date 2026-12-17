@@ -126,7 +126,7 @@ try {
     ["explore", "codex-newapi/gpt-6.1-terra"],
     ["general", "codex-newapi/gpt-6.2-sol"],
     ["consolidation-reviewer", "codex-newapi/gpt-6.2-sol"],
-    ["verification-reviewer", "codex-newapi/gpt-6.2-sol"],
+    ["verification-reviewer", "codex-newapi/gpt-6.3-astra"],
   ]) {
     const option = options.find((o) => o.startsWith(`${role} [user]`));
     check(`角色 ${role} 被发现，模型 ${model}`, option?.includes(`· ${model} —`) ?? false, option ?? "未列出");
@@ -155,8 +155,8 @@ try {
   }
   const roles = ["explore", "general", "consolidation-reviewer", "verification-reviewer"];
   check("四个用户角色来自本机角色文件", roles.every((r) => blocks.get(r)?.source === "user agent config"), JSON.stringify([...blocks]));
-  check("reviewer 的 thinking 为 max", blocks.get("consolidation-reviewer")?.thinking === "max" && blocks.get("verification-reviewer")?.thinking === "max", JSON.stringify([...blocks]));
-  check("reviewer 的模型为 gpt-6.2-sol", blocks.get("verification-reviewer")?.model?.startsWith("codex-newapi/gpt-6.2-sol") ?? false, blocks.get("verification-reviewer")?.model);
+  check("reviewer 的 thinking 符合模板", blocks.get("consolidation-reviewer")?.thinking === "max" && blocks.get("verification-reviewer")?.thinking === "high", JSON.stringify([...blocks]));
+  check("verification-reviewer 的模型为 gpt-6.3-astra", blocks.get("verification-reviewer")?.model?.startsWith("codex-newapi/gpt-6.3-astra") ?? false, blocks.get("verification-reviewer")?.model);
 
   child.stdin.end();
   const code = await Promise.race([new Promise((r) => child.on("exit", r)), sleep(8000).then(() => "timeout")]);

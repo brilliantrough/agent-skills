@@ -107,7 +107,11 @@ PY
 import json, sys
 agents = {a.get("id"): a for a in json.load(sys.stdin)}
 errors = []
-for name in ("verification-reviewer", "consolidation-reviewer"):
+expected_models = {
+    "verification-reviewer": ("codex-newapi", "gpt-6.3-astra", "high"),
+    "consolidation-reviewer": ("codex-newapi", "gpt-6.2-sol", "max"),
+}
+for name, want in expected_models.items():
     a = agents.get(name)
     if not a:
         errors.append(f"未注册 {name}")
@@ -115,7 +119,7 @@ for name in ("verification-reviewer", "consolidation-reviewer"):
     if a.get("mode") != "subagent":
         errors.append(f"{name} mode 不是 subagent")
     model = a.get("model") or {}
-    if (model.get("providerID"), model.get("id"), model.get("variant")) != ("codex-newapi", "gpt-6.2-sol", "max"):
+    if (model.get("providerID"), model.get("id"), model.get("variant")) != want:
         errors.append(f"{name} 模型未更新")
 if errors:
     print("opencode：" + "；".join(errors), file=sys.stderr)
@@ -150,12 +154,12 @@ PY
       note_missing "pi：agents/$role.md 仍是旧插件 frontmatter(effort)，重跑 pi-setup.sh"
     fi
   done
-  python3 - "$dir/models.json" <<'PY' || note_missing 'pi：codex-newapi/gpt-6.2-sol 未进入模型目录，角色会启动失败'
+  python3 - "$dir/models.json" <<'PY' || note_missing 'pi：codex-newapi/gpt-6.3-astra 或 gpt-6.2-sol 未进入模型目录，角色会启动失败'
 import json, sys
 try:
     cfg = json.load(open(sys.argv[1], encoding="utf-8"))
-    models = cfg["providers"]["codex-newapi"]["models"]
-    assert any(m.get("id") == "gpt-6.2-sol" for m in models)
+    ids = {m.get("id") for m in cfg["providers"]["codex-newapi"]["models"]}
+    assert {"gpt-6.3-astra", "gpt-6.2-sol"}.issubset(ids)
 except Exception:
     raise SystemExit(1)
 PY
