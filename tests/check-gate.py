@@ -250,6 +250,8 @@ def main():
             "skills/base/verification-setup/references/domain-probes.md",
             "skills/base/goal-run/SKILL.md",
             "skills/base/goal-explore/SKILL.md",
+            "skills/research/pi05-nero-state-rtc/SKILL.md",
+            "skills/research/pi05-nero-state-rtc/references/open-loop.md",
         ]
         for name in required:
             if name != "scripts/check.sh":
