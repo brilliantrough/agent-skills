@@ -375,11 +375,11 @@ Light-Science 首批只接文献和数据图，固定上游提交；先装 resea
 
 ### 南京大学演示文稿（ppt 组，可选）
 
-PPTX 已在 main；本分支新增 HTML 与 Dashi 自动准备，合并发布后 main 入口才包含这些新增能力。素材提供者已确认可公开，确认范围与权利边界见 [素材说明](skills/ppt/nju-ppt/ASSETS-NOTICE.md)。
+PPTX 与银杏金 HTML 已在 main；本 PR 新增南京大学蓝色模版，提供 PPTX 和 HTML 两种格式。未指定款式时使用银杏金，蓝色款需明确选择。素材来源与权利边界见 [素材说明](skills/ppt/nju-ppt/ASSETS-NOTICE.md)。
 
 | Skill | 用途 |
 | --- | --- |
-| [`nju-ppt`](skills/ppt/nju-ppt/SKILL.md) | 银杏金＋清浅蓝、11页型；PPTX 调用外部 `ppt-master`；HTML 通过外部 Dashi 的隔离适配生成，可改文案和数据并保存 |
+| [`nju-ppt`](skills/ppt/nju-ppt/SKILL.md) | 银杏金与蓝色两款、各11页型；PPTX 调用外部 `ppt-master`；HTML 通过外部 Dashi 隔离适配生成，可改文案和数据并保存 |
 
 首次安装或更新时，运行**不带 `-y`** 的完整setup，在“ppt 组”选项输入 `y`（默认N）：
 
@@ -387,7 +387,7 @@ PPTX 已在 main；本分支新增 HTML 与 Dashi 自动准备，合并发布后
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-skills/main/opencode-setup.sh)"
 ```
 
-同一入口支持首次安装和更新；老用户缺少 Dashi 时也会自动补装。输入 N 则本次不安装／更新该组，不卸载原有 skill；带 `-y` 仍默认跳过 PPT。HTML 自动准备以包含本分支改动的版本为准。
+同一入口支持首次安装和更新；老用户缺少 Dashi 时也会自动补装。输入 N 则本次不安装／更新该组，不卸载原有 skill；带 `-y` 仍默认跳过 PPT。蓝色款随 skill 安装包同步，通过显式模板选择使用。
 
 只安装／更新PPT、不改插件和模型配置：
 
@@ -414,11 +414,11 @@ AGENT_SKILLS_SOURCE="$PWD" bash skills-sync.sh ppt
 
 > 用南京大学模板，把这份Markdown做成PPT，面向初学者，15页。
 
-是否使用南大模板与输出 HTML／PPTX 分别确认：缺哪项问哪项，两项都缺就一次问清，两项均明确后再制作。已明确选择南大模板则不再询问视觉。PPTX 的内容确认按 `ppt-master` 和本用户授权处理；需要直接完成可明确说“无需大纲确认，直接生成”，不继承模板作者的授权。
+是否使用南大模板与输出 HTML／PPTX 分别确认：缺哪项问哪项，两项都缺就一次问清，两项均明确后再制作。款式未指定时用银杏金；明确选择蓝色款时使用南京大学蓝色模版。PPTX 的内容确认按 `ppt-master` 和本用户授权处理；需要直接完成可明确说“无需大纲确认，直接生成”，不继承模板作者的授权。
 
 HTML 分支：
 
-- “用南大模板做 HTML PPT”：固定银杏金，每页一个方案，复用已安装 Dashi 的播放器与浏览器编辑／保存
+- “用南大模板做 HTML PPT”：款式未指定时用银杏金，明确说“南京大学蓝色模版”时用蓝色款；每页一个方案，复用已安装 Dashi 的播放器与浏览器编辑／保存
 - 只说 HTML、没说是否使用南大模板：先问模板；用户明确非南大后才交给 `dashi-ppt` 内置主题。内容提到南京大学不代表选择南大模板
 - setup 的 PPT 组自动安装外部 Dashi `0.4.14`，并在南大独立缓存运行 `npm ci`；共享 Dashi 不被改写。单独运行 HTML 不依赖 Python／ppt-master
 - 用法、输入 JSON、隔离缓存与保存回读见 [HTML 运行说明](skills/ppt/nju-ppt/references/html-runtime.md)；上游版本变化、公开分发许可与真实在线更新须另验收

@@ -4,14 +4,14 @@
 
 | 请求 | 执行 |
 | --- | --- |
-| 明确南大模板＋HTML | 本页南大适配；银杏金、11 页型、每页一个方案 |
+| 明确南大模板＋HTML | 本页南大适配；未指定款式用银杏金，明确蓝色模版时用蓝色款；11 页型、每页一个方案 |
 | 明确不使用南大模板＋HTML | 加载外部 `dashi-ppt`，沿用其主题选择、媒体、3＋1 与验收 |
 | 已说 HTML，没说是否南大 | 只问是否使用南大模板，不默认走 Dashi |
 | 已选南大／非南大，没给格式 | 只问 HTML 还是 PPTX |
 | 只说做 PPT，两项都没给 | 一次询问是否使用南大模板，以及 HTML 还是 PPTX；等答复后制作 |
 | 内容提到南京大学或只点名 nju-ppt | 不据此选定模板；模板意图未明则询问 |
 
-是否南大与输出格式是两个独立选择；只补问缺失项，不重复已明确项。用户已指定其他模板时尊重该选择。南大模式已固定视觉，不再询问 Dashi 内置主题；明确非南大后才走普通模式，不能把南大容量、品牌、页型或文案限制强加到 Dashi。
+是否南大与输出格式是两个独立选择；只补问缺失项，不重复已明确项。用户已指定其他模板时尊重该选择。南大款式未指定时用银杏金；明确说“南京大学蓝色模版／南大蓝色模板”时用蓝色款。南大模式不询问 Dashi 内置主题；明确非南大后才走普通模式，不能把南大容量、品牌、页型或文案限制强加到 Dashi。
 
 ## 环境与边界
 
@@ -46,7 +46,7 @@
 - 页型：`cover / toc / chapter / points3 / pillars4 / two_col / timeline / chart_column / chart_combo / table / ending`
 - 全套恰好一个 `cover`；稳定 `id` 为 1–80 位英文字母、数字、连字符，首位字母
 - `fields` 键沿用本包对应 SVG 的 `{{PLACEHOLDER}}`；值只写普通文本，不写 HTML／JS
-- 每页必填 `PAGE_TITLE`；`PAGE_NUM` 自动生成，其余未使用字段置空。查 `assets/html/templates.json` 的 `fields`，或直接查看原 SVG
+- 每页必填 `PAGE_TITLE`；`PAGE_NUM` 自动生成，其余未使用字段置空。银杏金字段见 `assets/html/templates.json`，蓝色字段见 `assets/html/blue/templates.json`，或直接查看对应 SVG
 - 图表：1–6 类别、1–3 系列、数值有限且对齐；`chart_combo` 恰好两系列，第一组柱、第二组线，必填 `AXIS_Y / AXIS_Y2 / SOURCE`
 - 柱图单位写入系列名或 `SOURCE`；数值必须来自材料，验收示例不得留在正式稿
 - 表格：`table: {"headers":["项目","值"], "rows":[["方案甲",24]]}`，最多 6 数据行×5 列；长表先拆页
@@ -62,13 +62,15 @@
 node <skill>/scripts/render_html.mjs --input <project>/deck.json --out <project>/html-deck
 ```
 
+用蓝色款时加 `--template blue`；也可在 `deck.json` 顶层写 `"template": "nju-blue"` 或 `"template": "nju-ginkgo"`。命令行与 JSON 同时指定时必须一致；均省略则用银杏金。蓝色正文和目录可选填 `SECTION_NUM` 作为左上页签编号。
+
 成功时输出 `html`、独立 `runtime` 与预览命令。运行该返回命令启动 Dashi 服务；端口用空闲的 5200–5999，不用 4178／4300／4400。只用 Dashi 自带服务，静态服务器没有其保存／导出接口。
 
 ```text
 node <runtime>/scripts/start-preview-server.mjs <project>/html-deck/ppt 5200
 ```
 
-交付目录：`html-deck/ppt/index.html`＋完整 `assets/`；保留 `source-deck.json / goal.json / runtime.json` 供追溯。用户预览地址只给 `http://127.0.0.1:<port>/`。离线复制整个 `ppt/`；不能只拿走 HTML。
+离线分享整个 `html-deck/ppt/`，其中包含 `index.html` 和完整的 `assets/`。项目目录保留原始输入 `source-deck.json` 和渲染输入 `goal.json`。`runtime.json` 只记录 Dashi 版本和运行时指纹。本机预览命令见渲染器输出，预览地址使用 `http://127.0.0.1:<port>/`。
 
 适配复用 Dashi 现有单版式运行路径，不走强制四方案的 v2 scaffold。普通 Dashi 分支仍执行其标准流程；不要伪造四个相同候选来凑校验。
 
@@ -90,4 +92,4 @@ node <runtime>/scripts/start-preview-server.mjs <project>/html-deck/ppt 5200
 - 无操作浏览器能力时明确写“编辑回读未测”，不以静态校验充数；未测 WPS、投影或其他系统如实披露
 - 上游契约变化、保存失败、品牌资产缺失时报告阻塞并停下
 
-维护模板时，只修改原 SVG 与 `scripts/build_html_templates.py`，用开发机 Python 3.10+ 重建 `assets/html/templates.json`；不要手改生成的几何数据。最终生成 HTML 只需要 Node。
+维护版式时修改对应模板根中的 SVG，再用 Python 3.10+ 运行 `scripts/build_html_templates.py`。蓝色款加 `--template blue`，更新 `assets/html/blue/templates.json`。用户生成演示只需要 Node。

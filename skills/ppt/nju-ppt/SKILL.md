@@ -1,6 +1,6 @@
 ---
 name: nju-ppt
-description: "用南京大学银杏金模板制作 HTML 网页演示或原生可编辑 PPTX。Use when the user says 用南大模板、南京大学模板、南大 PPT、南大 HTML PPT，或明确使用 nju-ppt。是否使用南大模板与 HTML/PPTX 格式分别确认，缺哪项问哪项，两项均明确才制作；明确不使用南大的 HTML 请求交给外部 dashi-ppt 内置主题。HTML 依赖 dashi-ppt；PPTX 依赖 ppt-master，不互相替代。"
+description: "用南京大学银杏金或蓝色模版制作 HTML 网页演示或原生可编辑 PPTX。Use when the user asks for 南京大学模板、南大蓝色模板、南大银杏金 or explicitly selects nju-ppt. Confirm template and output format independently; if no NJU variant is specified, use 银杏金. Non-NJU HTML uses external Dashi; HTML and PPTX use different engines."
 ---
 
 # Nanjing University fixed-style presentations
@@ -13,6 +13,7 @@ This skill owns content compression, the fixed NJU template, and acceptance chec
 - 已明确的照做，不重复问；只缺模板选择就问“是否使用南大模板”，只缺格式就问“HTML 还是 PPTX”，两项都缺就一次问清并等待答复
 - 仅说“PPT”不算明确文件格式；仅说“HTML”不算选定非南大模板，不能直接交给 Dashi
 - 明确选择南大模板＋HTML：走 `references/html-runtime.md`；每页一个固定方案，不另选视觉主题
+- 南大模板款式未指定时默认银杏金；明确说“南京大学蓝色模版／南大蓝色模板”时选择蓝色款
 - 明确不使用南大模板＋HTML：加载实际 `dashi-ppt`，按它的内置主题与标准流程制作；主题未定时按其规则展示风格图并询问
 - 内容提到南京大学、仅点名 `nju-ppt` 均不等于选择南大模板；用户已明确指定其他模板时尊重该选择，不再询问是否南大
 - 明确南大＋PPTX：继续下面现有流程。普通 PPTX 不自动附加南大品牌
@@ -23,11 +24,11 @@ This skill owns content compression, the fixed NJU template, and acceptance chec
 
 ## 1. Resolve the runtime
 
-Use this loaded skill's actual directory as `NJU_SKILL_DIR`; never guess a username or drive. Run `scripts/prepare.py` as described in `references/runtime.md`. Read the absolute `python`, `ppt_master_root`, and `template_root` paths from its successful JSON output.
+Use this loaded skill's actual directory as `NJU_SKILL_DIR`; never guess a username or drive. Run `scripts/prepare.py` as described in `references/runtime.md`, adding `--template blue` only when the user selected the blue template. Read the absolute `python`, `ppt_master_root`, and selected `template_root` paths from its successful JSON output.
 
 - Missing engine: ask the user to select the repository installer's `ppt` group; never silently substitute another PPT tool
 - Checks do not install packages. Use `--install` only with permission to prepare dependencies; copied files or a failed check are not a ready runtime
-- The complete template root is this package's `assets/nju-academic-ginkgo`, not its inner `templates/`
+- The complete selected root is `assets/nju-academic-ginkgo` by default or `assets/nju-academic-blue` for the named blue template; pass the full root, never its inner `templates/`
 - Do not modify engine source, its global template directory, or `decks_index.json`. Report missing files, not paths to the author's private backups
 
 ## 2. Read the full source and create a separate project
@@ -35,8 +36,8 @@ Use this loaded skill's actual directory as `NJU_SKILL_DIR`; never guess a usern
 - Read complete `.md / .txt` files. For DOCX/PDF, use the engine's `source_to_md.py` and prepare conversion dependencies only as needed
 - Let the engine create a new task project and archive the source; do not overwrite the source, an adjacent brief, or an existing project
 - Default: defense/academic report, 12–15 pages, maximum 18. Adapt to an explicitly requested teaching or other use
-- Use ginkgo gold with pale blue accents and concise prose, **not mandatory four-character phrases**. Read `references/style-contract.md` for the 11 prototypes, type sizes, and safe areas
-- Do not redraw/recolor the original marks, ginkgo leaf, or campus skyline. Preserve the visible anniversary combination without adding celebration text
+- Use the selected template's palette, spacing, and artwork. Read `references/style-contract.md` for the 11 page types. Write concise prose with no fixed phrase length
+- Preserve the marks and artwork from the selected template, including the visible anniversary combination on the ginkgo deck
 
 ## 3. Write and validate the brief
 
@@ -57,7 +58,7 @@ Load `ppt-master`, use its **Default** route, and explicitly provide:
 ```text
 template selection: explicit exact root = <template_root>
 content: <project>/brief.md + archived full source
-style contract: <NJU_SKILL_DIR>/references/style-contract.md
+style contract: <NJU_SKILL_DIR>/references/style-contract.md, apply the selected template section
 ```
 
 - Use the user's fixed selection; do not reopen visual direction or pass only the bare name “南大模板”
@@ -71,11 +72,11 @@ style contract: <NJU_SKILL_DIR>/references/style-contract.md
 
 ## 5. Check and deliver
 
-Read `references/qa-checklist.md`: no text overflow, gold titles and matching numbers, unchanged base artwork, editable native objects, complete notes.
+Read `references/qa-checklist.md`: no text overflow, selected-template colors and artwork, editable native objects, complete notes.
 
 - If Microsoft YaHei is unavailable, name the installed Chinese replacement and remeasure line breaks; do not automatically install or redistribute commercial fonts
 - Deliver the PPTX, an overview, and the cuts list; disclose untested applications and projection conditions
-- Never leave demonstration data, placeholder prompts, or old blue-template elements in the final deck
+- Remove template prompts and replace sample numbers with the source data in a finished presentation
 
 ## References
 
@@ -84,4 +85,4 @@ Read `references/qa-checklist.md`: no text overflow, gold titles and matching nu
 - `references/content-brief.md`: brief format, page budget, selection, and sources
 - `references/qa-checklist.md`: content, native objects, and actual software checks
 - `references/runtime.md`: initial setup, path resolution, and platform boundaries
-- `ASSETS-NOTICE.md`: pending artwork redistribution rights; no university endorsement
+- `ASSETS-NOTICE.md`: artwork sources and distribution terms for each template

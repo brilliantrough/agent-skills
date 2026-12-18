@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="'Microsoft YaHei','微软雅黑',sans-serif" data-pptx-master="nju_blue" data-pptx-master-name="NJU Blue" data-pptx-layout="table" data-pptx-layout-name="NJU Blue Table">
+  <defs>
+    <linearGradient id="blue-tab-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#515983" />
+      <stop offset="100%" stop-color="#A1A7BB" />
+    </linearGradient>
+    <linearGradient id="blue-header-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#515983" />
+      <stop offset="100%" stop-color="#5C7DB8" />
+    </linearGradient>
+  </defs>
+  <rect id="blue-white-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF" data-pptx-layer="master" data-pptx-editable="false" />
+  <ellipse id="blue-tab-shadow" cx="75.5" cy="75" rx="75.5" ry="75" fill="#E5E8EF" data-pptx-layer="layout" data-pptx-editable="false" />
+  <path id="blue-header-tab" d="M0 29L121 0V73L0 103Z" fill="url(#blue-tab-gradient)" data-pptx-layer="layout" data-pptx-editable="false" />
+  <path id="blue-header-fold" d="M120 0L152 24V98L120 73Z" fill="#515983" data-pptx-layer="layout" data-pptx-editable="false" />
+  <rect id="blue-header-band" x="120" y="24" width="736" height="73" fill="url(#blue-header-gradient)" data-pptx-layer="layout" data-pptx-editable="false" />
+  <line id="blue-header-rule" x1="63" y1="121" x2="1216" y2="121" stroke="#1F4D88" stroke-width="1.7" data-pptx-layer="layout" data-pptx-editable="false" />
+  <image id="blue-header-brand" href="../images/header-brand.png" x="856" y="24" width="424" height="73" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <line id="blue-footer-rule" x1="63" y1="678" x2="1216" y2="678" stroke="#D7DFEC" stroke-width="1" />
+  <rect id="takeaway-field" x="63" y="620" width="1153" height="46" fill="#EBF0F8" data-pptx-role="decoration" />
+  <rect id="takeaway-accent" x="63" y="620" width="5.3" height="46" fill="#5274AC" data-pptx-role="decoration" />
+  <g id="page-title" data-pptx-placeholder="title" data-pptx-idx="1" data-pptx-bounds="157 25 679 71">
+    <text data-pptx-carrier="true" x="157" y="74" font-size="32" fill="#FFFFFF" font-weight="bold" text-anchor="start">{{PAGE_TITLE}}</text>
+  </g>
+  <g id="comparison-table-slot" data-pptx-placeholder="table" data-pptx-idx="60" data-pptx-bounds="63 190 1153 380">
+    <g id="comparison-table" data-pptx-carrier="true" data-pptx-replace-with="table" data-pptx-native-authority="json">
+      <metadata type="application/json">{"schema":"ppt-master.semantic-table.v2","name":"comparison-table","x":63,"y":190,"width":1153,"height":380,"column_widths":[1.4,1,1,1],"row_heights":[1,1,1,1,1],"style":{"font_family":"Microsoft YaHei","font_size":20,"header_font_size":23,"header_fill":"#314771","header_text":"#FFFFFF","body_fill":"#FFFFFF","body_text":"#19263A","band_row":true},"defaults":{"cell":{"align":"l","valign":"middle","padding":16,"borders":{"left":{"style":"none"},"right":{"style":"none"},"top":{"style":"none"},"bottom":{"style":"none"}}}},"columns":[{"text":"方案","align":"l","bold":true,"borders":{"left":{"style":"none"},"right":{"style":"none"},"top":{"style":"solid","color":"#5274AC","width":1.5},"bottom":{"style":"solid","color":"#5274AC","width":1}}},{"text":"得分 / 分","align":"r","bold":true,"borders":{"left":{"style":"none"},"right":{"style":"none"},"top":{"style":"solid","color":"#5274AC","width":1.5},"bottom":{"style":"solid","color":"#5274AC","width":1}}},{"text":"耗时 / ms","align":"r","bold":true,"borders":{"left":{"style":"none"},"right":{"style":"none"},"top":{"style":"solid","color":"#5274AC","width":1.5},"bottom":{"style":"solid","color":"#5274AC","width":1}}},{"text":"显存 / GB","align":"r","bold":true,"borders":{"left":{"style":"none"},"right":{"style":"none"},"top":{"style":"solid","color":"#5274AC","width":1.5},"bottom":{"style":"solid","color":"#5274AC","width":1}}}],"rows":[[{"text":"基线方法","align":"l","fill":"#F4F6FA","bold":true,"color":"#314771"},{"text":"65.0","align":"r","fill":"#F4F6FA"},{"text":"48","align":"r","fill":"#F4F6FA"},{"text":"12.8","align":"r","fill":"#F4F6FA"}],[{"text":"对照方法","align":"l","fill":"#FFFFFF","bold":true,"color":"#314771"},{"text":"72.0","align":"r","fill":"#FFFFFF"},{"text":"42","align":"r","fill":"#FFFFFF"},{"text":"11.6","align":"r","fill":"#FFFFFF"}],[{"text":"优化方案","align":"l","fill":"#F4F6FA","bold":true,"color":"#314771"},{"text":"80.0","align":"r","fill":"#F4F6FA"},{"text":"36","align":"r","fill":"#F4F6FA"},{"text":"10.4","align":"r","fill":"#F4F6FA"}],[{"text":"完整方案","align":"l","borders":{"left":{"style":"none"},"right":{"style":"none"},"top":{"style":"none"},"bottom":{"style":"solid","color":"#5274AC","width":1.5}},"fill":"#FFFFFF","bold":true,"color":"#314771"},{"text":"86.0","align":"r","borders":{"left":{"style":"none"},"right":{"style":"none"},"top":{"style":"none"},"bottom":{"style":"solid","color":"#5274AC","width":1.5}},"fill":"#FFFFFF"},{"text":"30","align":"r","borders":{"left":{"style":"none"},"right":{"style":"none"},"top":{"style":"none"},"bottom":{"style":"solid","color":"#5274AC","width":1.5}},"fill":"#FFFFFF"},{"text":"9.2","align":"r","borders":{"left":{"style":"none"},"right":{"style":"none"},"top":{"style":"none"},"bottom":{"style":"solid","color":"#5274AC","width":1.5}},"fill":"#FFFFFF"}]]}</metadata>
+      <rect id="table-band-2" x="63" y="418" width="1153" height="76" fill="#F4F6FA" />
+      <rect id="table-band-0" x="63" y="266" width="1153" height="76" fill="#F4F6FA" />
+      <rect x="63" y="190" width="1153" height="76" fill="#314771" />
+      <text x="79.96" y="239.69" font-size="23" fill="#FFFFFF" text-anchor="start" font-weight="bold">方案</text>
+      <text x="674.95" y="239.69" font-size="23" fill="#FFFFFF" text-anchor="end" font-weight="bold">得分 / 分</text>
+      <text x="936.99" y="239.69" font-size="23" fill="#FFFFFF" text-anchor="end" font-weight="bold">耗时 / ms</text>
+      <text x="1199.04" y="239.69" font-size="23" fill="#FFFFFF" text-anchor="end" font-weight="bold">显存 / GB</text>
+      <text x="79.96" y="315.69" font-size="20" fill="#314771" text-anchor="start" font-weight="bold">基线方法</text>
+      <text x="674.95" y="315.69" font-size="20" fill="#19263A" text-anchor="end">65.0</text>
+      <text x="936.99" y="315.69" font-size="20" fill="#19263A" text-anchor="end">48</text>
+      <text x="1199.04" y="315.69" font-size="20" fill="#19263A" text-anchor="end">12.8</text>
+      <text x="79.96" y="391.69" font-size="20" fill="#314771" text-anchor="start" font-weight="bold">对照方法</text>
+      <text x="674.95" y="391.69" font-size="20" fill="#19263A" text-anchor="end">72.0</text>
+      <text x="936.99" y="391.69" font-size="20" fill="#19263A" text-anchor="end">42</text>
+      <text x="1199.04" y="391.69" font-size="20" fill="#19263A" text-anchor="end">11.6</text>
+      <text x="79.96" y="467.69" font-size="20" fill="#314771" text-anchor="start" font-weight="bold">优化方案</text>
+      <text x="674.95" y="467.69" font-size="20" fill="#19263A" text-anchor="end">80.0</text>
+      <text x="936.99" y="467.69" font-size="20" fill="#19263A" text-anchor="end">36</text>
+      <text x="1199.04" y="467.69" font-size="20" fill="#19263A" text-anchor="end">10.4</text>
+      <text x="79.96" y="543.69" font-size="20" fill="#314771" text-anchor="start" font-weight="bold">完整方案</text>
+      <text x="674.95" y="543.69" font-size="20" fill="#19263A" text-anchor="end">86.0</text>
+      <text x="936.99" y="543.69" font-size="20" fill="#19263A" text-anchor="end">30</text>
+      <text x="1199.04" y="543.69" font-size="20" fill="#19263A" text-anchor="end">9.2</text>
+      <line x1="63" y1="570" x2="1216" y2="570" stroke="#5274AC" stroke-width="1.5" />
+    </g>
+  </g>
+  <g id="table-source" data-pptx-placeholder="body" data-pptx-idx="3" data-pptx-bounds="63 574 1153 32">
+    <text data-pptx-carrier="true" x="63" y="595" font-size="15" fill="#45566D" font-weight="normal" text-anchor="start">{{SOURCE}}</text>
+  </g>
+  <g id="takeaway-label" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="83 624 88 35">
+    <text data-pptx-carrier="true" x="83" y="650" font-size="15" fill="#314771" font-weight="bold" text-anchor="start">{{TAKEAWAY_LABEL}}</text>
+  </g>
+  <g id="takeaway-text" data-pptx-placeholder="body" data-pptx-idx="5" data-pptx-bounds="171 624 1025 36">
+    <text data-pptx-carrier="true" x="171" y="651" font-size="21" fill="#314771" font-weight="bold" text-anchor="start">{{TAKEAWAY}}</text>
+  </g>
+  <g id="page-number" data-pptx-placeholder="slide-number" data-pptx-idx="90" data-pptx-bounds="1152 681 64 22">
+    <text data-pptx-carrier="true" x="1216" y="698" font-size="13" fill="#45566D" font-weight="normal" text-anchor="end">{{PAGE_NUM}}</text>
+  </g>
+  <g id="section-number" data-pptx-placeholder="body" data-pptx-idx="91" data-pptx-bounds="20 26 65 40">
+    <text data-pptx-carrier="true" x="52.5" y="56" fill="#FFFFFF" font-size="28" text-anchor="middle" font-weight="bold">{{SECTION_NUM}}</text>
+  </g>
+</svg>

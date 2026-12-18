@@ -4,11 +4,20 @@ import { prepareHtml, run, args, SKILL } from './prepare_html.mjs';
 
 try {
   const options = args(process.argv.slice(2));
-  if (!options.input || !options.out) throw new Error('Usage: node render_html.mjs --input deck.json --out <new-deck-directory> [--dashi <skill-root>] [--work-dir <isolated-directory>]');
+  if (!options.input || !options.out) throw new Error('Usage: node render_html.mjs --input deck.json --out <new-deck-directory> [--template ginkgo|blue] [--dashi <skill-root>] [--work-dir <isolated-directory>]');
   const input = path.resolve(options.input), out = path.resolve(options.out);
   if (fs.existsSync(out)) throw new Error('Output already exists; use a new deck directory to preserve browser edits.');
-  const templates = JSON.parse(fs.readFileSync(path.join(SKILL, 'assets/html/templates.json'), 'utf8'));
   const spec = JSON.parse(fs.readFileSync(input, 'utf8'));
+  if (options.template !== undefined && !['ginkgo', 'blue'].includes(options.template)) throw new Error(`Unknown NJU template: ${options.template}`);
+  const declaredTemplates = { 'nju-ginkgo': 'ginkgo', 'nju-blue': 'blue' };
+  if (spec.template !== undefined && (typeof spec.template !== 'string' || !Object.hasOwn(declaredTemplates, spec.template))) throw new Error(`Unknown NJU deck template: ${spec.template}`);
+  const declaredTemplate = declaredTemplates[spec.template];
+  if (options.template && declaredTemplate && options.template !== declaredTemplate) throw new Error('CLI template conflicts with deck template.');
+  const templateName = options.template ?? declaredTemplate ?? 'ginkgo';
+  const themeKey = templateName === 'blue' ? 'nju_blue' : 'nju';
+  const templateRoot = path.join(SKILL, templateName === 'blue' ? 'assets/nju-academic-blue' : 'assets/nju-academic-ginkgo');
+  const templateJson = path.join(SKILL, templateName === 'blue' ? 'assets/html/blue/templates.json' : 'assets/html/templates.json');
+  const templates = JSON.parse(fs.readFileSync(templateJson, 'utf8'));
   if (!spec.title?.trim() || !Array.isArray(spec.slides) || !spec.slides.length) throw new Error('A title and nonempty slides array are required');
   const ids = new Set();
   const slides = spec.slides.map((slide, i) => {
@@ -58,7 +67,7 @@ try {
       props.FIGURE_SRC = `assets/user-media/${id}${path.extname(image).toLowerCase()}`;
       slide.stagedImage = image;
     }
-    return { id, key: id, layout: `nju_${slide.type}`, props };
+    return { id, key: id, layout: `${themeKey}_${slide.type}`, props };
   });
   if (spec.slides.filter(slide => slide.type === 'cover').length !== 1) throw new Error('An NJU deck must contain exactly one cover');
   console.error('Preparing isolated Dashi runtime…');
@@ -69,12 +78,15 @@ try {
   fs.copyFileSync(input, path.join(out, 'source-deck.json'));
   const goal = path.join(out, 'goal.json');
   // shortcut: Dashi v2 requires four variants; use its existing single-layout path until it supports fixed single variants.
-  fs.writeFileSync(goal, JSON.stringify({ title: spec.title, goal: spec.title, themePack: 'nju', language: spec.language || 'zh', slides }, null, 2));
+  fs.writeFileSync(goal, JSON.stringify({ title: spec.title, goal: spec.title, themePack: themeKey, language: spec.language || 'zh', slides }, null, 2));
   const html = path.join(out, 'ppt/index.html');
   console.error('Rendering NJU HTML…');
   console.log(run(process.execPath, [path.join(runtime.project, 'node_modules/tsx/dist/cli.mjs'), path.join(runtime.project, 'scripts/render-goal-deck.jsx'), goal, html], { cwd: out }));
-  const nju = path.join(out, 'ppt/assets/nju');
-  for (const name of ['images', 'icons']) fs.cpSync(path.join(SKILL, 'assets/nju-academic-ginkgo', name), path.join(nju, name), { recursive: true });
+  const targetName = templateName === 'blue' ? 'nju-blue' : 'nju';
+  for (const name of ['images', 'icons']) {
+    const source = path.join(templateRoot, name);
+    if (fs.existsSync(source)) fs.cpSync(source, path.join(out, 'ppt/assets', targetName, name), { recursive: true });
+  }
   for (let i = 0; i < spec.slides.length; i++) {
     const slide = spec.slides[i];
     if (!slide.stagedImage) continue;
@@ -83,7 +95,8 @@ try {
     fs.copyFileSync(slide.stagedImage, target);
   }
   for (const script of ['validate-swiss-deck.mjs', 'validate-goal-copy.mjs']) console.log(run(process.execPath, [path.join(runtime.project, 'scripts', script), ...(script.includes('goal-copy') ? [goal, html] : [html])], { cwd: runtime.project }));
-  fs.writeFileSync(path.join(out, 'runtime.json'), JSON.stringify(runtime, null, 2) + '\n');
+  const { version, fingerprint } = runtime;
+  fs.writeFileSync(path.join(out, 'runtime.json'), JSON.stringify({ version, fingerprint }, null, 2) + '\n');
   console.log(JSON.stringify({ html, runtime: runtime.project, preview: `node "${path.join(runtime.project, 'scripts/start-preview-server.mjs')}" "${path.dirname(html)}" 5200` }, null, 2));
 } catch (error) {
   console.error(error.message);

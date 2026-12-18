@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="'Microsoft YaHei','微软雅黑',sans-serif" data-pptx-master="nju_blue" data-pptx-master-name="NJU Blue" data-pptx-layout="ending" data-pptx-layout-name="NJU Blue Ending">
+  <defs>
+    <linearGradient id="blue-ending-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5C79AA" />
+      <stop offset="100%" stop-color="#465778" />
+    </linearGradient>
+  </defs>
+  <rect id="blue-white-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF" data-pptx-layer="master" data-pptx-editable="false" />
+  <image id="blue-ending-top" href="../images/ending-top.png" x="0" y="0" width="1280" height="296" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <image id="blue-ending-bottom" href="../images/ending-campus.png" x="0" y="538" width="1280" height="182" preserveAspectRatio="none" data-pptx-asset-role="decoration" />
+  <rect id="blue-ending-band" x="0" y="296" width="1280" height="242" fill="url(#blue-ending-gradient)" />
+  <line id="blue-ending-divider" x1="118" y1="462" x2="1162" y2="462" stroke="#ACBFD9" stroke-width="1" />
+  <g id="page-title" data-pptx-placeholder="title" data-pptx-idx="1" data-pptx-bounds="118 300 1044 31">
+    <text data-pptx-carrier="true" x="640" y="325" font-size="18" fill="#E2EBFC" font-weight="normal" text-anchor="middle">{{PAGE_TITLE}}</text>
+  </g>
+  <g id="ending-main" data-pptx-placeholder="title" data-pptx-idx="2" data-pptx-bounds="72 332 1136 100">
+    <text data-pptx-carrier="true" x="640" y="398" font-size="64" fill="#FFFFFF" font-weight="bold" text-anchor="middle">{{THANK_YOU}}</text>
+  </g>
+  <g id="ending-sub" data-pptx-placeholder="body" data-pptx-idx="3" data-pptx-bounds="118 466 1044 43">
+    <text data-pptx-carrier="true" x="640" y="499" font-size="24" fill="#FFFFFF" font-weight="normal" text-anchor="middle">{{ENDING_SUBTITLE}}</text>
+  </g>
+  <g id="ending-contact" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="118 509 1044 28">
+    <text data-pptx-carrier="true" x="640" y="526" font-size="16" fill="#FFFFFF" font-weight="normal" text-anchor="middle">{{CONTACT_INFO}}</text>
+  </g>
+  <g id="page-number" data-pptx-placeholder="slide-number" data-pptx-idx="90" data-pptx-bounds="1152 681 64 22">
+    <text data-pptx-carrier="true" x="1216" y="698" font-size="13" fill="#FFFFFF" font-weight="normal" text-anchor="end">{{PAGE_NUM}}</text>
+  </g>
+</svg>

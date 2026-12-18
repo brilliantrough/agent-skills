@@ -11,12 +11,34 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const childEnv = { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' };
 const skill = path.join(root, 'skills/ppt/nju-ppt');
 const templates = JSON.parse(fs.readFileSync(path.join(skill, 'assets/html/templates.json'), 'utf8'));
-assert.equal(templates.length, 11);
-for (const template of templates) {
-  assert.ok(template.fields.some(field => field.key === 'PAGE_TITLE'));
-  assert.ok(!template.backgroundSvg.includes('{{'));
-  assert.ok(template.backgroundSvg.includes('assets/nju/images/nju-logo.png'));
+const blueTemplates = JSON.parse(fs.readFileSync(path.join(skill, 'assets/html/blue/templates.json'), 'utf8'));
+const names = ['cover', 'points3', 'toc', 'chapter', 'pillars4', 'two_col', 'timeline', 'chart_column', 'chart_combo', 'table', 'ending'];
+for (const [theme, assetFolder, assetUrl, pages] of [
+  ['nju', 'nju-academic-ginkgo', 'nju', templates],
+  ['nju_blue', 'nju-academic-blue', 'nju-blue', blueTemplates],
+]) {
+  assert.deepEqual(pages.map(page => page.name), names);
+  for (const page of pages) {
+    assert.equal(page.themeKey, theme);
+    assert.ok(page.fields.some(field => field.key === 'PAGE_TITLE'));
+    assert.ok(!page.backgroundSvg.includes('{{'));
+    const assets = [...page.backgroundSvg.matchAll(/href="assets\/([^/]+)\/([^"]+)"/g)];
+    assert.ok(assets.length, `${page.name} has template assets`);
+    for (const [, folder, asset] of assets) {
+      assert.equal(folder, assetUrl, `${theme}/${page.name} has foreign media`);
+      assert.ok(fs.existsSync(path.join(skill, 'assets', assetFolder, asset)), `${theme}/${page.name} missing ${asset}`);
+    }
+  }
 }
+assert.equal(templates.filter(page => page.fields.some(field => field.key === 'SECTION_NUM')).length, 0);
+const bluePage = name => blueTemplates.find(page => page.name === name);
+assert.deepEqual(blueTemplates.filter(page => page.fields.some(field => field.key === 'SECTION_NUM')).map(page => page.name), names.filter(name => !['cover', 'chapter', 'ending'].includes(name)));
+assert.deepEqual(bluePage('chart_column').slots.chart, [63, 155, 1153, 414]);
+assert.deepEqual(bluePage('chart_column').palette.chart, ['#515983', '#9CB7E4', '#5C7DB8']);
+assert.deepEqual(bluePage('chart_combo').slots.chart, [63, 179, 1153, 390]);
+assert.deepEqual(bluePage('table').slots.table, [63, 190, 1153, 380]);
+assert.equal(bluePage('table').palette.bandFill, '#F4F6FA');
+assert.deepEqual(bluePage('two_col').slots.figure, [818, 208, 398, 357]);
 const parent = path.join(os.tmpdir(), 'opencode');
 fs.mkdirSync(parent, { recursive: true });
 const temp = fs.mkdtempSync(path.join(parent, 'nju-html-check-'));
@@ -81,11 +103,11 @@ try {
   assert.throws(() => prepareHtml({ dashi, home: temp, install: true }), /verified only with Dashi/);
   const fixture = JSON.parse(fs.readFileSync(path.join(skill, 'references/examples/html-pilot.json'), 'utf8'));
   const input = path.join(temp, 'input.json'), out = path.join(temp, 'out');
-  function rejects(change, message) {
+  function rejects(change, message, extra = []) {
     const spec = structuredClone(fixture);
     change(spec);
     fs.writeFileSync(input, JSON.stringify(spec));
-    const result = spawnSync(process.execPath, [path.join(skill, 'scripts/render_html.mjs'), '--input', input, '--out', out], { encoding: 'utf8', timeout: 10000, env: childEnv });
+    const result = spawnSync(process.execPath, [path.join(skill, 'scripts/render_html.mjs'), '--input', input, '--out', out, ...extra], { encoding: 'utf8', timeout: 10000, env: childEnv });
     assert.equal(result.status, 1, result.stdout);
     assert.match(result.stderr, message);
     assert.equal(fs.existsSync(out), false);
@@ -97,6 +119,11 @@ try {
   rejects(spec => { spec.slides[2].chart.categories.push('mismatch'); }, /aligned finite numeric values/);
   rejects(spec => { spec.slides[3].table.rows[0].push('extra'); }, /Invalid table row/);
   rejects(spec => { spec.slides.shift(); }, /exactly one cover/);
+  rejects(() => {}, /Unknown NJU template/, ['--template', 'unknown']);
+  for (const value of ['blue', 'constructor', null, ['nju-blue']]) {
+    rejects(spec => { spec.template = value; }, /Unknown NJU deck template/);
+  }
+  rejects(spec => { spec.template = 'nju-blue'; }, /CLI template conflicts/, ['--template', 'ginkgo']);
   fs.mkdirSync(out);
   fs.writeFileSync(path.join(out, 'user-edit.txt'), 'preserve me');
   fs.writeFileSync(input, JSON.stringify(fixture));
@@ -104,7 +131,47 @@ try {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Output already exists/);
   assert.equal(fs.readFileSync(path.join(out, 'user-edit.txt'), 'utf8'), 'preserve me');
-  console.log('PASS: 11 compiled layouts, unsafe IDs/duplicate IDs/unknown fields/data mismatches rejected, existing edits preserved');
+  if (process.argv[2]) {
+    const dashi = path.resolve(process.argv[2]);
+    const workDir = path.join(temp, 'dashi-real');
+    const image = path.join(skill, 'assets/nju-academic-ginkgo/images/nju-logo.png');
+    for (const [theme, pages, own, foreign, layoutPrefix] of [
+      ['ginkgo', templates, 'nju', 'nju-blue', 'NJU-'],
+      ['blue', blueTemplates, 'nju-blue', 'nju', 'NJU-blue-'],
+    ]) {
+      const deck = path.join(temp, theme);
+      const chart = fixture.slides.find(slide => slide.chart).chart;
+      const slides = pages.map(page => ({
+        type: page.name,
+        fields: Object.fromEntries(page.fields.map(({ key }) => [key, key === 'SECTION_NUM' ? '01' : '测试'])),
+        ...(page.name === 'two_col' ? { image } : {}),
+        ...(page.name === 'chart_column' ? { chart: { ...chart, series: [chart.series[0], chart.series[0], chart.series[0]] } } : {}),
+        ...(page.name === 'chart_combo' ? { chart: { ...chart, series: [chart.series[0], chart.series[0]] } } : {}),
+        ...(page.name === 'table' ? { table: fixture.slides.find(slide => slide.table).table } : {}),
+      }));
+      fs.writeFileSync(input, JSON.stringify({ title: fixture.title, slides, ...(theme === 'blue' ? { template: 'nju-blue' } : {}) }));
+      const render = spawnSync(process.execPath, [path.join(skill, 'scripts/render_html.mjs'), '--input', input, '--out', deck, '--work-dir', workDir, '--dashi', dashi], { encoding: 'utf8', timeout: 120000 });
+      assert.equal(render.status, 0, render.stderr || render.error?.message);
+      const { version, fingerprint } = JSON.parse(fs.readFileSync(path.join(workDir, 'nju-runtime.json'), 'utf8'));
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(deck, 'runtime.json'), 'utf8')), { version, fingerprint });
+      assert.ok(render.stdout.includes('start-preview-server.mjs'));
+      const ppt = path.join(deck, 'ppt');
+      const html = fs.readFileSync(path.join(ppt, 'index.html'), 'utf8');
+      assert.deepEqual([...html.matchAll(/data-layout="([^"]+)"/g)].map(match => match[1]), names.map(name => layoutPrefix + name));
+      const runtime = fs.readFileSync(path.join(ppt, 'assets/imported-theme-runtime.js'), 'utf8');
+      assert.ok(runtime.includes('data-editable-path'));
+      assert.ok(!runtime.includes(`assets/${foreign}/`));
+      assert.ok(!fs.existsSync(path.join(ppt, 'assets', foreign)));
+      const media = [...runtime.matchAll(/assets\/(nju(?:-blue)?)\/([^"\\\s]+)/g)];
+      assert.ok(media.length);
+      for (const [, themeFolder, file] of media) {
+        assert.equal(themeFolder, own);
+        assert.ok(fs.existsSync(path.join(ppt, 'assets', themeFolder, file)), `Missing delivered ${file}`);
+      }
+      assert.ok(fs.existsSync(path.join(ppt, 'assets/user-media/page-6.png')));
+    }
+  }
+  console.log('PASS: both NJU templates, isolated media, validation, preserved output');
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }
