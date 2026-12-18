@@ -78,6 +78,8 @@ def make_source(tmp):
         "verification-setup", "project-rules-setup", "goal-run", "goal-explore", "multi-agent",
     ):
         shutil.copytree(ROOT / "skills/base" / skill, repo / "skills/base" / skill)
+    rtc = "skills/research/pi05-nero-state-rtc"
+    shutil.copytree(ROOT / rtc, repo / rtc)
     (repo / "templates/pi").mkdir(parents=True)
     (repo / "templates/pi/settings.json").write_text('{"demo": true}\n', encoding="utf-8")
     (repo / "templates/claude/agents").mkdir(parents=True)
@@ -185,6 +187,8 @@ def entry_asset_closure():
         "skills/base/verification-setup/references/domain-probes.md",
         "skills/base/goal-run/SKILL.md",
         "skills/base/goal-explore/SKILL.md",
+        "skills/research/pi05-nero-state-rtc/SKILL.md",
+        "skills/research/pi05-nero-state-rtc/references/open-loop.md",
         "setup.sh", "scripts/update-hosts.sh", "scripts/runtime-deps.sh",
     }
     for line in text.splitlines():
@@ -706,6 +710,18 @@ def main():
                               text=True, env=env, stdin=subprocess.DEVNULL, timeout=180, check=False)
         assert proc.returncode == 0 and "unchanged: base/demo" in proc.stdout, proc.stdout
         print("PASS skills-sync.sh:真实入口从受管 clone 取源并幂等同步")
+
+        rtc = sync_home / ".agents/skills/pi05-nero-state-rtc"
+        assert not rtc.exists(), "base 不应安装科研组技能"
+        for action in ("installed", "unchanged"):
+            proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "research"], capture_output=True,
+                                  text=True, env=env, stdin=subprocess.DEVNULL, timeout=60, check=False)
+            assert proc.returncode == 0, proc.stdout + proc.stderr
+            assert f"{action}: research/{rtc.name}" in proc.stdout, proc.stdout
+        for file in ("SKILL.md", "references/open-loop.md"):
+            assert (rtc / file).read_bytes() == (ROOT / "skills/research" / rtc.name / file).read_bytes()
+        print("PASS research:pi05-nero-state-rtc 按需安装，开环指南随包同步，重跑未改写")
+
         # 公共块只写用户级文件:候选源码树里的 AGENTS.md 不被创建,隔离 HOME 的宿主文件才是目标。
         (repo / "AGENTS.tail.md").write_text(
             "<!-- memory-system:start -->\nTEST-BLOCK\n<!-- memory-system:end -->\n", encoding="utf-8")

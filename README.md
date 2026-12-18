@@ -36,7 +36,7 @@
 
 表格里的共用能力都由脚本在开头统一选择并透传，宿主特有部分留在各自的 `*-setup.sh`。规范块写进各宿主的用户级文件（OpenCode `~/.config/opencode/AGENTS.md`、Pi `~/.pi/agent/AGENTS.md`、DSH `$DSH_HOME/AGENTS.md`、Codex `~/.codex/AGENTS.md`，Claude Code 为 `CLAUDE.md`），每个账号装一次、所有项目共用；项目自己的 `AGENTS.md` 不再被改写，项目规则仍写在仓库里。
 
-[快速安装](#快速安装) · [Skills](#skills本仓-56-个) · [首次部署](#首次部署只需要网关--6-个-key) · [Windows](#windowsgit-bash) · [Codex](#codex-插件配置best-effort) · [Pi](#pi-配置) · [DSH](dsh/README.md) · [OpenCode](#opencode-安装与迁移) · [更新](#更新) · [贡献](CONTRIBUTING.md)
+[快速安装](#快速安装) · [Skills](#skills本仓-57-个) · [首次部署](#首次部署只需要网关--6-个-key) · [Windows](#windowsgit-bash) · [Codex](#codex-插件配置best-effort) · [Pi](#pi-配置) · [DSH](dsh/README.md) · [OpenCode](#opencode-安装与迁移) · [更新](#更新) · [贡献](CONTRIBUTING.md)
 
 ## 快速安装
 
@@ -102,7 +102,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 bash -c "$(curl -fsSL --connect-timeout 8 -m 60 https://raw.githubusercontent.com/brilliantrough/agent-skills/main/skills-sync.sh)" -- base
 ```
 
-`base` 安装基础组；`base research` 追加科研组；`all` 或无参数安装五组，含 PPT 组及其独立 Python 依赖。也可把 `research`、`accel`、`kb`、`ppt` 作为额外参数传给 `skills-sync.sh`。所有组都默认按所选档位补装外部设计 skill（`core` 6 个默认 / `full` 11 个 / `skip` 跳过），并更新符合条件的已登记第三方；只有选中 `ppt` 才补装 `ppt-master` 并准备独立环境。Light-Science 文献／数据图另走默认 N 的[可选模块](modules/light-science/README.md)，选 research 不自动安装它们。需要 curl、git、Node/npx；安装位置 `~/.agents/skills/`，重开会话生效。
+`base` 安装基础组 35 个；`base research` 追加科研组 12 个；`all` 或无参数安装五组共 57 个，含 PPT 组及其独立 Python 依赖。也可把 `research`、`accel`、`kb`、`ppt` 作为额外参数传给 `skills-sync.sh`。所有组都默认按所选档位补装外部设计 skill（`core` 6 个默认 / `full` 11 个 / `skip` 跳过），并更新符合条件的已登记第三方；只有选中 `ppt` 才补装 `ppt-master` 并准备独立环境。Light-Science 文献／数据图另走默认 N 的[可选模块](modules/light-science/README.md)，选 research 不自动安装它们。需要 curl、git、Node/npx；安装位置 `~/.agents/skills/`，重开会话生效。
 
 **Codex（best effort）**
 
@@ -162,9 +162,9 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-skills/main/pi-setup.sh)"
 ```
 
-## Skills（本仓 56 个）
+## Skills（本仓 57 个）
 
-五组共 56 个，默认 base 35 个；科研／算法研究 11 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择档位（默认 `core`），Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
+五组共 57 个，默认 base 35 个；科研／算法研究 12 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择档位（默认 `core`），Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
 
 ### 工程技能
 
@@ -329,6 +329,7 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 | `pytorch-perf-tuning` | PyTorch 评测慢、设备利用率低、显存浪费、批量预研 | 连续定位→实施→验收→重判剩余关键路径；按目标、预算或明确阻塞收口 |
 | `eval-time-estimate` | 全量 benchmark 要跑多久、短测外推 | 真实代表短测、分层计量、冷暖成本分列；只估时，不自动全量或重开调优 |
 | [`exp-calibration`](skills/research/exp-calibration/SKILL.md) | 代理指标怎么信、快慢实现解耦等价、早停稳定性 | 竞争区间锚点标定、TOST／2×2 与 CRN 分辨阈值、三区《信任契约》与强制升格门禁 |
+| [`pi05-nero-state-rtc`](skills/research/pi05-nero-state-rtc/SKILL.md) | π0.5 在 NERO 上训练离散 state 与 RTC50 | 核对关节差分、延迟采样和后缀损失；默认 10 步去噪，按相同预测提前量做开环对照 |
 | `kernel-worker` | 有界算子任务的薄委派入口 | 真实负载、数值/计量契约、资源隔离与结果交接；专业能力按需引用独立kernel-knowledge |
 | [`research-evidence`](skills/research/research-evidence/SKILL.md) | 文献检索／精读、引用查证、真实实验数据图 | 按既有工作区调用 literature-search／light-chart；保留来源、独立单位与版本，不启用上游目录／记忆／总控 |
 | [`gpu-idle-watch`](skills/research/gpu-idle-watch/SKILL.md) | 项目级 GPU/加速器空卡监测、NPU/PPU/Slurm 自定义探针 | 项目规则与探针放在 `.agents/gpu-watch*`；可选[共享调度](modules/agent-runtime/README.md)，先信任探针，任务结束即关闭 |
@@ -898,7 +899,7 @@ bash /tmp/opencode-setup.sh --plugins-only
 
 | 模式 | 处理范围 |
 | --- | --- |
-| 默认完整安装 | 插件、配置、依赖与通用 skills；默认 base，交互可选 research、accel、kb、ppt，另同步外部设计 skills；选 ppt 另补引擎与独立 Python 环境 |
+| 默认完整安装 | 插件、配置、依赖与通用 skills；默认 base 35 个，交互可选 research、accel、kb、ppt（`all` 共 57 个），另同步外部设计 skills；选 ppt 另补引擎与独立 Python 环境 |
 | `--plugins-only` | 旧配置转原生 V2、自维护插件、官方包登记、claude-mem runtime／入口／MCP；不更新模型／Python／通用 skills |
 | `--check` | 下载校验自维护包，检查配置，查询 Ponytail／Magic Context 本地与 npm 版本；不询问、不改配置、认证或数据库 |
 
@@ -1177,7 +1178,7 @@ npm 缺失包在 OpenCode 启动时自动安装；已有包不会因重启自动
 | 组 | 策略 |
 |---|---|
 | base（品味/流程） | 每次随仓库刷新；本地有未回流改动先整目录备份到 `~/.local/share/agent-skills/.backups/` 再覆盖（回流后删备份） |
-| research（科研／算法研究，11） | 每次随仓库刷新；本地有未回流改动先按组备份再覆盖 |
+| research（科研／算法研究，12） | 每次随仓库刷新；本地有未回流改动先按组备份再覆盖 |
 | accel（算力平台模板，7） | 缺才装；本机特化后永不覆盖 |
 | kb（公共知识，2） | 每次随仓库刷新，不备份 |
 | ppt（南京大学PPT，1） | 默认不选；选中后刷新并先备份漂移，再补齐引擎和独立Python环境 |
