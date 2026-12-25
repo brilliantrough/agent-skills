@@ -37,12 +37,28 @@ for (const path of [
   assert.match(text, /不得写入仓库/, path);
 }
 
+const unslopSkill = await read("skills/base/unslop-changes/SKILL.md");
+const unslopContract = await read("skills/base/unslop-changes/references/reviewer.md");
+assert.match(unslopSkill, /unslop-reviewer/);
+assert.match(unslopContract, /热路径非语义诊断守卫/);
+assert.match(unslopContract, /\.agents\/unslop\.md/);
+for (const path of [
+  "templates/pi/agents/unslop-reviewer.md",
+  "templates/claude/agents/unslop-reviewer.md",
+  "templates/codex/agents/unslop-reviewer.toml",
+]) {
+  const text = await read(path);
+  assert.match(text, /unslop-changes\/references\/reviewer\.md/, path);
+  assert.match(text, /\.agents\/unslop\.md/, path);
+}
+
 const piAgent = await read("templates/pi/agents/verification-reviewer.md");
 const claudeAgentTemplate = await read("templates/claude/agents/verification-reviewer.md");
 assert.match(piAgent, /^tools: read, grep, find, ls, bash$/m);
 assert.match(claudeAgentTemplate, /^tools: Read, Grep, Glob, Bash$/m);
 assert.doesNotMatch(await read("templates/codex/agents/verification-reviewer.toml"), /^sandbox_mode\s*=/m);
 assert.doesNotMatch(await read("templates/codex/agents/consolidation-reviewer.toml"), /^sandbox_mode\s*=/m);
+assert.doesNotMatch(await read("templates/codex/agents/unslop-reviewer.toml"), /^sandbox_mode\s*=/m);
 
 const oc = JSON.parse(await read("templates/opencode/opencode.json"));
 const agent = oc.agents["verification-reviewer"];
@@ -50,6 +66,15 @@ assert.equal(agent.mode, "subagent");
 assert.equal(agent.model, "codex-newapi/gpt-6.3-astra#high");
 assert.match(agent.system, /verification\/references\/reviewer\.md/);
 assert.deepEqual(agent.permissions.map((rule) => [rule.action, rule.effect]), [
+  ["read", "allow"], ["grep", "allow"], ["glob", "allow"], ["shell", "allow"],
+  ["edit", "deny"], ["subagent", "deny"],
+]);
+assert.equal(oc.agents["consolidation-reviewer"].model, "codex-newapi/gpt-6.3-astra#high");
+const unslopAgent = oc.agents["unslop-reviewer"];
+assert.equal(unslopAgent.mode, "subagent");
+assert.equal(unslopAgent.model, "codex-newapi/gpt-6.3-astra#high");
+assert.match(unslopAgent.system, /unslop-changes\/references\/reviewer\.md/);
+assert.deepEqual(unslopAgent.permissions.map((rule) => [rule.action, rule.effect]), [
   ["read", "allow"], ["grep", "allow"], ["glob", "allow"], ["shell", "allow"],
   ["edit", "deny"], ["subagent", "deny"],
 ]);
@@ -64,7 +89,19 @@ assert.equal(tool.config.agentPreset, "verification-reviewer");
 assert.deepEqual(tool.config.allowedAgentPresets, ["verification-reviewer"]);
 assert.equal(tool.config.agentOptions.model, "gpt-6.3-astra");
 assert.equal(tool.config.agentOptions.reasoningEffort, "high");
+const consTool = dshPatch.find((row) => row.id === "tool-consolidation-review");
+assert.equal(consTool.config.agentOptions.model, "gpt-6.3-astra");
+assert.equal(consTool.config.agentOptions.reasoningEffort, "high");
+const unslopPreset = dshPatch.find((row) => row.id === "agent-skills-unslop-reviewer");
+const unslopTool = dshPatch.find((row) => row.id === "tool-unslop-review");
+assert.equal(unslopPreset.config.id, "unslop-reviewer");
+assert.equal(unslopPreset.config.plugins[1].name, "agent-skills-dsh/verification-policy");
+assert.equal(unslopTool.config.toolName, "unslop_review");
+assert.equal(unslopTool.config.agentPreset, "unslop-reviewer");
+assert.equal(unslopTool.config.agentOptions.model, "gpt-6.3-astra");
+assert.equal(unslopTool.config.agentOptions.reasoningEffort, "high");
 assert.match(await read("dsh/bundle.yml"), /tool-verification-review/);
+assert.match(await read("dsh/bundle.yml"), /tool-unslop-review/);
 const pkg = JSON.parse(await read("dsh/package.json"));
 assert.equal(pkg.exports["./verification-policy"], "./verification-policy.mjs");
 
@@ -80,10 +117,12 @@ assert.ok(!restrictions[0].allow.includes("write"));
 assert.ok(!restrictions[0].allow.includes("edit"));
 
 assert.ok((await read("pi-setup.sh")).includes('"$AGENT_DIR/agents/verification-reviewer.md"'));
-assert.match(await read("codex-setup.sh"), /for _role in consolidation-reviewer verification-reviewer/);
+assert.ok((await read("pi-setup.sh")).includes('"$AGENT_DIR/agents/unslop-reviewer.md"'));
+assert.match(await read("codex-setup.sh"), /for _role in consolidation-reviewer verification-reviewer unslop-reviewer/);
 assert.match(await read("skills-sync.sh"), /verification-reviewer\) claude_skill=verification ;;/);
-assert.match(await read("skills-sync.sh"), /for claude_role in consolidation-reviewer verification-reviewer/);
-assert.match(await read("opencode-setup.sh"), /for role in \('consolidation-reviewer', 'verification-reviewer'\)/);
+assert.match(await read("skills-sync.sh"), /unslop-reviewer\) claude_skill=unslop-changes ;;/);
+assert.match(await read("skills-sync.sh"), /for claude_role in consolidation-reviewer verification-reviewer unslop-reviewer/);
+assert.match(await read("opencode-setup.sh"), /for role in \('consolidation-reviewer', 'verification-reviewer', 'unslop-reviewer'\)/);
 // 与 scripts/check.sh 第 4 节同一规则：路径变量拼接不能写成 /home/<x>/ 形态
 assert.doesNotMatch(await read("scripts/verify-subagents.sh"), /\/home\/[a-z]+\//);
 
@@ -106,22 +145,31 @@ try {
   await mkdir(join(claudeHome, ".claude"), { recursive: true });
   await mkdir(join(tmp, "live/consolidator"), { recursive: true });
   await mkdir(join(tmp, "live/verification"), { recursive: true });
+  await mkdir(join(tmp, "live/unslop-changes"), { recursive: true });
   const claudeBlock = extract(await read("skills-sync.sh"),
-    "# Claude Code 的两类独立审查代理;", 'echo "== 外部 skills:');
+    "# Claude Code 的三类独立审查代理;", 'echo "== 外部 skills:');
   const claudeHarness = join(tmp, "claude-deploy.sh");
   await writeFile(claudeHarness,
     "set -euo pipefail\nsource_root=\"$ROOT\"\nLIVE=\"$WORK/live\"\nHOME=\"$WORK/claude-home\"\nCOMMON=1; CLAUDE_ROLES=1; claude_home=\"$HOME/.claude\"\n" + claudeBlock);
   run(claudeHarness, { TS: "first" });
   const claudeAgent = join(claudeHome, ".claude/agents/verification-reviewer.md");
+  const claudeUnslop = join(claudeHome, ".claude/agents/unslop-reviewer.md");
   assert.equal(readFileSync(claudeAgent, "utf8"), await read("templates/claude/agents/verification-reviewer.md"));
+  assert.equal(readFileSync(claudeUnslop, "utf8"), await read("templates/claude/agents/unslop-reviewer.md"));
   await writeFile(claudeAgent, "local\n");
+  await writeFile(claudeUnslop, "local-unslop\n");
   run(claudeHarness, { TS: "second" });
   assert.equal(readFileSync(claudeAgent, "utf8"), await read("templates/claude/agents/verification-reviewer.md"));
   assert.equal(readFileSync(`${claudeAgent}.bak-second`, "utf8"), "local\n");
+  assert.equal(readFileSync(claudeUnslop, "utf8"), await read("templates/claude/agents/unslop-reviewer.md"));
+  assert.equal(readFileSync(`${claudeUnslop}.bak-second`, "utf8"), "local-unslop\n");
   await rm(claudeAgent);
+  await rm(claudeUnslop);
   await rm(join(tmp, "live/verification"), { recursive: true });
+  await rm(join(tmp, "live/unslop-changes"), { recursive: true });
   run(claudeHarness, { TS: "third" });
   assert.equal(existsSync(claudeAgent), false, "verification skill 缺失时不得经 consolidator 目录安装角色");
+  assert.equal(existsSync(claudeUnslop), false, "unslop-changes skill 缺失时不得安装 unslop-reviewer");
 
   const codexBlock = (await read("codex-setup.sh")).match(/^if \[ "\$PLAN_REVIEWER" = 1 \]; then\n[\s\S]*?^fi$/m)[0];
   const codexHarness = join(tmp, "codex-deploy.sh");
@@ -130,10 +178,13 @@ try {
     "rpath() { printf '%s' \"$1\"; }\nwarn() { printf 'WARN: %s\\n' \"$*\"; }\n" +
     "curl() { local out= url=; for url in \"$@\"; do :; done; while [ $# -gt 0 ]; do case \"$1\" in -o) out=\"$2\"; shift 2;; *) shift;; esac; done; cp \"$url\" \"$out\"; }\n" + codexBlock);
   const codexAgent = join(tmp, "codex/agents/verification-reviewer.toml");
+  const codexUnslop = join(tmp, "codex/agents/unslop-reviewer.toml");
   run(codexHarness, { CODEX_VERSION: "0.1.0" });
   assert.equal(existsSync(codexAgent), false, "低于 0.158.0 不得安装原生角色");
+  assert.equal(existsSync(codexUnslop), false, "低于 0.158.0 不得安装原生 unslop 角色");
   run(codexHarness);
   assert.equal(readFileSync(codexAgent, "utf8"), await read("templates/codex/agents/verification-reviewer.toml"));
+  assert.equal(readFileSync(codexUnslop, "utf8"), await read("templates/codex/agents/unslop-reviewer.toml"));
   await writeFile(codexAgent, "local = true\n");
   run(codexHarness);
   assert.equal(readFileSync(codexAgent, "utf8"), await read("templates/codex/agents/verification-reviewer.toml"));
@@ -177,7 +228,7 @@ try {
   });
   assert.equal(unsafeApply.status, 2, unsafeApply.stdout + unsafeApply.stderr);
   assert.match(unsafeApply.stderr, /--apply --yes/);
-  for (const role of ["verification-reviewer", "consolidation-reviewer"]) {
+  for (const role of ["verification-reviewer", "consolidation-reviewer", "unslop-reviewer"]) {
     for (const [dir, file] of [
       [join(verifyPi, "agents"), `${role}.md`],
       [join(verifyHome, ".codex/agents"), `${role}.toml`],
@@ -187,16 +238,19 @@ try {
       await writeFile(join(dir, file), "test\n");
     }
   }
-  await writeFile(join(verifyPi, "models.json"), JSON.stringify({ providers: { "codex-newapi": { models: [{ id: "gpt-6.3-astra" }, { id: "gpt-6.2-sol" }] } } }));
+  await writeFile(join(verifyPi, "models.json"), JSON.stringify({ providers: { "codex-newapi": { models: [{ id: "gpt-6.3-astra" }] } } }));
   await writeFile(join(verifyPi, "settings.json"), JSON.stringify({ packages: ["npm:pi-subagents"] }));
   const verifySkill = join(verifyHome, ".agents/skills/verification/references");
   await mkdir(verifySkill, { recursive: true });
   await writeFile(join(verifySkill, "reviewer.md"), "test\n");
+  const unslopRefSkill = join(verifyHome, ".agents/skills/unslop-changes/references");
+  await mkdir(unslopRefSkill, { recursive: true });
+  await writeFile(join(unslopRefSkill, "reviewer.md"), "test\n");
   const dshRoot = join(verifyData, "agent-skills/dsh");
   for (const profile of ["headless", "web", "tui"]) {
     const dir = join(dshRoot, "home/profiles", profile);
     await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "cordis.patch.yml"), "agent-skills-verification-reviewer\ntool-verification-review\nagent-skills-reviewer\n");
+    await writeFile(join(dir, "cordis.patch.yml"), "agent-skills-verification-reviewer\ntool-verification-review\nagent-skills-reviewer\nagent-skills-unslop-reviewer\ntool-unslop-review\n");
   }
   await mkdir(join(dshRoot, "runtime/bundle/dsh"), { recursive: true });
   await writeFile(join(dshRoot, "runtime/bundle/dsh/verification-policy.mjs"), "export {}\n");
@@ -212,7 +266,7 @@ try {
   const fakeOcBin = join(tmp, "verify-all-oc");
   await mkdir(fakeOcBin, { recursive: true });
   await writeFile(join(fakeOcBin, "opencode"),
-    "#!/usr/bin/env bash\nprintf '[{\"id\":\"verification-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.3-astra\",\"variant\":\"high\"}},{\"id\":\"consolidation-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.2-sol\",\"variant\":\"max\"}}]'\n");
+    "#!/usr/bin/env bash\nprintf '[{\"id\":\"verification-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.3-astra\",\"variant\":\"high\"}},{\"id\":\"consolidation-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.3-astra\",\"variant\":\"high\"}},{\"id\":\"unslop-reviewer\",\"mode\":\"subagent\",\"model\":{\"providerID\":\"codex-newapi\",\"id\":\"gpt-6.3-astra\",\"variant\":\"high\"}}]'\n");
   await chmod(join(fakeOcBin, "opencode"), 0o755);
   const allInstalled = spawnSync("bash", [verifier], {
     env: { ...verifyEnv, PATH: `${fakeOcBin}${delimiter}${process.env.PATH}`, AGENT_SKILLS_PREFERENCES: savedHosts },
@@ -265,10 +319,8 @@ if (fs.existsSync(agentDir)) {
     if (name.endsWith(".md")) roles.add(name.slice(0, -3));
   }
 }
-const modelFor = (id) => id === "verification-reviewer"
-  ? { providerID: "codex-newapi", id: "gpt-6.3-astra", variant: "high" }
-  : { providerID: "codex-newapi", id: "gpt-6.2-sol", variant: "max" };
-console.log(JSON.stringify([...roles].sort().map((id) => ({ id, mode: "subagent", model: modelFor(id) }))));
+const model = { providerID: "codex-newapi", id: "gpt-6.3-astra", variant: "high" };
+console.log(JSON.stringify([...roles].sort().map((id) => ({ id, mode: "subagent", model }))));
 ' "$cfg_native" "$pwd_native"
 `);
   await chmod(join(ocBin, "opencode"), 0o755);
@@ -295,14 +347,14 @@ console.log(JSON.stringify([...roles].sort().map((id) => ({ id, mode: "subagent"
   assert.equal(existsSync(join(liveState, "opencode")), false, "宿主状态写进了调用方的 XDG_STATE_HOME");
   assert.equal(existsSync(join(ocCfg, ".host-write")), false, "宿主写入落在了全局配置目录");
   await writeFile(join(ocCfg, "opencode.json"), JSON.stringify({ agents: {
-    "verification-reviewer": { mode: "subagent" }, "consolidation-reviewer": { mode: "subagent" },
+    "verification-reviewer": { mode: "subagent" }, "consolidation-reviewer": { mode: "subagent" }, "unslop-reviewer": { mode: "subagent" },
   } }));
   const globalOnly = isoRun();
   assert.equal(globalOnly.status, 0, globalOnly.stdout + globalOnly.stderr);
   // live 配置可能是带注释的 JSONC；注释和尾逗号不能让检查误报“无法解析”
   await rm(join(ocCfg, "opencode.json"));
   await writeFile(join(ocCfg, "opencode.jsonc"),
-    '{\n  // 全局角色\n  "theme": "x//y",\n  "agents": {\n    "verification-reviewer": { "mode": "subagent" },\n    "consolidation-reviewer": { "mode": "subagent" },\n  },\n}\n');
+    '{\n  // 全局角色\n  "theme": "x//y",\n  "agents": {\n    "verification-reviewer": { "mode": "subagent" },\n    "consolidation-reviewer": { "mode": "subagent" },\n    "unslop-reviewer": { "mode": "subagent" },\n  },\n}\n');
   const jsonc = isoRun();
   assert.equal(jsonc.status, 0, jsonc.stdout + jsonc.stderr);
 
@@ -311,7 +363,7 @@ console.log(JSON.stringify([...roles].sort().map((id) => ({ id, mode: "subagent"
     await mkdir(configDir);
     await mkdir(join(tmp, "oc-home"));
     const { general, explore } = oc.agents;
-    await writeFile(join(configDir, "opencode.json"), JSON.stringify({ agents: { "verification-reviewer": agent, general, explore } }));
+    await writeFile(join(configDir, "opencode.json"), JSON.stringify({ agents: { "verification-reviewer": agent, "unslop-reviewer": unslopAgent, general, explore } }));
     const loaded = spawnSync(process.env.OPENCODE_TEST_BIN, ["--standalone", "debug", "agents"], {
       cwd: configDir,
       env: {
@@ -336,7 +388,7 @@ console.log(JSON.stringify([...roles].sort().map((id) => ({ id, mode: "subagent"
     assert.equal(native.mode, "subagent");
     const nativeRules = new Set(native.permissions.map((rule) => `${rule.action}:${rule.effect}`));
     for (const rule of ["shell:allow", "edit:deny", "subagent:deny"]) assert.ok(nativeRules.has(rule), rule);
-    for (const [role, modelID] of [["general", "gpt-6.2-sol"], ["explore", "gpt-6.1-terra"]]) {
+    for (const [role, modelID] of [["general", "gpt-6.3-astra"], ["explore", "gpt-6.1-terra"], ["unslop-reviewer", "gpt-6.3-astra"]]) {
       const entry = loadedAgents.find(({ id }) => id === role);
       assert.equal(entry?.mode, "subagent", role);
       assert.equal(entry.model?.providerID, "codex-newapi", role);

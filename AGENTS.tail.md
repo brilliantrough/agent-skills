@@ -42,7 +42,7 @@ Use claude-mem for routine capture and cross-session recall. Keep Magic Context 
 
 - Finish every requested and authorized part. If a method fails, try a permitted alternative without changing the deliverable, metric or acceptance criteria. When execution is in scope, do not stop at a plan, a first pass, or an offer to continue. Stop optional expansion, not required work.
 - Development changes default to standard quality:
-  - After implementation, load `unslop-changes` and separately inspect the task's authorized diff as a cleanup pass, even if it already looks clean; reading the skill alone is not the pass.
+  - After implementation, load `unslop-changes` and delegate the authorized diff to the session-persistent read-only `unslop-reviewer` (reusing the same subagent across tasks in the session; apply its verified edits in the primary session). If the role is unavailable or subagents are disallowed, disclose it and run a separate diff cleanup pass in the primary session; reading the skill alone is not the pass.
   - Then run applicable static checks and a real behavior path, load the `verification` skill and call the native `verification-reviewer` for independent functional review. Tests run before Unslop do not replace the post-Unslop real behavior check.
   - This also applies to behavior-changing skills and instructions (not read-only work, planning or prose-only writing). The main Agent owns the result; disclose any missing skill, role or required check instead of reporting a pass. Fixes after review require re-running affected checks and review.
 - Users may explicitly select light quality for a low-risk task, including a small new feature: the main Agent implements and verifies it without a separate Unslop pass or independent Reviewer.

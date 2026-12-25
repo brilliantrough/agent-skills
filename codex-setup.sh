@@ -663,7 +663,7 @@ collect_setup_plan() {
   if [ "$(pval features hooks)" = null ]; then
     ask '添加 features.hooks=true(仍需在 /hooks 信任具体 hooks)?' Y CODEX_HOOKS && PLAN_HOOKS=1
   fi
-  ask '安装/更新 verification-reviewer 与 consolidation-reviewer（Codex 原生审查代理）?' Y CODEX_REVIEWER && PLAN_REVIEWER=1
+  ask '安装/更新 verification-reviewer、consolidation-reviewer 与 unslop-reviewer（Codex 原生审查代理）?' Y CODEX_REVIEWER && PLAN_REVIEWER=1
   # 统一入口已在公共模式分发 Skill 组与外部设计依赖;这里只保留 Codex 自己的规则块。
   if [ "${AGENT_SKILLS_HOST_ONLY:-0}" = 1 ]; then
     PLAN_EXTERNAL_DESIGN=0
@@ -1203,12 +1203,13 @@ sys.exit(not m or tuple(map(int, m.groups())) < (0, 158, 0))
 PY_REVIEWER_VERSION
   then
     _reviewer_ts="$(date +%Y%m%d%H%M%S)"
-    for _role in consolidation-reviewer verification-reviewer; do
+    for _role in consolidation-reviewer verification-reviewer unslop-reviewer; do
       _reviewer="$(mktemp)"
       _agent="$CFG/agents/$_role.toml"
       case "$_role" in
         consolidation-reviewer) _reviewer_url="$RAW/codex/agents/consolidation-reviewer.toml" ;;
         verification-reviewer) _reviewer_url="$RAW/codex/agents/verification-reviewer.toml" ;;
+        unslop-reviewer) _reviewer_url="$RAW/codex/agents/unslop-reviewer.toml" ;;
       esac
       if curl -fsSL --connect-timeout 8 -m 60 -o "$_reviewer" "$_reviewer_url" &&
            python3 -c 'import sys,tomllib;tomllib.load(open(sys.argv[1],"rb"))' "$_reviewer"; then

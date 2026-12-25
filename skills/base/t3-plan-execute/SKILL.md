@@ -7,7 +7,7 @@ description: "在 T3 Code 的 Antigravity 主会话启用“Gemini 规划与品�
 
 仅在 T3 Code 的 Antigravity 主会话中，当用户调用本技能，或明确要求“在当前会话定方案、交给 OpenCode 实施／双核协作”时启用。OpenCode、Pi、DSH、Codex、Claude 主会话，脱离 T3 的独立 Antigravity，以及任何子代理均不启用；只读问答、仅讨论本模式或用户要求直接在当前会话完成的小改也不启用。
 
-Antigravity（Gemini）负责前端需求对齐与后端结构、去防御、观感审查；OpenCode（GPT）负责具体代码落地、初筛自洁与独立功能复核。**完整双核流程只是默认标准档，非强制门槛**：低风险小改、单屏纯视觉微调或强测试兜底的常规修补直接留在当前会话 `SOLO` 按 [`quick-do`](../quick-do/SKILL.md) 完成；即使用本模式，用户说“轻量档／简单来”时，OpenCode 端可省去单独 Unslop 与功能 Reviewer（安全边界与高风险改动除外），Antigravity 端也免拉独立审查子代理，由主会话快速复读核心差异后收口。
+Antigravity（Gemini）负责前端需求对齐与后端结构、去防御、观感审查；OpenCode（GPT）负责具体代码落地、增量去冗余与独立功能复核。**完整双核流程只是默认标准档，非强制门槛**：低风险小改、单屏纯视觉微调或强测试兜底的常规修补直接留在当前会话 `SOLO` 按 [`quick-do`](../quick-do/SKILL.md) 完成；即使用本模式，用户说“轻量档／简单来”时，OpenCode 端可省去单独 Unslop 与功能 Reviewer（安全边界与高风险改动除外），Antigravity 端也免拉独立审查子代理，由主会话快速复读核心差异后收口。
 
 ## 1. 对齐意图并收敛方案（Antigravity 主会话）
 
@@ -22,13 +22,13 @@ Antigravity（Gemini）负责前端需求对齐与后端结构、去防御、观
 
 - **核对能力与默认模型**：当前线程首次委派前调用一次 `orchestrator_capabilities`（可带 `search: "gpt"`）核对 `opencode` 实例与模型参数：
   - 用户已指定模型或推理档时，按用户选择传参；
-  - 用户未指定时，默认在 `target` 设 `providerInstanceId`（取 `orchestrator_capabilities` 返回的 `opencode` 实例，必要时附 `driverKind: "opencode"`）、`model: "codex-newapi/gpt-6.2-sol"`、`options: { "variant": "high" }`（复杂状态联动或高风险边界用 `"xhigh"`）；
-  - 若无该模型则改查 `codex-newapi/gpt-6.3-astra`；仍无可用 OpenCode GPT 模型、缺权限或缺委派工具时直接报告阻塞，不静默换用其他模型家族或 CLI 旁路。
+  - 用户未指定时，默认在 `target` 设 `providerInstanceId`（取 `orchestrator_capabilities` 返回的 `opencode` 实例，必要时附 `driverKind: "opencode"`）、`model: "codex-newapi/gpt-6.3-astra"`、`options: { "variant": "high" }`（复杂状态联动或高风险边界用 `"xhigh"`）；
+  - 若无可用 OpenCode GPT 模型、缺权限或缺委派工具时直接报告阻塞，不静默换用其他模型家族或 CLI 旁路。
 - **发起异步委派**：通过 T3 `delegate_task` 派单（懒加载时先读 `<appDataDir>/mcp/t3-code/delegate_task.json` 再经 `call_mcp_tool` 调用 `t3-code` 的 `delegate_task`）。参数设 `role: "implementation"`、`mode: "async"`、`interactionMode: "default"`，默认 `isolation: "shared"` 共用当前工作区，仅在用户授权隔离分支或并发写集冲突时设 `isolation: "worktree"`；发出后按 T3 唤醒通知或返回的 `next` 继续，不轮询 `task_status` 或 `sleep`。
 - **自包含派单内容**（子任务无父会话历史，禁传凭据）：
   - 计划路径或对话执行契约、基线（当前 `HEAD` 与已有未提交改动，用户原有改动禁碰）、允许写入的文件集与禁区、Git／外部操作授权边界及中止条件（组合 `goal-run` 时透传出口谓词、自治授权表与 3 轮熔断；另开 OpenCode 线程以原生 `/goal` 接棒该计划时亦复用同一契约与回传审查）；
   - 存在独立信息维度的只读调研或两个以上实质独立写分片时，明确允许 OpenCode 按 [`multi-agent`](../multi-agent/SKILL.md) 调用末级原生子代理（`explore`／`general`，只读发散或获授权互斥写分片可至 3-5 路，末级禁再向下委派）；
-  - **执行端必做流程**：默认标准档——完成实现后单独审视本次差异并执行 [`unslop-changes`](../unslop-changes/SKILL.md) 做初筛自洁，再跑项目静态检查与最小真实路径（新功能按 [`verification`](../verification/SKILL.md) 将最小可重复条目接入现有入口），最后调用 OpenCode 原生 `verification-reviewer`（`gpt-6.3-astra#high`）独立复核功能并快查相关旧条目；执行端不另拉同源子代理代替 Antigravity 的结构与去防御审查。用户显式选轻量档时按项目规则裁剪，安全与高风险边界仍须复核。
+  - **执行端必做流程**：默认标准档——完成实现后按 [`unslop-changes`](../unslop-changes/SKILL.md) 委派会话级常驻 `unslop-reviewer` 审查增量差异并由执行端落盘，再跑项目静态检查与最小真实路径（新功能按 [`verification`](../verification/SKILL.md) 将最小可重复条目接入现有入口），最后调用 OpenCode 原生 `verification-reviewer`（`gpt-6.3-astra#high`）独立复核功能并快查相关旧条目；执行端不另拉同源子代理代替 Antigravity 的结构与去防御审查。用户显式选轻量档时按项目规则裁剪，安全与高风险边界仍须复核。
 - **完成判据**：OpenCode 回传改动文件与基线差异命令、实际执行的检查结果、`verification-reviewer` 结论，以及未验证项／SKIP；收到阻塞先排障或对齐，不重复发送同一派单。
 
 ## 3. 用原生 Gemini Sub Agent 审查结构、品味与观感

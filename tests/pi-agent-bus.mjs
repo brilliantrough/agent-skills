@@ -108,9 +108,9 @@ const subagentsRoot = mkdtempSync(join(tmpdir(), "pi-agent-bus-subagents-")); //
 const cwd = join(agentDir, "cwd");
 mkdirSync(join(agentDir, "agents"), { recursive: true });
 mkdirSync(cwd, { recursive: true });
-for (const role of ["explore", "general", "consolidation-reviewer", "verification-reviewer"]) {
+for (const role of ["explore", "general", "consolidation-reviewer", "verification-reviewer", "unslop-reviewer"]) {
   const src = join(root, "templates/pi/agents", `${role}.md`);
-  if (existsSync(src)) writeFileSync(join(agentDir, "agents", `${role}.md`), readFileSync(src, "utf8").replace(/codex-newapi\/gpt-6\.[12]-(terra|sol)/g, "mock/explore-child"));
+  if (existsSync(src)) writeFileSync(join(agentDir, "agents", `${role}.md`), readFileSync(src, "utf8").replace(/codex-newapi\/gpt-6\.[123]-(terra|sol|astra)/g, "mock/explore-child"));
 }
 // 一个同步放行的输入钩子：有输入钩子时宿主 prompt() 的受理路径与无钩子不同（await 钩子后再查 streaming），
 // 空闲时并发到达的多条会在同一批微任务里各自尝试开启新一轮——没有串行化就会报 already processing

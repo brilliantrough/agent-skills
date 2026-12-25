@@ -46,7 +46,7 @@ bash scripts/verify-subagents.sh --apply   # 调用现有 setup，集中确认�
 
 **公共规范块条目**由 `tests/setup-preflight.py` 的 `check_agents_tail()`、`check_agents_tail_old_cache()` 与 `check_agents_tail_migration()` 提供并已接入统一门禁：`check_agents_tail()` 在隔离 HOME 里跑真实的 `inject_agents_md`，验证公共块只写各已安装宿主的用户级文件、重跑幂等、`AGENTS_TAIL=0` 零写入、`AGENTS_TAIL_HOST` 显式目标，以及 Codex 非空 override 与 Pi 现有规则文件被保留、残缺标记不被吞；`check_agents_tail_old_cache()` 把新 setup 的委派块接到一个仍写回 `$PWD/AGENTS.md` 的旧缓存 `skills-sync.sh`，验证它被发现、报错并以 `AGENTS_TAIL=0` 拒绝，不往当前项目写；`check_agents_tail_migration()` 在隔离 Git 夹具仓库跑真实 `scripts/migrate-agents-tail.py`，验证默认只预览、无宿主或用户级规则未部署时不清项目块、只有与发行历史完全匹配的块才被清理并留备份、定制块原样保留。三者都必须清除宿主目录环境变量并重定向 `HOME`，否则会改写本机 live 指令文件。
 
-**工作流路由条目**由 `tests/setup-preflight.py` 的 `check_multi_agent_auto_trigger()` 提供并已接入统一门禁：公共规则在实质独立线索出现时主动加载 `multi-agent`；无合格分支或 skill 缺失时实现保持单会话。`quick-do` 保持单会话实现，但允许标准档的独立功能复核。条目检查标准档默认、轻量档显式选择及高风险不得降级的公共指引，并在隔离 HOME 运行真实 `inject_agents_md`，确认 OpenCode 和 Pi 收到完整公共块。`tests/source-bench.py` 另用真实 `skills-sync.sh` 检查 `unslop-changes` 与 `project-rules-setup` 随 base 安装；后者的分层路由和 checker／测试文件组织也有契约断言。该回归还锁定会话压缩工具分工：Pi/OpenCode 保留 Magic Context；DSH 保留现有适配。Billion Context 可为其他支持的宿主提供会话级压缩／检索，按宿主文档选择启动器或插件入口；每个 host/session 只使用一个会话压缩器。这些只验证分发和文本契约，不验证模型执行。
+**工作流路由条目**由 `tests/setup-preflight.py` 的 `check_multi_agent_auto_trigger()` 提供并已接入统一门禁：公共规则在实质独立线索出现时主动加载 `multi-agent`；无合格分支或 skill 缺失时实现保持单会话。`quick-do` 保持单会话实现，但允许标准档的独立功能复核。条目检查标准档默认、轻量档显式选择及高风险不得降级的公共指引，并在隔离 HOME 运行真实 `inject_agents_md`，确认 OpenCode 和 Pi 收到完整公共块。`tests/source-bench.py` 另用真实 `skills-sync.sh` 检查 `unslop-changes`、`codebase-taste` 与 `trust-pyramid`（含已合入的 `references/project-setup.md` 项目规则建基手册）随 base 安装；后者的触发直达表、分层路由和 checker／测试文件组织也有契约断言。该回归还锁定会话压缩工具分工：Pi/OpenCode 保留 Magic Context；DSH 保留现有适配。Billion Context 可为其他支持的宿主提供会话级压缩／检索，按宿主文档选择启动器或插件入口；每个 host/session 只使用一个会话压缩器。这些只验证分发和文本契约，不验证模型执行。
 
 `check_base_mcp_routes()` 检查 Web 请求头只跟随原地址、Claude 的 `mcphub-web` 不重复登记、Codex 保留 TOML 注释。`check_retired_mcp()` 检查分步移除旧 MCP 时保留未选宿主和自装条目。`check_ponytail_hosts_install()` 覆盖 Claude Code 与 agy 的选择和重复安装。
 
@@ -137,9 +137,9 @@ Pi UI 同时服务终端日常开发（TUI）与 T3 Code（`pi --mode rpc`），
 
 | 条目 | 命令 | 覆盖 |
 | --- | --- | --- |
-| 角色模板与残留守卫 | `node tests/pi-subagents-agents.mjs` | `templates/pi/agents/*.md` frontmatter 符合 pi-subagents 契约（`thinking` 档位名、`advertise: true`、reviewer 只读且 `thinking: max`）；套件资产无旧子代理插件残留 |
+| 角色模板与残留守卫 | `node tests/pi-subagents-agents.mjs` | `templates/pi/agents/*.md` frontmatter 符合 pi-subagents 契约（`thinking` 档位名、`advertise: true`、三类 reviewer 只读且 `thinking: high`）；套件资产无旧子代理插件残留 |
 | setup 迁移段 | `bash tests/pi-setup-subagents-migration.sh` | 旧模板与旧模型变体整文件迁移并留 `.bak`；本机定制只改写 `effort→thinking`；幂等 |
-| 隔离宿主真实路径 | `PI_HOST_DIR=<隔离宿主> PI_SUBAGENTS_PKG_DIR=<含依赖的 pi-subagents 包> node tests/pi-subagents-host.mjs` | RPC 模式加载无 `extension_error`、`/subagents` 系列命令注册、角色选择器列出四个用户角色且 reviewer 模型带 `:max`、进程正常退出；不联网、不发模型请求 |
+| 隔离宿主真实路径 | `PI_HOST_DIR=<隔离宿主> PI_SUBAGENTS_PKG_DIR=<含依赖的 pi-subagents 包> node tests/pi-subagents-host.mjs` | RPC 模式加载无 `extension_error`、`/subagents` 系列命令注册、角色选择器列出五个用户角色且三类 reviewer 均为 `gpt-6.3-astra` / `thinking: high`、进程正常退出；不联网、不发模型请求 |
 | 隔离宿主 agent 间消息 | `PI_HOST_DIR=<隔离宿主> PI_SUBAGENTS_PKG_DIR=<pi-subagents 包> PI_INTERCOM_PKG_DIR=<pi-intercom 包> node tests/pi-agent-bus.mjs` | 多个 RPC 会话共用 broker（输入钩子与 80ms 启动延迟扩展也在隔离目录）：默认名单按树隔离，同名成员不串树、`..` 只到直属父、显式全域 ID 可跨树；`/agent` 命令；B 忙时 steer 在其工具结果后的下一次模型请求出现，queue 等本轮结束且发送方退出不丢、空闲并发 5 条全部受理且无 already processing；回执按 `message_start` 里完整头部逐字确认 delivered、忙时 requested、头部被改写时 unconfirmed；消息头 `[agent-message] from <title> (<id>, <role>) → <to>`；后台子代理登记带 run id／role／parent，子代理→父、兄弟互发；自发、未知目标、多行 reply_to、并行与顺序限频、回复链上限；RPC `extension_error` 为零；mock provider 在测试进程内，不联网 |
 | Windows 台式机实机 | 手工：`bash pi-setup.sh` 后在 TUI 跑一次前台 `subagent` | 留条目，回机器执行；Node 版 Pi 的后台 runner 属实验支持 |
 

@@ -74,8 +74,8 @@ def make_source(tmp):
         (repo / "skills/base" / skill).mkdir()
         (repo / "skills/base" / skill / "SKILL.md").write_text(f"{skill}\n", encoding="utf-8")
     for skill in (
-        "load-mem", "deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute",
-        "verification-setup", "project-rules-setup", "goal-run", "goal-explore", "multi-agent",
+        "load-mem", "deepseek-efficiency", "unslop-changes", "codebase-taste", "t3-plan-execute", "orca-plan-execute",
+        "verification-setup", "trust-pyramid", "goal-run", "goal-explore", "multi-agent",
     ):
         shutil.copytree(ROOT / "skills/base" / skill, repo / "skills/base" / skill)
     rtc = "skills/research/pi05-nero-state-rtc"
@@ -83,7 +83,7 @@ def make_source(tmp):
     (repo / "templates/pi").mkdir(parents=True)
     (repo / "templates/pi/settings.json").write_text('{"demo": true}\n', encoding="utf-8")
     (repo / "templates/claude/agents").mkdir(parents=True)
-    for role in ("consolidation-reviewer", "verification-reviewer"):
+    for role in ("consolidation-reviewer", "verification-reviewer", "unslop-reviewer"):
         (repo / "templates/claude/agents" / f"{role}.md").write_text(f"role {role}\n", encoding="utf-8")
     # skills-sync.sh 无条件调用同一棵树里的外部依赖脚本；用户级规则同步也来自这棵树
     (repo / "skills-external.sh").write_text(
@@ -177,10 +177,13 @@ def entry_asset_closure():
         "scripts/link-mem-search.mjs",
         "skills/base/verification/references/reviewer.md", "dsh/verification-policy.mjs",
         "skills/base/trust-pyramid/references/pstack.md",
+        "skills/base/trust-pyramid/references/project-setup.md",
         "skills/base/multi-agent/SKILL.md",
         "skills/base/multi-agent/references/guide.md",
         "skills/base/deepseek-efficiency/SKILL.md",
         "skills/base/unslop-changes/SKILL.md",
+        "skills/base/unslop-changes/references/reviewer.md",
+        "skills/base/codebase-taste/SKILL.md",
         "skills/base/t3-plan-execute/SKILL.md",
         "skills/base/orca-plan-execute/SKILL.md",
         "skills/base/verification-setup/SKILL.md",
@@ -599,11 +602,16 @@ def main():
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "codeload" not in proc.stdout and "tarball" not in proc.stdout, proc.stdout
         assert (sync_home / ".agents/skills/demo/SKILL.md").read_text() == "demo skill\n"
-        skills = ("load-mem", "deepseek-efficiency", "unslop-changes", "t3-plan-execute", "orca-plan-execute",
-                  "verification-setup", "project-rules-setup", "goal-run", "goal-explore", "multi-agent")
+        skills = ("load-mem", "deepseek-efficiency", "unslop-changes", "codebase-taste", "t3-plan-execute", "orca-plan-execute",
+                  "verification-setup", "trust-pyramid", "goal-run", "goal-explore", "multi-agent")
         for skill in skills:
             assert (sync_home / f".agents/skills/{skill}/SKILL.md").read_bytes() == (ROOT / f"skills/base/{skill}/SKILL.md").read_bytes()
-        rules_skill = (sync_home / ".agents/skills/project-rules-setup/SKILL.md").read_text(encoding="utf-8")
+        tp_skill = (sync_home / ".agents/skills/trust-pyramid/SKILL.md").read_text(encoding="utf-8")
+        tp_header = tp_skill.split("---", 2)[1]
+        assert "Project Rules Setup" in tp_header and "project rules setup" in tp_header
+        assert "references/project-setup.md" in tp_skill
+        rules_skill = (sync_home / ".agents/skills/trust-pyramid/references/project-setup.md").read_text(encoding="utf-8")
+        assert rules_skill == (ROOT / "skills/base/trust-pyramid/references/project-setup.md").read_text(encoding="utf-8")
         for token in (
             "**兼容**：对外承诺的 API、CLI", "**隔离**：哪些状态、文件、数据库",
             "**独立**：需要独立测试、构建", "**模块化**：谁拥有状态和职责",
@@ -635,7 +643,7 @@ def main():
         t3_skill = (sync_home / ".agents/skills/t3-plan-execute/SKILL.md").read_text(encoding="utf-8")
         t3_header = t3_skill.split("---", 2)[1]
         assert "disable-model-invocation" not in t3_header
-        for token in ("providerInstanceId", "codex-newapi/gpt-6.2-sol", "verification-reviewer",
+        for token in ("providerInstanceId", "codex-newapi/gpt-6.3-astra", "verification-reviewer",
                       "EnableWriteTools", "invoke_subagent", "t3_thread_send", "轻量档", "goal-run", "3-5"):
             assert token in t3_skill, token
         orca_skill = (sync_home / ".agents/skills/orca-plan-execute/SKILL.md").read_text(encoding="utf-8")
@@ -697,7 +705,34 @@ def main():
         assert "直接执行下一次探针" in loop.partition("### 核心迭代环")[2]
         assert "单枝三次回退不是全局熔断" in exits.partition("4. **触发熔断或越界上报**")[2].splitlines()[0]
         us_skill = (sync_home / ".agents/skills/unslop-changes/SKILL.md").read_text(encoding="utf-8")
-        assert "热路径非语义诊断守卫" in us_skill and "默认删除" in us_skill
+        us_ref = (sync_home / ".agents/skills/unslop-changes/references/reviewer.md").read_text(encoding="utf-8")
+        assert "unslop-reviewer" in us_skill and "复用" in us_skill
+        assert "热路径非语义诊断守卫" in us_ref and "默认删除" in us_ref and ".agents/unslop.md" in us_ref
+        assert not (ROOT / "skills/base/project-rules-setup").exists(), "project-rules-setup 已并入 trust-pyramid，不应恢复独立目录"
+        ct_skill = (sync_home / ".agents/skills/codebase-taste/SKILL.md").read_text(encoding="utf-8")
+        assert "不进入日常开发自动流程" in ct_skill and "只读提案" in ct_skill and "consolidator" in ct_skill
+        # 老机器原地更新：使用独立 HOME 验证已退役的受管 project-rules-setup 与镜像链接被备份移出，他源副本保留
+        retire_home = tmp / "retire-home"
+        old_live = retire_home / ".agents/skills/project-rules-setup"
+        old_live.mkdir(parents=True)
+        (old_live / "SKILL.md").write_text("legacy\n", encoding="utf-8")
+        old_agy = retire_home / ".gemini/config/skills/project-rules-setup"
+        old_agy.parent.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt" and not sys.platform.startswith(("msys", "cygwin")):
+            old_agy.symlink_to(old_live)
+        else:
+            shutil.copytree(old_live, old_agy)
+        old_foreign = retire_home / ".claude/skills/project-rules-setup"
+        old_foreign.mkdir(parents=True, exist_ok=True)
+        (old_foreign / "SKILL.md").write_text("my-local-fork\n", encoding="utf-8")
+        retire_env = dict(env, HOME=str(retire_home), AGENT_SKILLS_COMMON="1", AGENTS_TAIL="0")
+        proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "base"], capture_output=True,
+                              text=True, env=retire_env, stdin=subprocess.DEVNULL, timeout=180, check=False)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert not old_live.exists(), "旧受管 project-rules-setup 应已备份移出"
+        assert not old_agy.exists() and not old_agy.is_symlink(), "指向旧 project-rules-setup 的受管镜像应清理"
+        assert (old_foreign / "SKILL.md").read_text(encoding="utf-8") == "my-local-fork\n", "他源同名副本不得被误删"
+        assert list((retire_home / ".local/share/agent-skills/.backups").glob("retired-project-rules-setup-*")), "退役旧副本前须保留备份"
         ma_skill = (sync_home / ".agents/skills/multi-agent/SKILL.md").read_text(encoding="utf-8")
         ma_guide = (sync_home / ".agents/skills/multi-agent/references/guide.md").read_text(encoding="utf-8")
         assert ma_guide == (ROOT / "skills/base/multi-agent/references/guide.md").read_text(encoding="utf-8")
@@ -884,6 +919,7 @@ def main():
         proc = common({"AGENT_SKILLS_CLAUDE_ROLES": "1"})
         assert proc.returncode == 0 and (common_home / ".claude/agents/verification-reviewer.md").is_file()
         assert (common_home / ".claude/agents/consolidation-reviewer.md").is_file()
+        assert (common_home / ".claude/agents/unslop-reviewer.md").is_file()
         print("PASS 公共模式:轻量发现、不覆盖他源同名 Skill、未选不装代理、前后幂等")
 
         # 复制回退(Windows Git Bash):上轮拷进 Claude / Antigravity 目录的受管副本随仓库升级，独立内容保留。
@@ -1049,6 +1085,63 @@ def main():
         else:
             assert t3_clean.read_bytes() == mcp_cfg.read_bytes()
         assert t3_custom.read_text(encoding="utf-8") == custom_t3_raw and "保留 T3 独立 MCP 配置" in proc.stderr
+        # 已启用官方 claude-mem 原生插件时，移除全局受管重复项并避免双份加载；插件显式禁用则回退全局项。
+        plugin_dir = mcp_home / ".gemini/config/plugins/claude-mem"
+        plugin_dir.mkdir(parents=True)
+        (plugin_dir / "plugin.json").write_text('{"name":"claude-mem"}\n', encoding="utf-8")
+        (plugin_dir / "mcp_config.json").write_text(
+            json.dumps({"mcpServers": {"claude-mem": {"command": str(node_bin), "args": [str(mem_script)]}}}),
+            encoding="utf-8",
+        )
+        assert sync("--antigravity-mcp", HOME=str(mcp_home), PATH=str(mcp_bin), MCPHUB_HOST="").returncode == 0
+        assert "claude-mem" not in json.loads(mcp_cfg.read_text(encoding="utf-8"))["mcpServers"], "插件已启用仍保留重复全局 claude-mem"
+        # 仅含受管 claude-mem 一项时也能正常清空写回，不因 servers 为空提前跳过。
+        solo_plugin_home = tmp / "agy-solo-plugin-home"
+        solo_plugin_home.mkdir()
+        solo_mcp = solo_plugin_home / ".gemini/config/mcp_config.json"
+        solo_mcp.parent.mkdir(parents=True)
+        solo_mcp.write_text(json.dumps({"mcpServers": {"claude-mem": {"command": str(node_bin), "args": [str(mem_script)]}}}), encoding="utf-8")
+        solo_plug = solo_plugin_home / ".gemini/config/plugins/claude-mem"
+        solo_plug.mkdir(parents=True)
+        (solo_plug / "plugin.json").write_text('{"name":"claude-mem"}\n', encoding="utf-8")
+        (solo_plug / "mcp_config.json").write_text(json.dumps({"mcpServers": {"claude-mem": {"command": str(node_bin), "args": [str(mem_script)]}}}), encoding="utf-8")
+        assert sync("--antigravity-mcp", HOME=str(solo_plugin_home), PATH=str(mcp_bin), MCPHUB_HOST="").returncode == 0
+        assert json.loads(solo_mcp.read_text(encoding="utf-8"))["mcpServers"] == {}, "单项受管重复 claude-mem 未清掉"
+        # 损坏的 plugin.json 或空插件 mcp_config.json 不得误判为已启用插件。
+        (plugin_dir / "plugin.json").write_text("{broken", encoding="utf-8")
+        assert sync("--antigravity-mcp", HOME=str(mcp_home), PATH=str(mcp_bin), MCPHUB_HOST="").returncode == 0
+        assert "claude-mem" in json.loads(mcp_cfg.read_text(encoding="utf-8"))["mcpServers"], "损坏 plugin.json 时未回退全局 claude-mem"
+        (plugin_dir / "plugin.json").write_text('{"name":"claude-mem"}\n', encoding="utf-8")
+        (plugin_dir / "mcp_config.json").write_text('{"mcpServers":{}}\n', encoding="utf-8")
+        assert sync("--antigravity-mcp", HOME=str(mcp_home), PATH=str(mcp_bin), MCPHUB_HOST="").returncode == 0
+        assert "claude-mem" in json.loads(mcp_cfg.read_text(encoding="utf-8"))["mcpServers"], "空插件 mcp_config.json 时未回退全局 claude-mem"
+        (plugin_dir / "mcp_config.json").write_text(
+            json.dumps({"mcpServers": {"claude-mem": {"command": str(node_bin), "args": [str(mem_script)]}}}),
+            encoding="utf-8",
+        )
+        # 预规范化：旧全局受管条目含符号链接 Node 路径时更新为 process.execPath，避免官方安装器升级死锁；自定义条目保持不动。
+        mcp_cfg.write_text(json.dumps({
+            "mcpServers": {
+                "claude-mem": {"command": "/legacy/symlink/node", "args": [str(mem_script)]},
+            }
+        }), encoding="utf-8")
+        assert sync("--antigravity-claude-mem-prep", str(node_bin), HOME=str(mcp_home), PATH=str(mcp_bin)).returncode == 0
+        assert json.loads(mcp_cfg.read_text(encoding="utf-8"))["mcpServers"]["claude-mem"]["command"] == str(node_bin)
+        mcp_cfg.write_text(json.dumps({
+            "mcpServers": {
+                "claude-mem": {"command": "/legacy/custom/node", "args": [str(mem_script)], "env": {"X": "1"}},
+            }
+        }), encoding="utf-8")
+        assert sync("--antigravity-claude-mem-prep", str(node_bin), HOME=str(mcp_home), PATH=str(mcp_bin)).returncode == 0
+        assert json.loads(mcp_cfg.read_text(encoding="utf-8"))["mcpServers"]["claude-mem"]["command"] == "/legacy/custom/node"
+        mcp_cfg.write_text(json.dumps({"mcpServers": {"web": {"url": "https://mcp.example.test/mcp/web"}}}), encoding="utf-8")
+        agy_cfg = mcp_home / ".gemini/config/config.json"
+        agy_cfg.write_text('{"plugins":{"claude-mem":{"enabled":false}}}\n', encoding="utf-8")
+        assert sync("--antigravity-mcp", HOME=str(mcp_home), PATH=str(mcp_bin), MCPHUB_HOST="").returncode == 0
+        assert json.loads(mcp_cfg.read_text(encoding="utf-8"))["mcpServers"]["claude-mem"] == {
+            "command": str(node_bin), "args": [str(mem_script)],
+        }, "插件禁用时未回退全局 claude-mem"
+        agy_cfg.write_text('{"plugins":{"claude-mem":{"enabled":true}}}\n', encoding="utf-8")
         # 自定义 MCP（含全局与 T3 同名独立 MCP、stdio web 桥、自定义 claude-mem）与 npm .cmd shim 解析。
         cg_bin.unlink()
         cg_cmd = mcp_bin / "codegraph.cmd"

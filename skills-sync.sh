@@ -15,7 +15,7 @@
 #       无论是否装/选 Claude、Antigravity，都给 Claude(自定义 CLAUDE_CONFIG_DIR 尽力遵循)与
 #       Antigravity(~/.gemini/config/skills)建逐 Skill 链接；只做轻量发现，不装客户端、不写其他宿主专用配置。
 #       公共规则改为按宿主显式 `scripts/migrate-agents-tail.py --sync-host HOST`。
-#       AGENT_SKILLS_CLAUDE_ROLES=1 才在公共模式安装两个 Claude 审查代理。
+#       AGENT_SKILLS_CLAUDE_ROLES=1 才在公共模式安装三个 Claude 审查代理。
 # 源:与四个 setup 共用一棵本地源码树(默认受管 clone,见 acquire_source);
 #     AGENT_SKILLS_SOURCE 指向已有工作树时只读使用;分支/Fork 验收仍用 AGENT_SKILLS_REF / AGENT_SKILLS_REPO。
 set -euo pipefail
@@ -270,6 +270,36 @@ for g in $SYNC_GROUPS; do
   done
 done
 
+# deprecated: project-rules-setup 已并入 trust-pyramid/references/project-setup.md；
+# 仅在同步 base 组且本仓不再包含该目录时退役旧受管副本与镜像（备份后移除，保留他源副本）。
+case " $SYNC_GROUPS " in
+  *" base "*)
+    if [ ! -d "$SRC/base/project-rules-setup" ]; then
+      _retire_live="$LIVE/project-rules-setup"
+      for _mroot in "$claude_skills" "$agy_skills"; do
+        [ -n "$_mroot" ] || continue
+        _mpath="$_mroot/project-rules-setup"
+        if [ -L "$_mpath" ]; then
+          _mlink="$(readlink "$_mpath" 2>/dev/null || true)"
+          if { [ -e "$_retire_live" ] && [ "$_mpath" -ef "$_retire_live" ]; } \
+            || [ "$_mlink" = "$_retire_live" ] \
+            || [ "$_mlink" = "../../.agents/skills/project-rules-setup" ] \
+            || [ "$_mlink" = "../../../.agents/skills/project-rules-setup" ]; then
+            rm -f "$_mpath"; echo "retired link: $_mpath"
+          fi
+        elif [ -d "$_mpath" ] && [ -d "$_retire_live" ] && "${DIFF_RQ[@]}" "$_retire_live" "$_mpath" >/dev/null 2>&1; then
+          rm -rf "$_mpath"; echo "retired copy: $_mpath"
+        fi
+      done
+      if [ -d "$_retire_live" ] && [ ! -L "$_retire_live" ]; then
+        mkdir -p "$BACKUPS"
+        mv "$_retire_live" "$BACKUPS/retired-project-rules-setup-$TS"
+        echo "retired: $_retire_live -> $BACKUPS/retired-project-rules-setup-$TS"
+      fi
+    fi
+    ;;
+esac
+
 echo "== 本仓 skills 同步完成:装 $N_INST,更新 $N_UPD,保留 $N_KEEP,未变 $N_SAME =="
 
 MANAGED_CLAUDE_EXT=" "; MANAGED_AGY_EXT=" "
@@ -289,7 +319,7 @@ if [ "$CAN_LINK" != 1 ]; then
   done
 fi
 
-# Claude Code 的两类独立审查代理;有差异先备份再写,链接写入目标。
+# Claude Code 的三类独立审查代理;有差异先备份再写,链接写入目标。
 # 公共模式只在明确选择(AGENT_SKILLS_CLAUDE_ROLES=1)时写,不因发现目录触发。
 if [ "$COMMON" = 1 ]; then
   [ "$CLAUDE_ROLES" = 1 ] && claude_agents="$claude_home/agents" || claude_agents=""
@@ -298,11 +328,12 @@ elif [ -z "${AGENTS_TAIL_HOST:-}" ] && [ "$antigravity" != 1 ] && { [ -d "$HOME/
 else
   claude_agents=""
 fi
-for claude_role in consolidation-reviewer verification-reviewer; do
+for claude_role in consolidation-reviewer verification-reviewer unslop-reviewer; do
   [ -n "$claude_agents" ] || break
   case "$claude_role" in
     consolidation-reviewer) claude_skill=consolidator ;;
     verification-reviewer) claude_skill=verification ;;
+    unslop-reviewer) claude_skill=unslop-changes ;;
   esac
   claude_agent_src="$source_root/templates/claude/agents/$claude_role.md"
   claude_agent="$claude_agents/$claude_role.md"

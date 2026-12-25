@@ -370,7 +370,7 @@ def check_opencode_role_models():
     body = OC_MERGE.search((ROOT / "opencode-setup.sh").read_text(encoding="utf-8")).group(1)
     agents = json.loads((ROOT / "templates/opencode/opencode.json").read_text(encoding="utf-8"))["agents"]
     template = {"agents": agents}
-    expected = {"general": "codex-newapi/gpt-6.2-sol", "explore": "codex-newapi/gpt-6.1-terra"}
+    expected = {"general": "codex-newapi/gpt-6.3-astra", "explore": "codex-newapi/gpt-6.1-terra"}
     old = "anthropic-newapi/deepseek-flash"
     old_native = {"providerID": "anthropic-newapi", "model": "deepseek-flash"}
     with tempfile.TemporaryDirectory() as d:
@@ -389,6 +389,13 @@ def check_opencode_role_models():
             live["agents"][role]["model"] = old_native
         merged = run_oc_merge(body, tmp, live, "2", False, template)
         assert {role: merged["agents"][role]["model"] for role in expected} == expected, "V2 归一化后的旧默认未迁移"
+
+        # 旧默认 gpt-6.2-sol（含字符串与 V2 归一化对象形态）仅对 general 自动迁移到 gpt-6.3-astra；用户手动给 explore 设 gpt-6.2-sol 须保留
+        for sol_val in ("codex-newapi/gpt-6.2-sol", {"providerID": "codex-newapi", "model": "gpt-6.2-sol"}):
+            live_sol = {"agents": {"general": {"model": sol_val}, "explore": {"model": sol_val}}}
+            merged_sol = run_oc_merge(body, tmp, live_sol, "2", False, template)
+            assert merged_sol["agents"]["general"]["model"] == "codex-newapi/gpt-6.3-astra"
+            assert merged_sol["agents"]["explore"]["model"] == sol_val
 
         layer = tmp / "opencode.jsonc"
         for custom in (old + "#custom", {**old_native, "variant": "high"}):

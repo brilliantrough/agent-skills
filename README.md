@@ -67,7 +67,7 @@ bash setup.sh --hosts none                   # 只维护公共项
 可选宿主：`opencode`、`pi`、`dsh`、`codex`、`claude`、`antigravity`；单填 `all` 选中本平台支持的全部宿主（Windows 自动跳过仅支持 Linux／macOS 的 `dsh`），单填 `none` 只维护公共项。删掉某个名字只停止更新，不卸载。无人值守首次必须显式给名单；`-y` 沿用已有答案、缺项取各宿主默认值，可能包含客户端升级或停止共享记忆 worker 的操作。
 
 - **每台机器一次：**本次只取一次源码，并由统一入口先对选中的宿主或依赖项做一次 **Node >=24.15（fnm + Node 24）**、**Bun >=1.1.31（含 `bun:sqlite` 校验）** 与 **uv** 探测安装，再只同步一次选中的 Skill 组、外部 Skill 和公共模块。Claude 和 Antigravity 的逐 Skill 发现链接默认备好，不要求安装或勾选客户端。组内按现有策略更新，内容没变不重写，本机特化的 accel 仍缺才装。
-- **只对选中宿主：**OpenCode、Pi、DSH、Codex 运行各自原有安装器的专用部分，保留凭据合并和高风险操作选择（含旧版 `~/.local/share/pi-node` 从 Node 22 就地升级到 Node 24 的可选确认）。Claude Code 可加用户规则和两个 Reviewer；Antigravity 同步用户规则与基础 MCP（复用本机已有的 `web`、`codegraph`、`claude-mem` 检索端并桥接 T3 隔离目录）。每个完整宿主在自己的执行阶段前收集所缺参数。宿主升级、Release 检查仍遵循对应安装器，不承诺全程零下载。
+- **只对选中宿主：**OpenCode、Pi、DSH、Codex 运行各自原有安装器的专用部分，保留凭据合并和高风险操作选择（含旧版 `~/.local/share/pi-node` 从 Node 22 就地升级到 Node 24 的可选确认）。Claude Code 可加用户规则和三个 Reviewer；Antigravity 同步用户规则、基础 MCP（复用本机已有的 `web`、`codegraph` 并桥接 T3 隔离目录），并在本机已有 `claude-mem` runtime 与 Bun 时接入官方 Antigravity 原生插件（含 Hooks 与 MCP；否则回退到全局 `claude-mem` 检索端）。每个完整宿主在自己的执行阶段前收集所缺参数。宿主升级、Release 检查仍遵循对应安装器，不承诺全程零下载。
 - **记在哪里：**仍用 `${XDG_CONFIG_HOME:-~/.config}/agent-skills/preferences.conf`，`SHARED_HOSTS` 存宿主名单，沿用旧入口的 Skill 组偏好。新机器要有 Git、Bash、Python 3；外部设计依赖需 Node/npx，选 PPT 还需 Python 3.10+ 和 Node >=24.15。
 
 ### 单独运行某个宿主的安装器
@@ -115,7 +115,7 @@ bash -c "$(curl -fsSL --connect-timeout 8 -m 60 https://raw.githubusercontent.co
 没有单独的 setup，直接用上面的 `skills-sync.sh` 一行命令。检测到 `~/.claude` 时：
 
 - 在 `~/.claude/skills/<名>` 建指向 `~/.agents/skills/<名>` 的符号链接。Claude Code 不读 `~/.agents/skills`，但会跟随逐个 skill 的链接；Git Bash 没有真链接，退回复制。
-- 随 base 组把 `verification-reviewer` 与 `consolidation-reviewer` 写到 `~/.claude/agents/`，分别供独立功能复核和整理后审查。
+- 随 base 组把 `verification-reviewer`、`consolidation-reviewer` 与 `unslop-reviewer` 写到 `~/.claude/agents/`，分别供独立功能复核、整理后审查与会话级常驻去冗余审查。
 - 不安装 Magic Context 和 `later`。记忆用 `docs/` 下的 StrictDoc、claude-mem 官方插件（自行安装）和 Claude Code 自带的记忆；规范块里的 Pi／OpenCode 工具名在这里不存在，按块内说明改用自带能力。
 - 公共块写入用户级 `~/.claude/CLAUDE.md`。项目同时有 `CLAUDE.md`，或会话不直接加载 `AGENTS.md` 时，可在项目 `CLAUDE.md` 中写 `@AGENTS.md`，保留同一份项目规则。见 [Claude Code 项目指令](https://code.claude.com/docs/en/memory)。
 
@@ -127,7 +127,7 @@ bash -c "$(curl -fsSL --connect-timeout 8 -m 60 https://raw.githubusercontent.co
 
 `--antigravity` 在 `~/.gemini/config/skills/<名>` 建指向 `~/.agents/skills/<名>` 的符号链接（Git Bash 无真链接时回退为复制），同时兼容终端 `agy`、独立 Antigravity App／IDE 与 T3 Code 的隔离 Antigravity 目录。`base` 决定本次安装的组；共享目录里**所有已安装的 Skill**都会同步补齐链接。旧版写进 `~/.gemini/config/skills.json` 的无过滤重复条目会先备份再清理；用户自定义的清单条目、过滤条件或同名自建 Skill 原样保留。
 
-选择同步公共规则时，脚本把同一受管块写入 `~/.gemini/AGENTS.md`，保留文件其余正文（T3 Code 启动 Antigravity 会话时会自动桥接该文件）；`AGENTS_TAIL=0` 只接 Skill 与 MCP。同时脚本会按本机已就绪的 `MCPHUB_HOST`／Pi／OpenCode 配置、`codegraph` 与 `claude-mem` 运行时，将 `web`、`codegraph` 与 `claude-mem` 检索端合并写入 `~/.gemini/config/mcp_config.json`（沿用宿主默认懒加载以节省上下文，保留用户自定义项，不装 Antigravity Hooks），并将已存在的 T3 隔离目录 `~/.t3/userdata/providers/antigravity/*/config/mcp_config.json` 软链（Windows 为同步复制）到同一份配置。在 T3 中启用全局 MCP 后，后台标题生成等纯文本系统任务请在 T3 设置中改选其他 Provider 的轻量模型。项目根 `AGENTS.md` 由宿主直接读取，不用再抄一份 `GEMINI.md`。本机只有裸 `~/.gemini/` 不视为已安装 Antigravity。新开会话后，在 App／IDE 的 **Customizations**、CLI 的 `/skills` 与 `/mcp` 或 T3 Code 会话即可看到同一批规则、Skill 和 MCP。
+选择同步公共规则时，脚本把同一受管块写入 `~/.gemini/AGENTS.md`，保留文件其余正文（T3 Code 启动 Antigravity 会话时会自动桥接该文件）；`AGENTS_TAIL=0` 只接 Skill 与 MCP。使用统一入口 `setup.sh` 且本机已有 `claude-mem` runtime 与 Bun 时，会调用官方 `antigravity-cli install` 将 `claude-mem` 原生插件（含 Hooks 与 MCP）安装到 `~/.gemini/config/plugins/claude-mem/`（终端 `agy` 与 Orca Antigravity Chat 共用）。同时脚本会按本机已就绪的 `MCPHUB_HOST`／Pi／OpenCode 配置、`codegraph` 与 `claude-mem` 运行时，将基础 MCP 合并写入 `~/.gemini/config/mcp_config.json`（已启用官方 `claude-mem` 插件时不再重复写入全局 `claude-mem` 项，保留用户自定义项；未装或禁用插件时回退为全局 `claude-mem` 检索端），并将已存在的 T3 隔离目录 `~/.t3/userdata/providers/antigravity/*/config/mcp_config.json` 软链（Windows 为同步复制）到同一份配置（注：T3 隔离目录不自动桥接 `config/plugins/`，启用原生插件移除全局 `claude-mem` 后，T3 Antigravity 会话不再继承该 MCP）。在 T3 中启用全局 MCP 后，后台标题生成等纯文本系统任务请在 T3 设置中改选其他 Provider 的轻量模型。项目根 `AGENTS.md` 由宿主直接读取，不用再抄一份 `GEMINI.md`。本机只有裸 `~/.gemini/` 不视为已安装 Antigravity。新开会话后，在 App／IDE 的 **Customizations**、CLI 的 `/skills` 与 `/mcp`、Orca Antigravity Chat 或 T3 Code 会话即可看到同一批规则、Skill 和 MCP。
 
 Antigravity 的[规则文件](https://antigravity.google/docs/rules)有 24,000 字节的单文件上限，过长会截断；关键项目要求放在文件开头。另见 [Skill](https://antigravity.google/docs/skills) 和[自定义目录与发现顺序](https://antigravity.google/docs/customization-discovery)。
 
@@ -230,17 +230,17 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 
 ### 功能 Verification 与整理审查
 
-开发默认**标准档**（这是默认选择，不是所有任务的强制门槛）：实现后用 `unslop-changes` 清理本次代码、注释和文字，再运行适用的静态检查与真实路径，加载 `verification` 并由 `verification-reviewer` 独立复核最终版本。需要轻快推进时，随时一句“这次用轻量档／简单来”即可切到**轻量档**：低风险任务（包括小新功能与小改动）由主 Agent 直接实现并跑最小真实路径即可，免去单独 Unslop、独立 Reviewer 与多轮流程，减轻小任务的心理负担。项目强制要求、跨模块共享接口、高风险、发布和证据存疑仍须独立复核；例如不可信路径的穿越／符号链接越界修复，即使只改一个文件也须复核。只读调查、规划或纯文字写作不启动开发质量流程。
+开发默认**标准档**（这是默认选择，不是所有任务的强制门槛）：实现后用 `unslop-changes` 委派会话级常驻只读 `unslop-reviewer` 审查本次增量 diff 并由主 Agent 落盘清理，再运行适用的静态检查与真实路径，加载 `verification` 并由 `verification-reviewer` 独立复核最终版本。需要轻快推进时，随时一句“这次用轻量档／简单来”即可切到**轻量档**：低风险任务（包括小新功能与小改动）由主 Agent 直接实现并跑最小真实路径即可，免去单独 Unslop、独立 Reviewer 与多轮流程，减轻小任务的心理负担。项目强制要求、跨模块共享接口、高风险、发布和证据存疑仍须独立复核；例如不可信路径的穿越／符号链接越界修复，即使只改一个文件也须复核。只读调查、规划或纯文字写作不启动开发质量流程。
 
-新功能验证后，主 Agent 把最小可执行条目接入项目现有测试／检查入口，不另建平行清单。Reviewer 先看当前功能，再快查相关旧条目；未运行项如实披露。适用的验收条件、命令、fixture 和平台以项目资料为准。Reviewer 的仓库只读是行为合同，不是文件系统沙箱；需要硬隔离时使用宿主沙箱或容器。显式使用 `consolidator` 整理时，才由 `consolidation-reviewer` 检查整理结果；两种 Reviewer 都不代替 lint、真实宿主或用户最终验收。
+新功能验证后，主 Agent 把最小可执行条目接入项目现有测试／检查入口，不另建平行清单。Reviewer 先看当前功能，再快查相关旧条目；未运行项如实披露。适用的验收条件、命令、fixture 和平台以项目资料为准。Reviewer 的仓库只读是行为合同，不是文件系统沙箱；需要硬隔离时使用宿主沙箱或容器。显式使用 `consolidator` 整理时，才由 `consolidation-reviewer` 检查整理结果；三类 Reviewer 都不代替 lint、真实宿主或用户最终验收。
 
-- `skills/base/verification/` 提供档位、风险触发与功能交接合同，`references/reviewer.md` 是唯一功能审查规范；`skills/base/consolidator/` 继续维护整理审查规范。
+- `skills/base/verification/` 提供档位、风险触发与功能交接合同，`references/reviewer.md` 是唯一功能审查规范；`skills/base/consolidator/` 继续维护整理审查规范；`skills/base/unslop-changes/` 提供会话级常驻 `unslop-reviewer` 规范（`references/reviewer.md`，支持读取项目级 `.agents/unslop.md` 补充规则）。
 - 条目由 Agent 自己从真实入口生成，不要求用户逐次口述：先认定用户可见表面、启动方式和可编程驱动手段，再把一个关键行为接入项目现有登记位置，未实跑过的不算条目。条目会腐化，系统复查时按「源码一遍 → 实跑一遍 → 文档漂移／harness 缺口／产品缺陷三分」处理；产品缺陷记录给用户，不得改登记掩盖；无法到达的条目标 `verified-unreachable` 并写明缺的前置条件。
-- Pi：由 setup 安装两份 Markdown 角色定义；子代理由主流 `pi-subagents` 提供，已停更的旧子代理插件由 setup 自动卸载并迁移角色定义。
-- OpenCode：完整 setup 配置原生 `agents.verification-reviewer` 与 `agents.consolidation-reviewer`；仅 `--plugins-only` 不更新代理配置。
-- Codex ≥0.158.0：setup 安装两份原生 TOML 角色。官方明确自定义 agent 文件中的 `sandbox_mode`、`model_provider` 等字段不覆盖父会话，因此两份角色都不写 `sandbox_mode`；仓库禁写、临时目录和禁联网是行为合同，不冒充独立文件系统沙箱。
-- DSH：原生 presets 加 `verification_review`／`consolidation_review` 委派工具；沿用 spawn，不新增执行器。
-- Claude Code：`skills-sync.sh` 随 base 组安装两份 `~/.claude/agents/` 定义；模型继承主会话，权限由提示词和工具清单约束。
+- Pi：由 setup 安装三份 Markdown 审查角色定义（`verification-reviewer`、`consolidation-reviewer`、`unslop-reviewer`）；子代理由主流 `pi-subagents` 提供，已停更的旧子代理插件由 setup 自动卸载并迁移角色定义。
+- OpenCode：完整 setup 配置原生 `agents.verification-reviewer`、`agents.consolidation-reviewer` 与 `agents.unslop-reviewer`；仅 `--plugins-only` 不更新代理配置。
+- Codex ≥0.158.0：setup 安装三份原生 TOML 角色。官方明确自定义 agent 文件中的 `sandbox_mode`、`model_provider` 等字段不覆盖父会话，因此三份角色都不写 `sandbox_mode`；仓库禁写、临时目录和禁联网是行为合同，不冒充独立文件系统沙箱。
+- DSH：原生 presets 加 `verification_review`／`consolidation_review`／`unslop_review` 委派工具；沿用 spawn，不新增执行器。
+- Claude Code：`skills-sync.sh` 随 base 组安装三份 `~/.claude/agents/` 定义；模型继承主会话，权限由提示词和工具清单约束。
 - 审查角色来自本仓 `templates/`。Pi、Codex、Claude Code 的角色文件有变化先备份；OpenCode 完整 setup 经确认刷新 Reviewer 模型／档位，保留本机提示词和权限。只装 skill 不等于已经注册子代理。
 
 本仓额外提供项目特化的漏装检查。默认只读并对漏装返回非零；`--apply` 才调用对应现有 setup，Reviewer 本身不修改 live：
@@ -251,16 +251,16 @@ bash scripts/verify-subagents.sh --apply          # 各 setup 仍在开头集中
 bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与共享 worker 副作用
 ```
 
-以下审查角色配置使用 **GPT 6.2 Sol + max**，不设主会话的模型默认值：
+以下三类审查角色配置统一使用 **GPT 6.3 Astra + high**，不设主会话的模型默认值：
 
 | 宿主 | 模型与思考强度的配置位置／字段 |
 | --- | --- |
-| Pi | `pi/agents/{verification,consolidation}-reviewer.md`：`model: codex-newapi/gpt-6.2-sol`、`effort: max` |
-| OpenCode V2 | `opencode/opencode.json`：`agents.<角色>.model = "codex-newapi/gpt-6.2-sol#max"`，选择模型目录中 `reasoningEffort: "max"` 的 variant |
-| DSH | `dsh/cordis.patch.json` 的 `tool-{verification,consolidation}-review.config.agentOptions`：`provider: "codex-newapi"`、`model: "gpt-6.2-sol"`、`reasoningEffort: "max"` |
-| Codex | `codex/agents/{verification,consolidation}-reviewer.toml`：`model = "gpt-6.2-sol"`、`model_reasoning_effort = "max"`；provider 沿用父会话，不能在角色中单独切换 |
+| Pi | `pi/agents/{verification,consolidation,unslop}-reviewer.md`：`model: codex-newapi/gpt-6.3-astra`、`thinking: high` |
+| OpenCode V2 | `opencode/opencode.json`：`agents.<角色>.model = "codex-newapi/gpt-6.3-astra#high"`，选择模型目录中 `reasoningEffort: "high"` 的 variant |
+| DSH | `dsh/cordis.patch.json` 的 `tool-{verification,consolidation,unslop}-review.config.agentOptions`：`provider: "codex-newapi"`、`model: "gpt-6.3-astra"`、`reasoningEffort: "high"` |
+| Codex | `codex/agents/{verification,consolidation,unslop}-reviewer.toml`：`model = "gpt-6.3-astra"`、`model_reasoning_effort = "high"`；provider 沿用父会话，不能在角色中单独切换 |
 
-上述路径均相对本仓 `templates/`。Pi 同名 `model_profiles` 或项目角色可覆盖全局定义，更新后在 Pi 里用 `/subagents` 核对；DSH 的固定选择属于专用委派入口，不是 preset 的全局模型锁。`max` 不是 `xhigh` 的别名；还需所选模型目录和服务端支持该值，配置解析成功不等于网关已接受。
+上述路径均相对本仓 `templates/`。Pi 同名 `model_profiles` 或项目角色可覆盖全局定义，更新后在 Pi 里用 `/subagents` 核对；DSH 的固定选择属于专用委派入口，不是 preset 的全局模型锁。还需所选模型目录和服务端支持该档位，配置解析成功不等于网关已接受。
 
 ### 任务工作流（自制）
 
@@ -270,11 +270,11 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 |---|---|---|
 | `goal-first` | 研究、开发和计划的主线约束 | 保持交付、当前未知、下一步和收口条件；不因意外发现静默扩展范围 |
 | [`problem-framing`](skills/base/problem-framing/SKILL.md) | 同类补丁反复出现，或设计、实验该回答什么还没说清 | 辨认问题结构，借用成熟解法，用一个反例确定验收或区分解释的证据 |
-| [`trust-pyramid`](skills/base/trust-pyramid/SKILL.md) | 日常开发、重构与审查的工程质量约束 | 五层原则＋六类条件化规则配方＋工具映射；按项目选择并落实 |
-| [`project-rules-setup`](skills/base/project-rules-setup/SKILL.md) | 建立项目专属的工程规则、架构边界与静态检查文件组织 | 取证后把约束落到 Codebase、Static Analysis、Verification、Prose 与 Human Review；复用项目结构 |
+| [`trust-pyramid`](skills/base/trust-pyramid/SKILL.md) | 工程质量防线与项目级规则建基（含 `references/project-setup.md`） | 五层防线＋六类配方（去冗余与守卫唯一判据源）＋项目长期边界与静态检查文件组织＋按需接入 pstack |
 | [`verification`](skills/base/verification/SKILL.md) | 标准档与强制复核任务的功能验收 | 主 Agent 验证后由 Reviewer 复核当前功能并快查相关旧条目；新功能接入最小回归 |
 | [`verification-setup`](skills/base/verification-setup/SKILL.md) | 开启工程／科研任务或补齐反馈体系前 | 默认标准档先剖析任务→对齐统一的 Verification／Evaluation 蓝图待确认→校准尺子并反推规划；小任务支持轻量一步法或跳过 |
-| [`unslop-changes`](skills/base/unslop-changes/SKILL.md) | 本次改动的代码、注释和文字去冗余 | 标准档自动执行；保留真实保护、必要证据和已有用户工作，不做全仓整理 |
+| [`unslop-changes`](skills/base/unslop-changes/SKILL.md) | 本次改动的代码、注释和文字去冗余 | 标准档自动委派会话级常驻 `unslop-reviewer` 审查增量 diff 并由主 Agent 落盘；保留真实保护、必要证据和已有用户工作，不做全仓整理 |
+| [`codebase-taste`](skills/base/codebase-taste/SKILL.md) | 阶段性仓库／模块架构优雅度只读审计与重构提案 | 不进日常自动流程，由用户手动触发；审视目录编排、命名、接口归属与模块拆分，出提案拍板后交 `consolidator` 或重构实施 |
 | [`deepseek-efficiency`](skills/base/deepseek-efficiency/SKILL.md) | 显式调用时优化 DeepSeek 的文件读取 | 原生搜索与读取、独立调用同轮发出；配合当前任务工作流，不限制正常 Shell 命令 |
 | `quick-do` | 行为明确的小改动 | 当前会话实现；标准档可在末尾独立复核，不 grilling、不写计划 |
 | `steady-do` | 日常功能、插件、扩展；长程或无人值守运行 | 当前会话澄清、实现、验证；已有计划且用户要求执行时直接按计划做；明确要求“做到完成”时用可判定谓词＋原生唤醒＋`decisions.tsv` 逐轮推进 |
@@ -305,9 +305,9 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 
 使用 DeepSeek 时可说“用 deepseek-efficiency，帮我检查这个项目的配置加载流程”。它适用于主 Agent，也可用于子 Agent；只有显式要求才加载，不因模型名自动启用。
 
-`goal-first` 在代码任务中引导加载 `trust-pyramid`；`steady-do`、`consolidator`、`writing-skill` 在修重复问题或固化规则时指向它。原型包含[五层原则](skills/base/trust-pyramid/SKILL.md)、[六类质量规则配方](skills/base/trust-pyramid/references/quality-recipes.md)和[工具映射／检查示例](skills/base/trust-pyramid/references/static-checks.md)：注释与补丁、依赖边界、API 与状态、重复维护、副作用与错误、工作区与产物。每类给出适用条件、好坏示例、检查方式和例外；项目选择后将具体 API、目录和检查写回自身配置。Verification 可由 Agent 或项目自动执行，按任务授权、成本与副作用确定范围，不要求人逐次触发。
+`goal-first` 在代码任务中引导加载 `trust-pyramid`；`steady-do`、`consolidator`、`writing-skill` 在修重复问题或固化规则时指向它。原型包含[五层原则](skills/base/trust-pyramid/SKILL.md)、[项目工程规则建基](skills/base/trust-pyramid/references/project-setup.md)、[六类质量规则配方](skills/base/trust-pyramid/references/quality-recipes.md)和[工具映射／检查示例](skills/base/trust-pyramid/references/static-checks.md)：注释与补丁、依赖边界、API 与状态、重复维护、副作用与错误、工作区与产物。每类给出适用条件、好坏示例、检查方式和例外；项目选择后将具体 API、目录和检查写回自身配置。Verification 可由 Agent 或项目自动执行，按任务授权、成本与副作用确定范围，不要求人逐次触发。
 
-试用项目级规则时可以说：“用 project-rules-setup，为这个项目确认模块所有权、兼容和隔离边界，并规定自定义静态检查的文件位置与回归入口。”单项质量约束可说：“用 trust-pyramid，为这个项目选出适用的质量规则，并落实当前最重要的一项。”仅想讨论则说明“先设计，不修改”。安装 skill 不自动启用所有规则或证明项目质量；首次试用重点反馈是否触发、误报／漏报以及维护负担，通用修正回流 skill。套件仓库自己的规则落在 `scripts/check.sh`：第 5 节检查本地取源、入口资产闭包与大输出退役，第 6–8 节检查 skill 的链接与锚点、frontmatter 与体量、README 索引与互引、shell 脚本头和共用函数一致性，报错自带改法。完整离线行为回归统一运行 `bash scripts/check.sh --with-tests`，准入与证据边界见 [`tests/README.md`](tests/README.md)。
+试用项目级建规时可以说：“用 trust-pyramid 做项目规则建基，为这个项目确认模块所有权、兼容和隔离边界，并规定自定义静态检查的文件位置与回归入口。”单项质量约束可说：“用 trust-pyramid，为这个项目选出适用的质量规则，并落实当前最重要的一项。”仅想讨论则说明“先设计，不修改”。安装 skill 不自动启用所有规则或证明项目质量；首次试用重点反馈是否触发、误报／漏报以及维护负担，通用修正回流 skill。套件仓库自己的规则落在 `scripts/check.sh`：第 5 节检查本地取源、入口资产闭包与大输出退役，第 6–8 节检查 skill 的链接与锚点、frontmatter 与体量、README 索引与互引、shell 脚本头和共用函数一致性，报错自带改法。完整离线行为回归统一运行 `bash scripts/check.sh --with-tests`，准入与证据边界见 [`tests/README.md`](tests/README.md)。
 
 ### 个人领域知识（自制）
 
@@ -693,7 +693,7 @@ skills 重跑套件同步器即可；共享目录的更新也影响 OpenCode。c
 **自动命名**
 
 - `pi-autoname@0.6.8`；配置 `~/.pi/agent/pi-autoname.json`
-- 任务结束后用 `codex-newapi/gpt-6.2-sol` 命名；冷却 1440 分钟，尊重手工名称；`/autoname` 手动触发
+- 任务结束后用 `codex-newapi/gpt-6.3-astra` 命名；冷却 1440 分钟，尊重手工名称；`/autoname` 手动触发
 - 最近对话片段发送给命名模型；失败回退当前会话模型 / 文本提取
 - 配置路径固定 `~/.pi/agent`；自定义 `PI_CODING_AGENT_DIR` 时跳过
 
@@ -1185,7 +1185,7 @@ npm 缺失包在 OpenCode 启动时自动安装；已有包不会因重启自动
 
 客户端不分组：实体直落 `~/.agents/skills/<名>`；统一入口公共模式为 Claude Code 和 Antigravity 准备轻量发现入口，单宿主同步按已有 Claude 目录维护其入口。选组只决定本次安装／更新；不选不会卸载已安装的 skill。
 
-选中 OpenCode、Pi 且同意写配置时，统一入口更新两个原生角色的默认模型：`general` 用 `codex-newapi/gpt-6.2-sol`，`explore` 用 `codex-newapi/gpt-6.1-terra`。OpenCode 只迁移这两个角色的旧默认模型值；Pi 只迁移与旧套件定义一致的角色文件。其它本机选择、项目级覆盖和主会话模型不由这项迁移改动。`--hosts none` 只同步公共项，`--plugins-only` 不更新角色。
+选中 OpenCode、Pi 且同意写配置时，统一入口更新两个原生角色的默认模型：`general` 用 `codex-newapi/gpt-6.3-astra`，`explore` 用 `codex-newapi/gpt-6.1-terra`。OpenCode 只迁移这两个角色的旧默认模型值；Pi 只迁移与旧套件定义一致的角色文件。其它本机选择、项目级覆盖和主会话模型不由这项迁移改动。`--hosts none` 只同步公共项，`--plugins-only` 不更新角色。
 
 第三方由共用同步器末尾的 `skills-external.sh` 处理：按 `--profile core|full` 或 `SKILLS_EXTERNAL=core|full|skip`（兼容旧值 `install`→`core`）处理设计依赖（默认 `core` 6 个；`--uninstall` 清理，`ui-ux-pro-max` 已移出默认且不自动更新），装好 `impeccable` 后写 `~/.impeccable/config.json` 关闭匿名遥测；选中 `ppt` 仍补装 `hugohe3/ppt-master`，再按锁表更新已登记第三方。同时排除本仓来源、已合并的 `redesign-existing-projects` 与 `skills/{base,research,accel,kb,ppt}` 下的名字，避免本仓 skill 误交给 npx 更新。Dashi 与 Light-Science 两个精选入口沿用固定基线，不参加套件通用更新；Light-Science 由可选模块或其底层脚本单独补装。
 

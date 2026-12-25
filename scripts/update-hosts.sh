@@ -160,6 +160,29 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
         python3 "$root/scripts/migrate-agents-tail.py" --base-mcp claude
         continue
       fi
+      # 本机已有 claude-mem runtime 与 bun 时，接入官方 Antigravity 原生插件（含 hooks 与 MCP，不重启共享 worker）。
+      claude_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+      case "$claude_dir" in "~/"*) claude_dir="$HOME/${claude_dir#\~/}" ;; esac
+      mem_cli="$claude_dir/plugins/marketplaces/thedotmack/dist/npx-cli/index.js"
+      mem_worker="$claude_dir/plugins/marketplaces/thedotmack/plugin/scripts/worker-service.cjs"
+      mem_mcp="$claude_dir/plugins/marketplaces/thedotmack/plugin/scripts/mcp-server.cjs"
+      bun_dir="${BUN_INSTALL:-$HOME/.bun}"
+      case "$bun_dir" in "~/"*) bun_dir="$HOME/${bun_dir#\~/}" ;; esac
+      if [ "${AGENT_SKILLS_NO_CONFIG_WRITE:-0}" != 1 ] && [ -f "$mem_cli" ] && [ -f "$mem_worker" ] && [ -f "$mem_mcp" ] \
+        && grep -q 'antigravity-cli' "$mem_cli" 2>/dev/null \
+        && command -v node >/dev/null 2>&1 && { command -v bun >/dev/null 2>&1 || [ -x "$bun_dir/bin/bun$BIN_EXT" ]; }; then
+        node_exec="$(node -p 'process.execPath' 2>/dev/null | tr -d '\r' || true)"
+        if [ -n "$node_exec" ]; then
+          python3 "$root/scripts/migrate-agents-tail.py" --antigravity-claude-mem-prep "$node_exec"
+        fi
+        mem_env=()
+        if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
+          mem_claude_dir="$claude_dir"
+          if [ "$IS_WIN" = 1 ] && command -v cygpath >/dev/null 2>&1; then mem_claude_dir="$(cygpath -m "$mem_claude_dir")"; fi
+          mem_env=("CLAUDE_CONFIG_DIR=$mem_claude_dir")
+        fi
+        env ${mem_env[@]+"${mem_env[@]}"} node "$mem_cli" antigravity-cli install
+      fi
       # 选装共享调度时由模块在部署成功后一次合并基础项与收件工具。
       case ",$shared_modules," in
         *,agent-runtime,*) ;;

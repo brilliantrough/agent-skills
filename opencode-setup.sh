@@ -1646,13 +1646,24 @@ if sys.argv[7] != '1' or 'compaction' in live:
 tpl.pop('plugins', None)  # 插件登记由 deploy.py 管理。
 
 merged = deep_merge(tpl, live)
-for role in ('consolidation-reviewer', 'verification-reviewer'):
+for role in ('consolidation-reviewer', 'verification-reviewer', 'unslop-reviewer'):
     reviewer = (tpl.get('agents') or {}).get(role, {})
     if 'model' in reviewer:
         merged['agents'][role]['model'] = reviewer['model']
-# deprecated: 仅迁移 general/explore 的旧套件默认；本机自选模型优先。
-legacy_models = ('anthropic-newapi/deepseek-flash', {'providerID': 'anthropic-newapi', 'model': 'deepseek-flash'})
-for role in ('general', 'explore'):
+# deprecated: 仅迁移 general/explore 各自的旧套件默认；本机自选模型优先。
+legacy_models_by_role = {
+    'explore': (
+        'anthropic-newapi/deepseek-flash',
+        {'providerID': 'anthropic-newapi', 'model': 'deepseek-flash'},
+    ),
+    'general': (
+        'anthropic-newapi/deepseek-flash',
+        {'providerID': 'anthropic-newapi', 'model': 'deepseek-flash'},
+        'codex-newapi/gpt-6.2-sol',
+        {'providerID': 'codex-newapi', 'model': 'gpt-6.2-sol'},
+    ),
+}
+for role, legacy_models in legacy_models_by_role.items():
     default = (tpl.get('agents') or {}).get(role, {}).get('model')
     agent = (merged.get('agents') or {}).get(role, {})
     if default and agent.get('model') in legacy_models:

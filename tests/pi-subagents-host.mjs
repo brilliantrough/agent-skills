@@ -3,9 +3,9 @@
  * 隔离 Pi 宿主上的 pi-subagents 真实路径（不联网、不发模型请求）：
  * - 需要显式 PI_HOST_DIR 指向隔离复制出来的宿主目录（含 @earendil-works/pi-coding-agent，或该包本身），
  *   PI_SUBAGENTS_PKG_DIR 指向已装好依赖的 pi-subagents 包目录；缺任一则 SKIP
- * - 临时 PI_CODING_AGENT_DIR 只登记该包、套件四个角色模板和一个不可达的 provider
+ * - 临时 PI_CODING_AGENT_DIR 只登记该包、套件五个角色模板和一个不可达的 provider
  * - 覆盖：RPC 模式加载无 extension_error；/subagents 系列命令已注册；
- *         `/subagents` 的角色选择器列出四个用户角色，reviewer 的模型带 `:max` 档位；进程正常退出
+ *         `/subagents` 的角色选择器列出五个用户角色，三个 reviewer 的 thinking 为 high；进程正常退出
  */
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -31,7 +31,7 @@ const agentDir = mkdtempSync(join(tmpdir(), "pi-subagents-host-"));
 const cwd = join(agentDir, "cwd");
 mkdirSync(join(agentDir, "agents"), { recursive: true });
 mkdirSync(cwd, { recursive: true });
-for (const role of ["explore", "general", "consolidation-reviewer", "verification-reviewer"]) {
+for (const role of ["explore", "general", "consolidation-reviewer", "verification-reviewer", "unslop-reviewer"]) {
   copyFileSync(join(root, "templates/pi/agents", `${role}.md`), join(agentDir, "agents", `${role}.md`));
 }
 writeFileSync(
@@ -124,9 +124,10 @@ try {
   check("/subagents 弹出角色选择器", Boolean(select), JSON.stringify(records.filter((r) => r.type.startsWith("extension")).slice(-2)).slice(0, 300));
   for (const [role, model] of [
     ["explore", "codex-newapi/gpt-6.1-terra"],
-    ["general", "codex-newapi/gpt-6.2-sol"],
-    ["consolidation-reviewer", "codex-newapi/gpt-6.2-sol"],
+    ["general", "codex-newapi/gpt-6.3-astra"],
+    ["consolidation-reviewer", "codex-newapi/gpt-6.3-astra"],
     ["verification-reviewer", "codex-newapi/gpt-6.3-astra"],
+    ["unslop-reviewer", "codex-newapi/gpt-6.3-astra"],
   ]) {
     const option = options.find((o) => o.startsWith(`${role} [user]`));
     check(`角色 ${role} 被发现，模型 ${model}`, option?.includes(`· ${model} —`) ?? false, option ?? "未列出");
@@ -153,9 +154,13 @@ try {
       });
     }
   }
-  const roles = ["explore", "general", "consolidation-reviewer", "verification-reviewer"];
-  check("四个用户角色来自本机角色文件", roles.every((r) => blocks.get(r)?.source === "user agent config"), JSON.stringify([...blocks]));
-  check("reviewer 的 thinking 符合模板", blocks.get("consolidation-reviewer")?.thinking === "max" && blocks.get("verification-reviewer")?.thinking === "high", JSON.stringify([...blocks]));
+  const roles = ["explore", "general", "consolidation-reviewer", "verification-reviewer", "unslop-reviewer"];
+  check("五个用户角色来自本机角色文件", roles.every((r) => blocks.get(r)?.source === "user agent config"), JSON.stringify([...blocks]));
+  check("reviewer 的 thinking 符合模板",
+    blocks.get("consolidation-reviewer")?.thinking === "high" &&
+    blocks.get("verification-reviewer")?.thinking === "high" &&
+    blocks.get("unslop-reviewer")?.thinking === "high",
+    JSON.stringify([...blocks]));
   check("verification-reviewer 的模型为 gpt-6.3-astra", blocks.get("verification-reviewer")?.model?.startsWith("codex-newapi/gpt-6.3-astra") ?? false, blocks.get("verification-reviewer")?.model);
 
   child.stdin.end();

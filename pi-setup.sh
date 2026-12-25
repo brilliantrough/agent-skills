@@ -32,7 +32,7 @@
 #      旧 adapter 配置先预览,确认后备份迁移;~/.agents/mcp.json 不修改
 #      以及共用配置 ~/.claude-mem/settings.json、~/.config/cortexkit/magic-context.jsonc(含 historian.pi/dreamer.pi)
 #   5. claude-mem 官方 runtime 与宿主入口同步——Pi/OpenCode 分别由官方安装器部署，settings 保留本机值
-#   6. pi-subagents 异步进度默认折叠（保留自定义），subagent 定义 ~/.pi/agent/agents/{explore,general,consolidation-reviewer,verification-reviewer}.md
+#   6. pi-subagents 异步进度默认折叠（保留自定义），subagent 定义 ~/.pi/agent/agents/{explore,general,consolidation-reviewer,verification-reviewer,unslop-reviewer}.md
 #   7. skills:本仓 base/kb 刷新(漂移先备份)、accel 缺才装；补装外部设计依赖、更新第三方;pi 原生读 ~/.agents/skills
 #   8. strictdoc 由 modules/strictdoc 装(.sdoc 校验依赖;uv 的安装/自升级/镜像见 1.3)
 #
@@ -1717,16 +1717,16 @@ deploy_staged_file() {
 import re, sys
 from pathlib import Path
 new, live = (Path(path).read_bytes().replace(b'\r\n', b'\n') for path in sys.argv[1:3])
-previous, legacy_path = sys.argv[3], sys.argv[4]
-def with_model(text):
-    return re.sub(rb'^model: .*$', b'model: ' + previous.encode(), text, count=1, flags=re.M) if previous else None
+previous_models = [p for p in sys.argv[3].split(',') if p]
+legacy_path = sys.argv[4]
+def with_model(text, model):
+    return re.sub(rb'^model: .*$', b'model: ' + model.encode(), text, count=1, flags=re.M)
 known = [new]
 if legacy_path:
     legacy = Path(legacy_path).read_bytes().replace(b'\r\n', b'\n')
-    known += [legacy, with_model(legacy)]
-if previous:
-    known.append(with_model(new))
-known = [text for text in known if text is not None]
+    known.append(legacy)
+    known.extend(with_model(legacy, m) for m in previous_models)
+known.extend(with_model(new, m) for m in previous_models)
 print('unchanged' if live == new else 'migrate' if live in known else '保留本机自定义')
 PY
 )"
@@ -2517,7 +2517,7 @@ if [ "$PI_OK" -eq 1 ]; then
       fi
       # 只迁移套件旧模型与旧插件 frontmatter，保留本机定制的角色定义。
       deploy_staged_file "$role_stage/explore.md" "$AGENT_DIR/agents/explore.md" "explore 子代理" codex-newapi/gpt-6-astra "$legacy_sed"
-      deploy_staged_file "$role_stage/general.md" "$AGENT_DIR/agents/general.md" "general 子代理" codex-newapi/gpt-6-astra "$legacy_sed"
+      deploy_staged_file "$role_stage/general.md" "$AGENT_DIR/agents/general.md" "general 子代理" codex-newapi/gpt-6-astra,codex-newapi/gpt-6.2-sol "$legacy_sed"
     )
     if [ "${subagents_new_active:-0}" = 1 ]; then
       merge_cfg "$RAW/pi/subagent.json" "$AGENT_DIR/extensions/subagent/config.json" subagent
@@ -2529,6 +2529,7 @@ if [ "$PI_OK" -eq 1 ]; then
   else
     deploy_file "$RAW/pi/agents/consolidation-reviewer.md" "$AGENT_DIR/agents/consolidation-reviewer.md" "整理审查子代理" || true
     deploy_file "$RAW/pi/agents/verification-reviewer.md" "$AGENT_DIR/agents/verification-reviewer.md" "功能复核子代理" || true
+    deploy_file "$RAW/pi/agents/unslop-reviewer.md" "$AGENT_DIR/agents/unslop-reviewer.md" "常驻 Unslop 审查子代理" || true
   fi
 fi
 

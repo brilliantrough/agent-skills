@@ -74,7 +74,7 @@ def model_parts(value):
         model, _, variant = model.partition("#")
         return provider, model, variant or None
     return value.get("providerID"), value.get("model"), value.get("variant")
-for role in ("consolidation-reviewer", "verification-reviewer"):
+for role in ("consolidation-reviewer", "verification-reviewer", "unslop-reviewer"):
     assert model_parts(merged["agents"][role]["model"]) == model_parts(tpl["agents"][role]["model"]), role
 verification = merged["agents"]["verification-reviewer"]
 rules = {(r["action"], r["effect"]) for r in verification["permissions"]}
@@ -82,10 +82,10 @@ assert ("shell", "allow") in rules and ("edit", "deny") in rules and ("subagent"
 for role, old in original.get("agents", {}).items():
     if "system" in old:
         assert merged["agents"][role]["system"] == old["system"], role
-    if role not in ("consolidation-reviewer", "verification-reviewer") and "model" in old:
+    if role not in ("consolidation-reviewer", "verification-reviewer", "unslop-reviewer") and "model" in old:
         assert model_parts(merged["agents"][role]["model"]) == model_parts(old["model"]), role
 PY
-  then check ok "两种 Reviewer 模型随模板，Verification 可执行，本地提示与其它角色保留"
+  then check ok "三种 Reviewer 模型随模板，Verification 可执行，本地提示与其它角色保留"
   else check fail "Reviewer 合并破坏模型、执行权限或本地角色字段"; fi
   case "$out" in *"OpenCode 当前允许自动更新"*) check fail "配置合并阶段恢复询问(输出: $out)" ;; *) check ok "合并只消费前置计划，没有晚问" ;; esac
   if [ "$mode" = symlink ]; then
@@ -108,4 +108,4 @@ run_case "D v1 遗留 autoupdate:false" plain '{"$schema":"x","autoupdate":false
 run_case "E v2 配置含本地 Reviewer 提示与自定义角色" plain '{"$schema":"x","permission":{"*":"allow"},"agents":{"verification-reviewer":{"model":"local/old","system":"local-system"},"custom":{"model":"custom/m","system":"keep"}}}' 2 update disable 0
 
 if [ "$fails" -ne 0 ]; then echo "FAIL: $fails 项"; exit 1; fi
-echo "PASS: opencode.json 合并的 shell 层(迁移/前置档位/写穿链接/双 Reviewer)"
+echo "PASS: opencode.json 合并的 shell 层(迁移/前置档位/写穿链接/三 Reviewer)"

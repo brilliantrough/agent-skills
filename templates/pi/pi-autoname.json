@@ -1,6 +1,6 @@
 {
   "enabled": true,
-  "model": "codex-newapi/gpt-6.2-sol",
+  "model": "codex-newapi/gpt-6.3-astra",
   "fallbackModels": [],
   "cooldownMinutes": 1440,
   "respectManualName": true,

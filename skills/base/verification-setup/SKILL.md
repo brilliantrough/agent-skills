@@ -9,9 +9,8 @@ description: "在开启工程开发或科研课题前，先剖析问题、与用
 
 在面向 Agent 的工作流里，Verification（确定性正反例）与 Evaluation（定量指标、对比基线与质量判据）处于**同一层级**，按任务性质并用。**完整流程是默认标准档，不是所有任务的必经门槛**；小任务随时走轻量做法或直接跳过。
 
-- 项目长期架构、兼容、模块边界与静态检查组织规则：[`project-rules-setup`](../project-rules-setup/SKILL.md)
+- 项目长期架构、兼容、模块边界与静态检查组织规则：[`trust-pyramid`](../trust-pyramid/SKILL.md)（见 `references/project-setup.md`）
 - 日常单次改动的增量回归与独立复核：[`verification`](../verification/SKILL.md)
-- 单项质量规则与检查配方：[`trust-pyramid`](../trust-pyramid/SKILL.md)
 
 ## 先判轻重：跳过还是走轻量版
 

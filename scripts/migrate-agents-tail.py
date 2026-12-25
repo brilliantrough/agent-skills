@@ -316,6 +316,49 @@ def is_managed_claude_mem(entry):
     )
 
 
+def antigravity_claude_mem_plugin_active(home):
+    plugin_dir = home / '.gemini/config/plugins/claude-mem'
+    plugin_meta = load_jsonc(plugin_dir / 'plugin.json')
+    if not usable_str(plugin_meta.get('name')):
+        return False
+    cfg = load_jsonc(home / '.gemini/config/config.json')
+    plugins = cfg.get('plugins') if isinstance(cfg.get('plugins'), dict) else {}
+    entry = plugins.get('claude-mem') if isinstance(plugins.get('claude-mem'), dict) else {}
+    enabled = entry.get('enabled')
+    if enabled is False or (enabled is None and plugin_meta.get('disabled') is True):
+        return False
+    mcp = load_jsonc(plugin_dir / 'mcp_config.json')
+    servers = mcp.get('mcpServers') if isinstance(mcp.get('mcpServers'), dict) else {}
+    return isinstance(servers.get('claude-mem'), dict)
+
+
+def prep_antigravity_claude_mem(node_exec):
+    env = os.environ
+    if env.get('AGENT_SKILLS_NO_CONFIG_WRITE') == '1' or not usable_str(node_exec):
+        return 0
+    home = Path(env.get('HOME') or Path.home())
+    p = home / '.gemini/config/mcp_config.json'
+    if not p.is_file() or p.is_symlink():
+        return 0
+    try:
+        raw = read_target(p)
+        if not raw.strip():
+            return 0
+        config = json.loads(raw)
+        servers = config.get('mcpServers') if isinstance(config, dict) else None
+        entry = servers.get('claude-mem') if isinstance(servers, dict) else None
+        if not isinstance(entry, dict) or not is_managed_claude_mem(entry) or not set(entry) <= {'command', 'args'}:
+            return 0
+        if entry.get('command') == node_exec:
+            return 0
+        entry['command'] = node_exec
+        save_mcp(p, raw, (json.dumps(config, ensure_ascii=False, indent=2) + '\n').encode())
+        return 0
+    except (OSError, ValueError) as e:
+        print(f'WARN: {p}: {e}', file=sys.stderr)
+        return 0
+
+
 def bridge_t3_antigravity_mcp(home, source_mcp, backups_dir):
     t3_root = home / '.t3/userdata/providers/antigravity'
     if not t3_root.is_dir() or t3_root.is_symlink() or not source_mcp.is_file():
@@ -529,15 +572,19 @@ def sync_mcp(host):
                         merged['type'] = 'http'
                     servers[name] = merged
 
-        # claude-mem MCP 检索端 (stdio；不写 Antigravity hooks，保留非 thedotmack 自定义条目)
+        # claude-mem MCP: 已启用官方原生插件（自带 hooks + mcp_config.json）时不再重复写全局项，
+        # 避免同时挂载 claude-mem 与 claude-mem_claude-mem；否则回退为全局 stdio 检索端。
         cur_mem = servers.get('claude-mem')
         if agy and is_managed_claude_mem(cur_mem):
-            mem_cmd, mem_args = discover_claude_mem_cmd(env, home)
-            if mem_cmd:
-                entry = dict(cur_mem or {})
-                entry['command'] = mem_cmd
-                entry['args'] = mem_args
-                servers['claude-mem'] = entry
+            if antigravity_claude_mem_plugin_active(home):
+                servers.pop('claude-mem', None)
+            else:
+                mem_cmd, mem_args = discover_claude_mem_cmd(env, home)
+                if mem_cmd:
+                    entry = dict(cur_mem or {})
+                    entry['command'] = mem_cmd
+                    entry['args'] = mem_args
+                    servers['claude-mem'] = entry
 
         runtime = env.get('AGENT_RUNTIME_STDIO')
         if agy and runtime:
@@ -552,7 +599,7 @@ def sync_mcp(host):
                 raise ValueError('保留已有 agent_runtime，请核对同名 MCP 配置')
             servers['agent_runtime'] = entry
 
-        if not servers:
+        if not servers and not orig_servers:
             return 0
         if servers != orig_servers:
             config['mcpServers'] = servers
@@ -608,6 +655,7 @@ def main():
     parser.add_argument('--antigravity-skills', action='store_true', help='清理旧 skills.json 中重复的共享 Skill 目录条目')
     parser.add_argument('--base-mcp', choices=('codex', 'claude', 'dsh', 'antigravity'))
     parser.add_argument('--antigravity-mcp', action='store_true', help='同步 Antigravity 基础 MCP 配置并桥接 T3 隔离目录')
+    parser.add_argument('--antigravity-claude-mem-prep', metavar='NODE', help='规范化全局受管 claude-mem 的 Node 路径，避免官方插件升级死锁')
     parser.add_argument('--apply', action='store_true', help='确认项目不再需要随仓分发公共块，备份后移除')
     parser.add_argument('--retire-context-mode', choices=('codex', 'claude', 'antigravity'))
     args = parser.parse_args()
@@ -620,6 +668,10 @@ def main():
         except (OSError, ValueError, TypeError, ImportError, AttributeError) as e:
             print(f'ERROR: {args.retire_context_mode} 退役失败，请核对配置与权限（{type(e).__name__}）', file=sys.stderr)
             return 1
+    if args.antigravity_claude_mem_prep:
+        if any(v for k, v in vars(args).items() if k != 'antigravity_claude_mem_prep'):
+            parser.error('--antigravity-claude-mem-prep 须单独使用')
+        return prep_antigravity_claude_mem(args.antigravity_claude_mem_prep)
     if args.base_mcp:
         if args.projects or args.apply or args.sync_global or args.sync_host or args.antigravity_skills or args.antigravity_mcp:
             parser.error('--base-mcp 须单独使用')

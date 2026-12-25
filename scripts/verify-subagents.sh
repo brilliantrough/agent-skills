@@ -109,7 +109,8 @@ agents = {a.get("id"): a for a in json.load(sys.stdin)}
 errors = []
 expected_models = {
     "verification-reviewer": ("codex-newapi", "gpt-6.3-astra", "high"),
-    "consolidation-reviewer": ("codex-newapi", "gpt-6.2-sol", "max"),
+    "consolidation-reviewer": ("codex-newapi", "gpt-6.3-astra", "high"),
+    "unslop-reviewer": ("codex-newapi", "gpt-6.3-astra", "high"),
 }
 for name, want in expected_models.items():
     a = agents.get(name)
@@ -137,7 +138,7 @@ check_pi() {
   local dir="$HOME/.pi/agent"
   dir="${PI_CODING_AGENT_DIR:-$dir}"
   local role
-  for role in verification-reviewer consolidation-reviewer; do
+  for role in verification-reviewer consolidation-reviewer unslop-reviewer; do
     [ -f "$dir/agents/$role.md" ] || note_missing "pi：缺 agents/$role.md"
   done
   python3 - "$dir/settings.json" <<'PY' || note_missing 'pi：子代理插件应为 npm:pi-subagents，且不再登记 pi-subagents-j0k3r(重跑 pi-setup.sh 迁移)'
@@ -149,17 +150,17 @@ try:
 except Exception:
     raise SystemExit(1)
 PY
-  for role in verification-reviewer consolidation-reviewer explore general; do
+  for role in verification-reviewer consolidation-reviewer unslop-reviewer explore general; do
     if [ -f "$dir/agents/$role.md" ] && grep -q '^effort: ' "$dir/agents/$role.md"; then
       note_missing "pi：agents/$role.md 仍是旧插件 frontmatter(effort)，重跑 pi-setup.sh"
     fi
   done
-  python3 - "$dir/models.json" <<'PY' || note_missing 'pi：codex-newapi/gpt-6.3-astra 或 gpt-6.2-sol 未进入模型目录，角色会启动失败'
+  python3 - "$dir/models.json" <<'PY' || note_missing 'pi：codex-newapi/gpt-6.3-astra 未进入模型目录，角色会启动失败'
 import json, sys
 try:
     cfg = json.load(open(sys.argv[1], encoding="utf-8"))
     ids = {m.get("id") for m in cfg["providers"]["codex-newapi"]["models"]}
-    assert {"gpt-6.3-astra", "gpt-6.2-sol"}.issubset(ids)
+    assert "gpt-6.3-astra" in ids
 except Exception:
     raise SystemExit(1)
 PY
@@ -167,7 +168,7 @@ PY
 
 check_codex() {
   local dir="${CODEX_HOME:-$HOME/.codex}" role
-  for role in verification-reviewer consolidation-reviewer; do
+  for role in verification-reviewer consolidation-reviewer unslop-reviewer; do
     [ -f "$dir/agents/$role.toml" ] || note_missing "codex：缺 agents/$role.toml"
   done
 }
@@ -175,10 +176,11 @@ check_codex() {
 check_claude() {
   local role dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
   case "$dir" in "~/"*) dir="$HOME/${dir#\~/}" ;; esac
-  for role in verification-reviewer consolidation-reviewer; do
+  for role in verification-reviewer consolidation-reviewer unslop-reviewer; do
     [ -f "$dir/agents/$role.md" ] || note_missing "claude：缺 agents/$role.md"
   done
   [ -f "$HOME/.agents/skills/verification/references/reviewer.md" ] || note_missing 'claude：缺 verification skill 审查规范'
+  [ -f "$HOME/.agents/skills/unslop-changes/references/reviewer.md" ] || note_missing 'claude：缺 unslop-changes skill 审查规范'
 }
 
 check_dsh() {
@@ -191,9 +193,12 @@ check_dsh() {
     grep -q 'agent-skills-verification-reviewer' "$file" || note_missing "dsh：$profile 缺 verification preset"
     grep -q 'tool-verification-review' "$file" || note_missing "dsh：$profile 缺 verification_review"
     grep -q 'agent-skills-reviewer' "$file" || note_missing "dsh：$profile 缺 consolidation preset"
+    grep -q 'agent-skills-unslop-reviewer' "$file" || note_missing "dsh：$profile 缺 unslop preset"
+    grep -q 'tool-unslop-review' "$file" || note_missing "dsh：$profile 缺 unslop_review"
   done
   [ -f "$root/runtime/bundle/dsh/verification-policy.mjs" ] || note_missing 'dsh：runtime 缺 verification-policy.mjs'
   [ -f "$HOME/.agents/skills/verification/references/reviewer.md" ] || note_missing 'dsh：缺 verification skill 审查规范'
+  [ -f "$HOME/.agents/skills/unslop-changes/references/reviewer.md" ] || note_missing 'dsh：缺 unslop-changes skill 审查规范'
 }
 
 apply_host() {

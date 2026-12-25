@@ -29,3 +29,14 @@
         toolName: verification_review
         agentPreset: verification-reviewer
         allowedAgentPresets: [verification-reviewer]
+    - id: agent-skills-unslop-reviewer
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: unslop-reviewer
+    - id: tool-unslop-review
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: spawn
+        toolName: unslop_review
+        agentPreset: unslop-reviewer
+        allowedAgentPresets: [unslop-reviewer]

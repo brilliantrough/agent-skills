@@ -1321,7 +1321,7 @@ def check_multi_agent_auto_trigger():
     assert "Read the complete [task decomposition and optional worktree guide](references/guide.md) before launching workers" in skill
     assert "Development changes default to standard quality" in tail
     assert "load `unslop-changes`" in tail and "load the `verification` skill" in tail
-    assert "separately inspect the task's authorized diff as a cleanup pass" in tail
+    assert "session-persistent read-only `unslop-reviewer`" in tail and "run a separate diff cleanup pass" in tail
     assert "native `verification-reviewer`" in tail
     assert "Tests run before Unslop do not replace the post-Unslop real behavior check" in tail
     assert "Users may explicitly select light quality for a low-risk task" in tail
@@ -1353,6 +1353,10 @@ def check_multi_agent_auto_trigger():
     consolidator = (ROOT / "skills/base/consolidator/SKILL.md").read_text(encoding="utf-8")
     consolidator_rev = (ROOT / "skills/base/consolidator/references/reviewer.md").read_text(encoding="utf-8")
     assert "热路径非语义诊断守卫" in consolidator and "热路径非语义诊断守卫" in consolidator_rev
+    unslop_skill = (ROOT / "skills/base/unslop-changes/SKILL.md").read_text(encoding="utf-8")
+    unslop_rev = (ROOT / "skills/base/unslop-changes/references/reviewer.md").read_text(encoding="utf-8")
+    for text in (consolidator, consolidator_rev, unslop_skill, unslop_rev):
+        assert "trust-pyramid/references/quality-recipes.md#1-注释与临时补丁" in text
     perf_skill = (ROOT / "skills/research/pytorch-perf-tuning/SKILL.md").read_text(encoding="utf-8")
     perf_train = (ROOT / "skills/research/pytorch-perf-tuning/references/training.md").read_text(encoding="utf-8")
     assert "GradScaler" in perf_skill and "GradScaler" in perf_train
@@ -1565,10 +1569,10 @@ def check_pi_role_deployment():
         explore, general = (files / f"{role}.md" for role in ("explore", "general"))
         new_explore, new_general = ((templates / "pi/agents" / p.name).read_bytes() for p in (explore, general))
         assert b"\nmodel: codex-newapi/gpt-6.1-terra" in new_explore.replace(b"\r\n", b"\n")
-        assert b"\nmodel: codex-newapi/gpt-6.2-sol" in new_general.replace(b"\r\n", b"\n")
+        assert b"\nmodel: codex-newapi/gpt-6.3-astra" in new_general.replace(b"\r\n", b"\n")
         # 已装的是旧插件模板（无 advertise、旧模型），必须靠 legacy_sed 反推才能识别；explore 保持 CRLF
         old_explore = new_explore.replace(b"\r\n", b"\n").replace(b"advertise: true\n", b"").replace(b"gpt-6.1-terra", b"gpt-6-astra").replace(b"\n", b"\r\n")
-        old_general = new_general.replace(b"advertise: true\n", b"").replace(b"gpt-6.2-sol", b"gpt-6-astra")
+        old_general = new_general.replace(b"advertise: true\n", b"").replace(b"gpt-6.3-astra", b"gpt-6-astra")
         explore.write_bytes(old_explore)
         general.write_bytes(old_general)
         env = {"PATH": os.environ["PATH"], "HOME": str(files.parent), "TMPDIR": d, "IS_WIN": "0",
@@ -1603,11 +1607,20 @@ def check_pi_role_deployment():
         widget.write_bytes(expanded)
         general_backup, = list(files.glob("general.md.bak-*"))
         assert general_backup.read_bytes() == old_general
+        # general 旧默认 gpt-6.2-sol 迁移到 gpt-6.3-astra；用户手动给 explore 设 gpt-6.2-sol 必须保留
+        general_sol = new_general.replace(b"gpt-6.3-astra", b"gpt-6.2-sol")
+        explore_sol = new_explore.replace(b"gpt-6.1-terra", b"gpt-6.2-sol")
+        general.write_bytes(general_sol)
+        explore.write_bytes(explore_sol)
+        sol_res = run()
+        assert sol_res.returncode == 0 and general.read_bytes() == new_general, sol_res.stdout + sol_res.stderr
+        assert explore.read_bytes() == explore_sol and "保留本机自定义" in sol_res.stdout, sol_res.stdout + sol_res.stderr
+        explore.write_bytes(new_explore)
+        for bak in files.glob("general.md.bak-*"):
+            bak.unlink()
         # 本机定制的旧模型变体（正文多一行）：模板不覆盖，但受管字段要补齐——缺 advertise 就补 true，正文原样保留并留备份
         edits = old_general + b"\nMy custom brief.\n"
         general.write_bytes(edits)
-        # 备份名只有秒级时间戳：同一秒内再次备份会覆盖同名文件，这里先移走上一场景已断言过的备份
-        general_backup.unlink()
         mtime = explore.stat().st_mtime_ns
         repeated = run()
         assert repeated.returncode == 0 and "保留本机自定义" in repeated.stdout and "补 advertise" in repeated.stdout, repeated.stdout + repeated.stderr
@@ -2132,7 +2145,15 @@ def check_unified_update():
         (bin_dir / "npx").write_text(
             '#!/bin/sh\necho "npx $*" >> "$LOG"\n'
             '[ "$*" != "restart" ] || : > "$ALIVE_FLAG"\n')
-        (bin_dir / "node").write_text('#!/bin/sh\n[ "${1:-}" = -v ] && echo v24.21.0\nexit 0\n')
+        (bin_dir / "node").write_text(
+            '#!/bin/sh\n'
+            'if [ "${1:-}" = -v ]; then echo v24.21.0; exit 0; fi\n'
+            'if [ "${1:-}" = -p ] && [ "${2:-}" = process.execPath ]; then echo /real/node/bin/node; exit 0; fi\n'
+            'if [ "${2:-}" = antigravity-cli ] && [ "${3:-}" = install ]; then\n'
+            '  echo "agy-mem-install:${CLAUDE_CONFIG_DIR:-unset}" >> "$LOG"\n'
+            '  [ "${FAIL_AGY_MEM:-0}" = 0 ] || exit 29\n'
+            'fi\n'
+            'exit 0\n')
         (bin_dir / "bun").write_text('#!/bin/sh\n[ "${1:-}" = --version ] && echo 1.4.2\nexit 0\n')
         (bin_dir / "uv").write_text('#!/bin/sh\n[ "${1:-}" = --version ] && echo "uv 0.13.9"\nexit 0\n')
         (bin_dir / "codegraph").write_text('#!/bin/sh\nexit 0\n')
@@ -2238,6 +2259,35 @@ def check_unified_update():
         assert log.read_text().splitlines() == [
             "shared", "opencode:1:0:-y", "pi:1:0:-y", "codex:1:0:-y", "module:opencode,pi,codex,claude,antigravity"]
         uname_stub.unlink()
+        # 本机已有 claude-mem runtime + bun 时，仅选中 antigravity 才调用官方插件安装，展开 ~/CLAUDE_CONFIG_DIR，失败不报成功。
+        mem_root = home / ".claude/plugins/marketplaces/thedotmack"
+        (mem_root / "dist/npx-cli").mkdir(parents=True)
+        (mem_root / "dist/npx-cli/index.js").write_text("// antigravity-cli\n", encoding="utf-8")
+        (mem_root / "plugin/scripts").mkdir(parents=True)
+        (mem_root / "plugin/scripts/worker-service.cjs").write_text("// worker\n", encoding="utf-8")
+        (mem_root / "plugin/scripts/mcp-server.cjs").write_text("// mcp\n", encoding="utf-8")
+        log.unlink()
+        assert run("--hosts", "opencode", "-y").returncode == 0
+        assert not any(l.startswith("agy-mem-install") for l in log.read_text().splitlines()), "未选 antigravity 不得调用其插件安装"
+        log.unlink()
+        assert run("--hosts", "antigravity", "-y", AGENT_SKILLS_NO_CONFIG_WRITE="1").returncode == 0
+        assert log.read_text().splitlines() == ["shared", "module:antigravity"], "禁用写配置时不得安装插件"
+        log.unlink()
+        assert run("--hosts", "antigravity", "-y").returncode == 0
+        assert log.read_text().splitlines() == ["shared", "agy-mem-install:unset", "module:antigravity"]
+        # CLAUDE_CONFIG_DIR 含 ~/ 时必须传展开后的绝对路径给 node，避免 Node 找不到 runtime。
+        custom_claude = home / "custom-claude"
+        cm_root = custom_claude / "plugins/marketplaces/thedotmack"
+        (cm_root / "dist/npx-cli").mkdir(parents=True)
+        (cm_root / "dist/npx-cli/index.js").write_text("// antigravity-cli\n", encoding="utf-8")
+        (cm_root / "plugin/scripts").mkdir(parents=True)
+        (cm_root / "plugin/scripts/worker-service.cjs").write_text("// worker\n", encoding="utf-8")
+        (cm_root / "plugin/scripts/mcp-server.cjs").write_text("// mcp\n", encoding="utf-8")
+        log.unlink()
+        assert run("--hosts", "antigravity", "-y", CLAUDE_CONFIG_DIR="~/custom-claude").returncode == 0
+        assert f"agy-mem-install:{custom_claude}" in log.read_text().splitlines(), log.read_text()
+        log.unlink()
+        assert run("--hosts", "antigravity", "-y", FAIL_AGY_MEM="1").returncode == 29
     print('统一更新：选中宿主、旧偏好继承、公共项只执行一次、worker 只由入口收口、重跑与失败传播')
 
 
