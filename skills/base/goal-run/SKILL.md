@@ -90,7 +90,7 @@ description: "短时高密度对齐后，先校准验证与评价基座并写入
    - **每轮交回前**：尊重用户叫停、预算与全局安全边界。全部出口谓词与最终复核通过才报完成；有就绪工作就直接执行，不只列下一步。仅当无独立工作且在等已登记唤醒的任务（后台任务、`later` 或 `gpu_watch`）时以等待结束本轮，回执到后核对状态再继续（`[plugin-message]` 由插件自动注入）。无可执行项时暂停并报未完成项、证据与恢复条件，不发完成标记；不做 `sleep`、轮询或空调用。
    - **Pi 停机与监测收尾**：普通消息叫停后立即停业务动作，并提示用户用 `/goal stop` 关闭宿主续跑；按回执 ID 取消不再需要的 `later`，不再等卡时调 `gpu_watch(action="stop")`，不取消无关任务。已在运行的作业另按授权处置；迟到通知不是重启许可。
 5. **Orca ／ T3 跨模型委派要点**：派单自包含传递计划路径、全部出口谓词、自治授权表、受阻项依赖范围与全局暂停条件：
-   - **Orca（优先，按 `orca-plan-execute`）**：spec 附“无阻塞性 bug 即放行”复核契约；多阶段独立写分片经授权开 `--worktree new-child` 分阶段推进、全过再合并；单执行 worker 内仅允许调用叶级原生 `verification-reviewer`，不再向下续派实施 worker。
+   - **Orca（优先，按 `orca-plan-execute`）**：spec 附“无阻塞性 bug 即放行”复核契约；多阶段独立写分片经授权开 `--worktree new-child` 分阶段推进、全过再合并；单执行 worker 内仅允许调用叶级常驻 `unslop-reviewer` 与原生 `verification-reviewer`，不再向下续派实施 worker。
    - **T3（按 `t3-plan-execute`）**：brief 另含末级 `multi-agent` 并发授权（3-5 路只读或获授权互斥分片，末级不再向下委派）。
 6. **最终收口门禁**：
    - 全部里程碑绿灯后，执行 [`unslop-changes`](../unslop-changes/SKILL.md) 清理本次授权差异。

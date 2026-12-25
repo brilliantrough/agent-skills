@@ -33,7 +33,7 @@ Antigravity（Gemini）负责前端需求对齐与后端结构、去防御、观
 
 ## 3. 用原生 Gemini Sub Agent 审查结构、品味与观感
 
-本轮审查与 OpenCode 的功能 `verification-reviewer` 正交互补，不代替也不重跑无关全量测试矩阵。
+本轮审查与 OpenCode 的常驻 `unslop-reviewer`（同族隔离上下文增量去冗余）及功能 `verification-reviewer`（实跑复核）正交互补：聚焦异构低防御反审与本次改动的局部结构、品味与观感把关，不重跑无关全量测试矩阵，也不替代手动全仓 [`codebase-taste`](../codebase-taste/SKILL.md) 审计。
 
 - **标准档默认拉起独立只读子代理**：收到 OpenCode 结果后先冻结相关文件。除用户显式选轻量档，或改动仅限几行纯配置／说明微调外，**通过 Antigravity 原生子代理启动一次干净上下文的只读审查**（用 `define_subagent` 定义 `EnableWriteTools: false` 的只读审查角色后调 `invoke_subagent` 且 `Model: "inherit"`，或直接调用内置只读 `research` 子代理；同 Provider 审查不走 `delegate_task`）。
 - **审查输入与三项必查轴**：向子代理提供自包含材料（原定目标与计划摘要、基线与 `git diff` 命令及未跟踪新文件清单、OpenCode 验证摘要、项目 `AGENTS.md` 纪律；界面任务一并附上 [`personal-ui-taste`](../personal-ui-taste/SKILL.md) 要求），令其按严重度返回具体 `文件:行号`、后果与最小改法，聚焦三轴：

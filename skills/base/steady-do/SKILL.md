@@ -63,7 +63,7 @@ Use the round-based method below; it is self-contained and needs no separate ski
 ## 5. Verify and finish
 
 - **Discipline check:** verify each applicable user-discipline rule against the actual change and adjacent behavior, and report any violation.
-- Standard quality is the default: after implementation load and execute [`unslop-changes`](../unslop-changes/SKILL.md), separately inspecting the authorized diff, including a user draft explicitly placed in scope. Reading the skill alone is not cleanup.
+- Standard quality is the default: after implementation, load [`unslop-changes`](../unslop-changes/SKILL.md) and delegate the authorized diff (including an in-scope user draft) to the persistent read-only `unslop-reviewer`, then apply verified edits in the primary session (or disclose unavailability and run a separate cleanup pass). Reading the skill alone is not cleanup.
 - After final checks, load [`verification`](../verification/SKILL.md) and call the independent `verification-reviewer`. Do not run the same cleanup twice for explicit consolidation.
 - Run the real behavior check after Unslop and before the Reviewer, even if cleanup changes nothing; a check run before Unslop does not replace it.
 - An explicitly selected light tier skips the separate Unslop and Reviewer for low-risk work; stronger project rules and high-risk review still apply.

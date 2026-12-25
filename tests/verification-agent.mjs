@@ -69,7 +69,15 @@ assert.deepEqual(agent.permissions.map((rule) => [rule.action, rule.effect]), [
   ["read", "allow"], ["grep", "allow"], ["glob", "allow"], ["shell", "allow"],
   ["edit", "deny"], ["subagent", "deny"],
 ]);
-assert.equal(oc.agents["consolidation-reviewer"].model, "codex-newapi/gpt-6.3-astra#high");
+const consAgent = oc.agents["consolidation-reviewer"];
+assert.equal(consAgent.mode, "subagent");
+assert.equal(consAgent.model, "codex-newapi/gpt-6.3-astra#high");
+assert.match(consAgent.system, /consolidator\/references\/reviewer\.md/);
+assert.match(consAgent.system, /Shell 仅用于读取差异/);
+assert.deepEqual(consAgent.permissions.map((rule) => [rule.action, rule.effect]), [
+  ["read", "allow"], ["grep", "allow"], ["glob", "allow"], ["shell", "allow"],
+  ["edit", "deny"], ["subagent", "deny"],
+]);
 const unslopAgent = oc.agents["unslop-reviewer"];
 assert.equal(unslopAgent.mode, "subagent");
 assert.equal(unslopAgent.model, "codex-newapi/gpt-6.3-astra#high");
@@ -363,7 +371,7 @@ console.log(JSON.stringify([...roles].sort().map((id) => ({ id, mode: "subagent"
     await mkdir(configDir);
     await mkdir(join(tmp, "oc-home"));
     const { general, explore } = oc.agents;
-    await writeFile(join(configDir, "opencode.json"), JSON.stringify({ agents: { "verification-reviewer": agent, "unslop-reviewer": unslopAgent, general, explore } }));
+    await writeFile(join(configDir, "opencode.json"), JSON.stringify({ agents: { "verification-reviewer": agent, "consolidation-reviewer": consAgent, "unslop-reviewer": unslopAgent, general, explore } }));
     const loaded = spawnSync(process.env.OPENCODE_TEST_BIN, ["--standalone", "debug", "agents"], {
       cwd: configDir,
       env: {
@@ -383,12 +391,14 @@ console.log(JSON.stringify([...roles].sort().map((id) => ({ id, mode: "subagent"
     });
     assert.equal(loaded.status, 0, loaded.stdout + loaded.stderr);
     const loadedAgents = JSON.parse(loaded.stdout);
-    const native = loadedAgents.find((entry) => entry.id === "verification-reviewer");
-    assert.ok(native, "OpenCode 原生 agents 列表必须包含 verification-reviewer");
-    assert.equal(native.mode, "subagent");
-    const nativeRules = new Set(native.permissions.map((rule) => `${rule.action}:${rule.effect}`));
-    for (const rule of ["shell:allow", "edit:deny", "subagent:deny"]) assert.ok(nativeRules.has(rule), rule);
-    for (const [role, modelID] of [["general", "gpt-6.3-astra"], ["explore", "gpt-6.1-terra"], ["unslop-reviewer", "gpt-6.3-astra"]]) {
+    for (const revId of ["verification-reviewer", "consolidation-reviewer", "unslop-reviewer"]) {
+      const rev = loadedAgents.find((entry) => entry.id === revId);
+      assert.ok(rev, `OpenCode 原生 agents 列表必须包含 ${revId}`);
+      assert.equal(rev.mode, "subagent", revId);
+      const revRules = new Set(rev.permissions.map((rule) => `${rule.action}:${rule.effect}`));
+      for (const rule of ["shell:allow", "edit:deny", "subagent:deny"]) assert.ok(revRules.has(rule), `${revId}:${rule}`);
+    }
+    for (const [role, modelID] of [["general", "gpt-6.3-astra"], ["explore", "gpt-6.1-terra"], ["consolidation-reviewer", "gpt-6.3-astra"], ["unslop-reviewer", "gpt-6.3-astra"]]) {
       const entry = loadedAgents.find(({ id }) => id === role);
       assert.equal(entry?.mode, "subagent", role);
       assert.equal(entry.model?.providerID, "codex-newapi", role);

@@ -15,6 +15,7 @@ description: 对本次授权改动做语义保持的去冗余：默认委派会�
 | 阶段性仓库／模块架构优雅度审计与重构提案 | 用户手动触发 [`codebase-taste`](../codebase-taste/SKILL.md) |
 | 授权范围内的项目结构、记忆或历史报告整理 | 显式调用 [`consolidator`](../consolidator/SKILL.md)，由其委派 `consolidation-reviewer` |
 | 标准档或强制的独立功能复核 | [`verification`](../verification/SKILL.md) 与 `verification-reviewer` |
+| 按基点／PR 做纯只读双轴审阅 | [`code-review`](../code-review/SKILL.md)（不替代标准档 `unslop-changes` + `verification` 实跑复核） |
 | 只读讨论、纯调研、纯文字成稿 | 不启动本步骤；文字仍按 `readable-docs` |
 
 ## 1. 先定基线与范围

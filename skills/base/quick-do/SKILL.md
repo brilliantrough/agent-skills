@@ -28,7 +28,8 @@ Apply `goal-first`: keep the requested outcome and smallest sufficient check in 
 ## Verify and finish
 
 - **Discipline check:** verify each applicable user-discipline rule against the actual change and report any violation.
-- Standard quality: after implementation load and execute [`unslop-changes`](../unslop-changes/SKILL.md), separately inspecting the authorized diff, including a user draft explicitly placed in scope. Reading the skill alone is not cleanup. Run applicable checks, then load [`verification`](../verification/SKILL.md) and call `verification-reviewer` for independent review.
+- Standard quality: after implementation, load [`unslop-changes`](../unslop-changes/SKILL.md) and delegate the authorized diff (including an in-scope user draft) to the persistent read-only `unslop-reviewer`, applying verified edits in the primary session (or disclose unavailability and run a separate cleanup pass). Reading the skill alone is not cleanup.
+- After Unslop, run applicable checks, then load [`verification`](../verification/SKILL.md) and call `verification-reviewer` for independent review.
 - Run the real behavior check after Unslop and before the Reviewer, even if cleanup changes nothing; a check run before Unslop does not replace it.
 - Explicit light quality omits the separate Unslop and Reviewer for low-risk work; project-mandated or high-risk checks still apply. Naming `quick-do` alone does not select light quality.
 - A single-file security boundary is still high-risk: untrusted filesystem paths, traversal, or symlink escape require `verification-reviewer` even when light quality is selected. If review is unavailable, disclose it as incomplete.
