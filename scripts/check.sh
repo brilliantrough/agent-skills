@@ -265,7 +265,7 @@ lint_out=$(python3 - <<'PY'
 import os, re
 DESC_MAX, BODY_MAX, ITEM_MAX = 400, 24000, 400
 # 上游原文技能与 accel 组（装一次、就地特化）不受 description 长度约束
-UPSTREAM = {"grilling", "domain-modeling", "tdd", "diagnosing-bugs", "code-review", "teach"}
+UPSTREAM = {"grilling", "domain-modeling", "tdd", "diagnosing-bugs", "code-review", "teach", "codebase-design", "pr", "wizard"}
 skills = {}
 for g in sorted(os.listdir("skills")):
     gp = os.path.join("skills", g)
@@ -431,8 +431,12 @@ share_out="${share_out//$'\r'/}"
 [ -z "$share_out" ] || err "共用实现分叉:
 $share_out"
 if command -v shellcheck >/dev/null 2>&1; then
+  # 上游原样模板 skills/base/wizard/template.sh 仅在 $e[Enter 处触发 SC1087，保留 bash -n 校验且不改上游原件。
   # shellcheck disable=SC2086
-  shellcheck -S error $sh_files || err "shellcheck 报 error 级问题，见上"
+  sc_files=$(printf '%s\n' $sh_files | grep -vxE '(\./)?skills/base/wizard/template\.sh' || true)
+  # shellcheck disable=SC2086
+  shellcheck -S error $sc_files || err "shellcheck 报 error 级问题，见上"
+  [ -f skills/base/wizard/template.sh ] && { bash -n skills/base/wizard/template.sh 2>/dev/null || err "bash -n 失败: skills/base/wizard/template.sh"; }
 elif [ "$fail" = 0 ]; then
   info "未安装 shellcheck，该项跳过"
 fi

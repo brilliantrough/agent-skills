@@ -23,8 +23,8 @@ Apply `goal-first`: plan only work that delivers the outcome or resolves a decis
 
 - Read the raw requirement completely (chat text, or the file the user points at).
 - Restate in 2-3 sentences: goal, scope, observable completion criteria, what "done" looks like.
-- Split it into explicit requirements vs open details. Do NOT plan yet.
-- If competing interpretations would lead to different plans, use `problem-framing` to settle the distinguishing case before choosing stages. Keep that case in the plan's acceptance criteria.
+- Split requirements into three buckets (**Fog of War**): (1) **Specified & ready** (schedulable now), (2) **In-scope fog (`Not yet specified`)** (in scope but awaiting open decisions—keep coarse instead of fabricating sub-tasks), and (3) **Out of scope** (excluded). Stay in **Plan, don't do** mode until authorized.
+- If competing interpretations would lead to different plans, use `problem-framing` to classify the problem type, survey mature solutions, and settle the distinguishing case before choosing stages. Keep that case in the plan's acceptance criteria.
 
 ## Phase 1 — Survey the project
 
@@ -68,7 +68,7 @@ Recap the agreed scope, approach, and verification briefly, then write the plan 
 
 One structured Markdown document in the user's language (Chinese headings by default: 目标与范围 / 现状 / 环境与前提 / 执行步骤 / 注意事项与已知坑 / 验证方式 / 交付物清单). Tables for comparisons and parameters, lists for steps, no heading followed by a wall of text. Sections:
 
-1. **Goal and scope** — the Phase 0 restatement, including non-goals.
+1. **Goal and scope** — the Phase 0 restatement, including **Not yet specified** (in-scope fog awaiting earlier milestones) and **Out of scope** (non-goals).
 2. **Current state** — what exists now and which parts get reused; Phase 1 findings.
 3. **Environment and prerequisites** — exact known commands, paths, versions; unresolved external blockers labeled as such.
 4. **Execution steps** — ordered; each step states what / the files or command / the expected result / its dependencies.

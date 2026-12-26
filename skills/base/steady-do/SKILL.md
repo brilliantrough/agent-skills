@@ -20,6 +20,7 @@ Apply `goal-first`: anchor work to the agreed outcome, current uncertainty, next
 - Read the complete requirement and the decisions already settled in this conversation. Separate explicit requirements from open questions; establish the task baseline and distinguish existing user work before modifying files.
 - If a proposed fix keeps recurring or two interpretations would pass the same check, use `problem-framing` to find a case that separates them. Carry the resulting behavior into acceptance; skip framing when the contract is clear.
 - Read project rules, README, relevant entry points and modules. Trace the real flow, reuse opportunities, affected callers, and compatibility boundaries. Expand by relevance: wider than a single function, narrower than a whole-repo tour.
+- **Prior art and mature solutions first:** before designing non-trivial work, survey codebase utilities, stdlib/platform APIs, proven libraries, and industry standards instead of hand-rolling; write custom code only when mature options are too heavy or misaligned, and state the trade-off.
 - **Look at the live site first (seconds, no approval):** activation command and interpreter, dependency versions that actually import now, launch commands, input/output formats, config paths, and whether anything relevant is already running. Inspect the interpreter instead of assuming system Python. Skipping ceremony is the point; skipping this look is not.
 - Briefly state the goal, scope, non-goals, and observable completion criteria in chat. Do not create a plan document.
 
@@ -51,10 +52,12 @@ Use the round-based method below; it is self-contained and needs no separate ski
 - Change a failing method within scope and report the deviation. If a restriction applies to the action itself, stop that action immediately; never try another route to it. Reversibility is not authorization. Pause affected work if scope, external contracts or acceptance would change. Continue independent authorized work.
 - Before destructive or irreversible actions, show the impact and obtain explicit authorization. Permission to start does not permit overwriting secrets or changing unrelated environments.
 
-## 4. Keep ponytail taste
+## 4. Keep ponytail taste and design hygiene
 
-- Keep the smallest complete change that satisfies the agreed outcome: reuse existing code, then stdlib/native features, then installed dependencies. Do not add dependencies for simple problems.
-- Run a minimal vertical slice on real input before building generic abstractions or multi-module config layers; no over-encapsulation, speculative abstractions, defensive boilerplate, redundant checks, future scaffolding, or unrelated cleanup.
+- Keep the smallest complete change that satisfies the agreed outcome: reuse existing code, then stdlib/native features, then mature installed dependencies or proven community libraries (with user approval if adding a new dependency). Do not hand-roll non-trivial parsers, protocols, or utilities when a mature fit exists; do not add a heavy dependency for a few trivial lines.
+- Apply positive design anchors: favor **Deep Modules** and **Information Hiding**, **Make Illegal States Unrepresentable**, **Parse, Don't Validate** at trust boundaries (so internal code stays free of redundant checks), and **Functional Core, Imperative Shell**.
+- Run a minimal vertical slice (**Tracer Bullet**) on real input before building generic abstractions or multi-module config layers; no over-encapsulation, speculative abstractions, defensive boilerplate, redundant checks, future scaffolding, or unrelated cleanup.
+- Follow **Tidy First**: when both structural changes (renaming, moving, extracting) and behavioral changes are needed, separate them into distinct **Atomic Commits** instead of mixing them in one diff. When committing, follow the repo's convention, defaulting to **Conventional Commits** (`feat:`/`fix:`/`refactor:`/`chore:`) when unspecified.
 - Finish with a clean tree: scratch scripts, probes, temporary tests, logs and derived outputs either become a minimal real asset or are deleted. If a small detail is needed later, rebuild it then.
 - Fix root causes along the real call chain; inspect sibling callers of shared logic.
 - When the fix answers a repeated problem (>=2 times) or a single costly mistake, read `trust-pyramid` and encode the rule in an API shape, type, or existing check by default (explain in one line only if static enforcement is infeasible).

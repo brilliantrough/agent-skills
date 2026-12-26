@@ -10,6 +10,9 @@ licensed under the MIT License:
   - diagnosing-bugs
   - code-review
   - teach
+  - codebase-design
+  - pr (Summary visuals & guidance credited to Dex Horthy / Humanlayer `show-me`; see `skills/base/pr/CREDITS.md`)
+  - wizard
 
 The personal Pi UI includes modified MIT-licensed source from:
 
