@@ -24,7 +24,8 @@ Apply `goal-first`: plan only work that delivers the outcome or resolves a decis
 - Read the raw requirement completely (chat text, or the file the user points at).
 - Restate in 2-3 sentences: goal, scope, observable completion criteria, what "done" looks like.
 - Split requirements into three buckets (**Fog of War**): (1) **Specified & ready** (schedulable now), (2) **In-scope fog (`Not yet specified`)** (in scope but awaiting open decisions—keep coarse instead of fabricating sub-tasks), and (3) **Out of scope** (excluded). Stay in **Plan, don't do** mode until authorized.
-- If competing interpretations would lead to different plans, use `problem-framing` to classify the problem type, survey mature solutions, and settle the distinguishing case before choosing stages. Keep that case in the plan's acceptance criteria.
+- If competing interpretations would lead to different plans, use `problem-framing` to classify the problem type and settle the distinguishing case before choosing stages; keep that case in acceptance criteria.
+- For new frameworks, modules, or protocols, run [`prior-art`](../prior-art/SKILL.md) first to lock an **Adopt / Wrap / Build** decision with primary sources.
 
 ## Phase 1 — Survey the project
 

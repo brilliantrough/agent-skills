@@ -36,7 +36,7 @@
 
 表格里的共用能力都由脚本在开头统一选择并透传，宿主特有部分留在各自的 `*-setup.sh`。规范块写进各宿主的用户级文件（OpenCode `~/.config/opencode/AGENTS.md`、Pi `~/.pi/agent/AGENTS.md`、DSH `$DSH_HOME/AGENTS.md`、Codex `~/.codex/AGENTS.md`，Claude Code 为 `CLAUDE.md`），每个账号装一次、所有项目共用；项目自己的 `AGENTS.md` 不再被改写，项目规则仍写在仓库里。
 
-[快速安装](#快速安装) · [Skills](#skills本仓-60-个) · [首次部署](#首次部署只需要网关--6-个-key) · [Windows](#windowsgit-bash) · [Codex](#codex-插件配置best-effort) · [Pi](#pi-配置) · [DSH](dsh/README.md) · [OpenCode](#opencode-安装与迁移) · [更新](#更新) · [贡献](CONTRIBUTING.md)
+[快速安装](#快速安装) · [Skills](#skills本仓-61-个) · [首次部署](#首次部署只需要网关--6-个-key) · [Windows](#windowsgit-bash) · [Codex](#codex-插件配置best-effort) · [Pi](#pi-配置) · [DSH](dsh/README.md) · [OpenCode](#opencode-安装与迁移) · [更新](#更新) · [贡献](CONTRIBUTING.md)
 
 ## 快速安装
 
@@ -102,7 +102,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 bash -c "$(curl -fsSL --connect-timeout 8 -m 60 https://raw.githubusercontent.com/brilliantrough/agent-skills/main/skills-sync.sh)" -- base
 ```
 
-`base` 安装基础组 38 个；`base research` 追加科研组 12 个；`all` 或无参数安装五组共 60 个，含 PPT 组及其独立 Python 依赖。也可把 `research`、`accel`、`kb`、`ppt` 作为额外参数传给 `skills-sync.sh`。所有组都默认按所选档位补装外部设计 skill（`core` 6 个默认 / `full` 11 个 / `skip` 跳过），并更新符合条件的已登记第三方；只有选中 `ppt` 才补装 `ppt-master` 并准备独立环境。Light-Science 文献／数据图另走默认 N 的[可选模块](modules/light-science/README.md)，选 research 不自动安装它们。需要 curl、git、Node/npx；安装位置 `~/.agents/skills/`，重开会话生效。
+`base` 安装基础组 39 个；`base research` 追加科研组 12 个；`all` 或无参数安装五组共 61 个，含 PPT 组及其独立 Python 依赖。也可把 `research`、`accel`、`kb`、`ppt` 作为额外参数传给 `skills-sync.sh`。所有组都默认按所选档位补装外部设计 skill（`core` 6 个默认 / `full` 11 个 / `skip` 跳过），并更新符合条件的已登记第三方；只有选中 `ppt` 才补装 `ppt-master` 并准备独立环境。Light-Science 文献／数据图另走默认 N 的[可选模块](modules/light-science/README.md)，选 research 不自动安装它们。需要 curl、git、Node/npx；安装位置 `~/.agents/skills/`，重开会话生效。
 
 **Codex（best effort）**
 
@@ -162,9 +162,9 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-skills/main/pi-setup.sh)"
 ```
 
-## Skills（本仓 60 个）
+## Skills（本仓 61 个）
 
-五组共 60 个，默认 base 38 个；科研／算法研究 12 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择档位（默认 `core`），Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
+五组共 61 个，默认 base 39 个；科研／算法研究 12 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择档位（默认 `core`），Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
 
 ### 工程技能
 
@@ -273,6 +273,7 @@ bash scripts/verify-subagents.sh --apply --yes    # 显式接受默认升级与�
 |---|---|---|
 | `goal-first` | 研究、开发和计划的主线约束 | 保持交付、当前未知、下一步和收口条件；不因意外发现静默扩展范围 |
 | [`problem-framing`](skills/base/problem-framing/SKILL.md) | 同类补丁反复出现，或设计、实验该回答什么还没说清 | 辨认问题结构，借用成熟解法，用一个反例确定验收或区分解释的证据 |
+| [`prior-art`](skills/base/prior-art/SKILL.md) | 提出非平凡新功能、新机制、选型或新 Skill 前防手搓 | 脱实现外衣还原问题类→真实联网查一手成熟方案→输出带立场的 `Adopt / Wrap / Build` 裁决 |
 | [`trust-pyramid`](skills/base/trust-pyramid/SKILL.md) | 工程质量防线与项目级规则建基（含 `references/project-setup.md`） | 五层防线＋六类配方（去冗余与守卫唯一判据源）＋项目长期边界与静态检查文件组织＋按需接入 pstack |
 | [`verification`](skills/base/verification/SKILL.md) | 标准档与强制复核任务的功能验收 | 主 Agent 验证后由 Reviewer 复核当前功能并快查相关旧条目；新功能接入最小回归 |
 | [`verification-setup`](skills/base/verification-setup/SKILL.md) | 开启工程／科研任务或补齐反馈体系前 | 默认标准档先剖析任务→对齐统一的 Verification／Evaluation 蓝图待确认→校准尺子并反推规划；小任务支持轻量一步法或跳过 |
@@ -902,7 +903,7 @@ bash /tmp/opencode-setup.sh --plugins-only
 
 | 模式 | 处理范围 |
 | --- | --- |
-| 默认完整安装 | 插件、配置、依赖与通用 skills；默认 base 38 个，交互可选 research、accel、kb、ppt（`all` 共 60 个），另同步外部设计 skills；选 ppt 另补引擎与独立 Python 环境 |
+| 默认完整安装 | 插件、配置、依赖与通用 skills；默认 base 39 个，交互可选 research、accel、kb、ppt（`all` 共 61 个），另同步外部设计 skills；选 ppt 另补引擎与独立 Python 环境 |
 | `--plugins-only` | 旧配置转原生 V2、自维护插件、官方包登记、claude-mem runtime／入口／MCP；不更新模型／Python／通用 skills |
 | `--check` | 下载校验自维护包，检查配置，查询 Ponytail／Magic Context 本地与 npm 版本；不询问、不改配置、认证或数据库 |
 

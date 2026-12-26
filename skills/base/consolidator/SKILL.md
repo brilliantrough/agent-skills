@@ -1,6 +1,7 @@
 ---
 name: consolidator
-description: 用户明确要求动手整理或执行已拍板重构方案时，由当前主 Agent 按 Ponytail 风格做语义保持的收口：落地重构、收敛代码与报告、清除伪安全防御产物和临时囤积、重组长期增量记忆，并委派独立只读 consolidation-reviewer。Use when asked to 整理仓库、阶段收口、按方案重构、清理冗余、删除无用校验/哈希/manifest、清理防御性编程、清理临时文件/脚本/测试/中间产物、整理记忆、整理研究路线、压缩决策或日志 or use consolidator. 不自动触发；架构结构未定要先只读问诊出提案时用 codebase-taste，日常增量去冗余用 unslop-changes，日常保存用 save-mem。
+description: 语义保持的项目整理与重构收口（仅由用户显式触发）：落地已拍板重构方案、清除伪安全防御产物与临时囤积、重组长期增量记忆，并委派独立只读 consolidation-reviewer。
+disable-model-invocation: true
 ---
 
 # Consolidator：语义保持的项目整理

@@ -11,7 +11,7 @@ description: 把经验、对话结论或踩坑固化成可移植的 skill，或�
 
 ## 1. 先判定：先做专业调研，再定内容去处
 
-动手写新 skill 或重写方法论前，先检索成熟上游 skill、公认理论框架与专业标准术语（Semantic Anchors），不凭直觉手搓大白话：上游已覆盖的按表直接作外部依赖引用；确需自写或特化时，用公认术语和经典框架（如 `Deep Modules`、`Tidy First`、`Parse, Don't Validate`、`Conventional Commits`）锚定边界条件，避免用松散白话重造轮子。
+动手写新 skill 或重写方法论前，先调用 [`prior-art`](../prior-art/SKILL.md) 真实检索成熟上游 skill、公认理论框架与专业标准术语（Semantic Anchors），不凭直觉手搓大白话：上游已覆盖的按表直接作外部依赖引用；确需自写或特化时，用公认术语和经典框架（如 `Deep Modules`、`Tidy First`、`Parse, Don't Validate`、`Conventional Commits`）锚定边界条件，避免用松散白话重造轮子。
 
 项目结果/经验成库先用 `distill-project-kb` 找证据、判断价值并让用户补漏确认；已有领域流程完成同等工作时直接复用，不重复筛选。本 skill 负责 skill 载体的编写与组织，领域入库规范仍归领域库。知识库可以保存带条件的案例事实和纠正行为的指令，深度不受 skill 这个入口限制。
 
@@ -33,7 +33,7 @@ description: 把经验、对话结论或踩坑固化成可移植的 skill，或�
 先决定**谁能调用**，再写内容（单轴二分，彻底消除 skill 之间的重叠与常驻上下文税）：
 
 - **双预算权衡（Context Load vs. Cognitive Load）**：`AGENTS.md` 与 Model-invoked skill 的 `description` 每轮常驻消耗注意力（Context load）；User-invoked 命令消耗人类记忆（Cognitive load），但换来人类主权与零常驻税。
-- **User-invoked 编排器（`disable-model-invocation: true`）**：只负责编排流程，仅在人显式触发时加载，**编排器之间不互调**；可向下组合调用多个 Model-invoked 原语。
+- **User-invoked 编排器（`disable-model-invocation: true`）**：只负责编排流程，仅在人显式触发时加载，**编排器之间不互调**；可向下组合调用多个 Model-invoked 原语。需跨 Codex 生效时同目录配 `agents/openai.yaml`（`policy.allow_implicit_invocation: false`）。
 - **Model-invoked 原语／词表**：承载可复用的方法纪律、审查标准或共享词表（如 `grilling`、`codebase-design`、`pr`），供模型自动发现并被多个编排器单点复用。
 - **拆分子技能的判据**：仅当某部分拥有独立引导词、需要被其他 skill 复用，或后续步骤诱使 Agent 抢跑（需跨上下文边界隔离）时才拆分；否则靠同目录 reference 渐进披露。
 - **命名与放哪**：kebab-case，≤64 字符，目录名=name；主体维护正文放 `skills/{base,research,accel,kb,ppt}/`，独立领域项目留在自己的源仓。

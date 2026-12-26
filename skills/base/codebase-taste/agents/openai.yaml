@@ -1,0 +1,5 @@
+interface:
+  display_name: "Codebase Taste"
+  short_description: "Read-only architecture & codebase elegance audit"
+policy:
+  allow_implicit_invocation: false

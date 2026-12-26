@@ -1,0 +1,5 @@
+interface:
+  display_name: "Consolidator"
+  short_description: "Authorized semantics-preserving repo & memory consolidation"
+policy:
+  allow_implicit_invocation: false

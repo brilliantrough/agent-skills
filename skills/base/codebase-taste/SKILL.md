@@ -1,6 +1,7 @@
 ---
 name: codebase-taste
-description: 阶段性 Codebase 优雅度与架构品味只读审计：当项目功能成型、感觉目录编排、文件命名、接口归属或模块拆分变得别扭时，由用户手动触发，审视现状并产出具体的重构与目录重排提案；不写进日常开发自动流程，不直接改代码，拍板后衔接 consolidator 或重构实施。Use when asked to 审计代码优雅度、看看仓库设计哪里别扭、评估目录结构与文件命名、做阶段性重构提案 or use codebase-taste. 日常增量去冗余用 unslop-changes，已定方案的瘦身与清理用 consolidator，项目规则与静态约束固化用 trust-pyramid。
+description: 阶段性 Codebase 优雅度与架构品味只读审计（仅由用户手动触发）：审视目录编排、命名、接口归属与模块拆分并产出只读重构提案，拍板后衔接 consolidator 或重构实施。
+disable-model-invocation: true
 ---
 
 # Codebase Taste：阶段性架构优雅度审计

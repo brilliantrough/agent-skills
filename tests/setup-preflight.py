@@ -1370,17 +1370,23 @@ def check_multi_agent_auto_trigger():
     exec_chain = (ROOT / "skills/research/pytorch-perf-tuning/references/execution-chain.md").read_text(encoding="utf-8")
     assert "保留消费前有限值／正确性守卫" not in exec_chain and "只报错不修复的热路径体检" in exec_chain
     writing = (ROOT / "skills/base/writing-skill/SKILL.md").read_text(encoding="utf-8")
-    assert "意图与发行措辞分离" in writing and "Semantic Anchors" in writing and "disable-model-invocation" in writing and "No-op" in writing
+    assert "意图与发行措辞分离" in writing and "Semantic Anchors" in writing and "disable-model-invocation" in writing and "No-op" in writing and "../prior-art/SKILL.md" in writing
     codebase_taste = (ROOT / "skills/base/codebase-taste/SKILL.md").read_text(encoding="utf-8")
     trust_skill = (ROOT / "skills/base/trust-pyramid/SKILL.md").read_text(encoding="utf-8")
+    prior_art = (ROOT / "skills/base/prior-art/SKILL.md").read_text(encoding="utf-8")
     for up in ("codebase-design", "pr", "wizard"):
         assert (ROOT / f"skills/base/{up}/SKILL.md").is_file(), up
-    assert all(k in tail for k in ("Prior art and mature solutions first", "Deep Modules", "Parse, Don't Validate", "Tidy First"))
+    for manual in ("codebase-taste", "consolidator", "migrate-mem"):
+        m_text = (ROOT / f"skills/base/{manual}/SKILL.md").read_text(encoding="utf-8")
+        m_yaml = (ROOT / f"skills/base/{manual}/agents/openai.yaml").read_text(encoding="utf-8")
+        assert "disable-model-invocation: true" in m_text and "allow_implicit_invocation: false" in m_yaml, manual
+    assert all(k in prior_art for k in ("Adopt", "Wrap", "Build", "tavily_search"))
+    assert all(k in tail for k in ("anti-hand-rolling", "Load `prior-art`", "Adopt / Wrap / Build", "Deep Modules", "Parse, Don't Validate", "Tidy First"))
     assert all(k in codebase_taste for k in ("Screaming Architecture", "Deletion Test", "Strangler Fig", "../codebase-design/SKILL.md", "../tdd/SKILL.md"))
     assert "Architectural Fitness Functions" in trust_skill and "上下文压力不对称" in trust_skill and "Parse, Don't Validate" in recipes and "Chesterton's Fence" in recipes
-    assert "Prior art and mature solutions first" in steady and "Tidy First" in steady
+    assert "../prior-art/SKILL.md" in steady and "Tidy First" in steady
     assert "Chesterton's Fence" in consolidator and "Strangler Fig" in consolidator
-    assert "Fog of War" in plan and "Plan, don't do" in plan
+    assert "Fog of War" in plan and "Plan, don't do" in plan and "../prior-art/SKILL.md" in plan
     full_tail = (ROOT / "AGENTS.tail.md").read_text(encoding="utf-8")
     assert "intent-and-calibration" not in full_tail
     assert all(

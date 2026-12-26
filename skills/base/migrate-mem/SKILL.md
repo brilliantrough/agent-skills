@@ -1,6 +1,7 @@
 ---
 name: migrate-mem
-description: Establish or repair memory for a project that already has development or research history. Use when a project has no memory tree or an incomplete one. Surveys existing evidence, then initializes or enriches human-readable StrictDoc docs/ with current norms and historical context. Assumes no prior workflow, folder convention or StrictDoc skeleton.
+description: Establish or repair StrictDoc project memory for a repository with existing history (explicit manual invocation only).
+disable-model-invocation: true
 ---
 
 # Migrate Memory
