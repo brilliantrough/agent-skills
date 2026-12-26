@@ -998,7 +998,7 @@ collect_setup_plan() {
       elif [ "${ASSUME_YES:-0}" = 1 ]; then
         PLAN_SKILLS_EXTERNAL="${_ext_saved:-core}"
       elif { exec 9</dev/tty; } 2>/dev/null; then
-        read -r -u 9 -p "外部设计依赖档位？core 核心 6 个 / full 含营销与原型扩展 11 个 / skip 跳过 [${_ext_saved:-core}]: " _ext_ans || _ext_ans=""
+        read -r -u 9 -p "外部设计依赖档位？core 核心 6 个 / full 含营销与专项扩展 10 个 / skip 跳过 [${_ext_saved:-core}]: " _ext_ans || _ext_ans=""
         exec 9<&-
         case "${_ext_ans:-${_ext_saved:-core}}" in
           core|CORE|[Yy]) PLAN_SKILLS_EXTERNAL=core ;;

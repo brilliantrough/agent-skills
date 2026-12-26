@@ -72,7 +72,7 @@ case "${SKILLS_EXTERNAL:-}" in
     elif [ "${YES:-0}" = 1 ] || ! have_tty; then
       SKILLS_EXTERNAL="${saved_ext:-core}"
     else
-      read -r -p "外部设计 Skill 档位？core 核心 6 个 / full 含营销与原型扩展 11 个 / skip 跳过 [${saved_ext:-core}]: " ext_ans </dev/tty || exit 1
+      read -r -p "外部设计 Skill 档位？core 核心 6 个 / full 含营销与专项扩展 10 个 / skip 跳过 [${saved_ext:-core}]: " ext_ans </dev/tty || exit 1
       case "${ext_ans:-${saved_ext:-core}}" in
         core|CORE|[Yy]) SKILLS_EXTERNAL=core ;;
         full|FULL) SKILLS_EXTERNAL=full ;;

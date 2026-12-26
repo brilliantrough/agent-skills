@@ -71,6 +71,6 @@ scp -r ~/.agents/skills/personal-ui-taste USER@HOST:~/.agents/skills/
 
 ## 外部 skill
 
-套件安装器提供三档外部设计依赖选择：`core`（默认 6 个：`interface-design`、`impeccable`、`frontend-design`、`web-design-guidelines`、`emil-design-eng`、`animate`）、`full`（额外 5 个：`huashu-design`、`design-taste-frontend`、`review-animations`、`prototype`、`pick-ui-library`）与 `skip`。此前默认的 `ui-ux-pro-max` 与较重且重叠的 `unslop` 不自动安装；详见 [router.md](references/router.md)。第三方副本由上游管理，个人偏好只保存在本 skill。
+套件安装器提供三档外部设计依赖选择：`core`（默认 6 个：`interface-design`、`impeccable`、`frontend-design`、`web-design-guidelines`、`emil-design-eng`、`animate`）、`full`（额外 4 个：`huashu-design`、`design-taste-frontend`、`review-animations`、`pick-ui-library`）与 `skip`。此前默认的 `ui-ux-pro-max` 与较重且重叠的 `unslop` 不自动安装；详见 [router.md](references/router.md)。第三方副本由上游管理，个人偏好只保存在本 skill。
 
 不需要提前设计所有未来场景：明确反馈 → 当前场景落地 → 认可后沉淀 → 在下一项目复用。

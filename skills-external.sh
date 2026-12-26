@@ -12,7 +12,7 @@ agents=(pi)
 status=0
 
 CORE_DESIGN_SKILLS="interface-design impeccable frontend-design web-design-guidelines emil-design-eng animate"
-EXTRA_DESIGN_SKILLS="huashu-design design-taste-frontend review-animations prototype pick-ui-library"
+EXTRA_DESIGN_SKILLS="huashu-design design-taste-frontend review-animations pick-ui-library"
 ALL_DESIGN_SKILLS="$CORE_DESIGN_SKILLS $EXTRA_DESIGN_SKILLS"
 
 ASSUME_YES=0; UNINSTALL=0; profile_arg=""
@@ -74,7 +74,7 @@ const home = process.argv[2];
 const names = [
   'interface-design', 'impeccable', 'frontend-design', 'web-design-guidelines',
   'emil-design-eng', 'animate',
-  'huashu-design', 'design-taste-frontend', 'review-animations', 'prototype', 'pick-ui-library',
+  'huashu-design', 'design-taste-frontend', 'review-animations', 'pick-ui-library',
   'ui-ux-pro-max', 'redesign-existing-projects',
 ];
 const lockPath = process.env.SKILLS_LOCK_FILE;
@@ -184,7 +184,7 @@ if [ "$with_light_science" = 0 ]; then
   elif [ "$ASSUME_YES" = 1 ] || ! [ -t 0 ]; then
     design_profile=core
   else
-    printf '外部设计依赖档位：core（核心 6 个）/ full（含营销与原型扩展 11 个）/ skip（跳过）[core]: '
+    printf '外部设计依赖档位：core（核心 6 个）/ full（含营销与专项扩展 10 个）/ skip（跳过）[core]: '
     read -r ans || ans=core
     case "${ans:-core}" in
       ''|[Yy]|core|CORE) design_profile=core ;;
@@ -269,7 +269,6 @@ if [ "$design_profile" = full ]; then
   ensure_skill alchaincyf/huashu-design huashu-design
   ensure_skill Leonxlnx/taste-skill design-taste-frontend
   ensure_skill emilkowalski/skills review-animations
-  ensure_skill emilkowalski/skills prototype
   ensure_skill emilkowalski/skills pick-ui-library
 fi
 if [ "$with_ppt" = 1 ]; then
@@ -300,7 +299,6 @@ const expected = {
   'huashu-design': 'alchaincyf/huashu-design',
   'design-taste-frontend': 'Leonxlnx/taste-skill',
   'review-animations': 'emilkowalski/skills',
-  'prototype': 'emilkowalski/skills',
   'pick-ui-library': 'emilkowalski/skills',
   'ppt-master': 'hugohe3/ppt-master',
 };

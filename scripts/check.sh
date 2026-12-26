@@ -265,7 +265,7 @@ lint_out=$(python3 - <<'PY'
 import os, re
 DESC_MAX, BODY_MAX, ITEM_MAX = 400, 24000, 400
 # 上游原文技能与 accel 组（装一次、就地特化）不受 description 长度约束
-UPSTREAM = {"grilling", "domain-modeling", "tdd", "diagnosing-bugs", "code-review", "teach", "codebase-design", "pr", "wizard"}
+UPSTREAM = {"grilling", "domain-modeling", "tdd", "diagnosing-bugs", "code-review", "teach", "codebase-design", "pr", "wizard", "prototype"}
 skills = {}
 for g in sorted(os.listdir("skills")):
     gp = os.path.join("skills", g)

@@ -36,7 +36,7 @@
 
 表格里的共用能力都由脚本在开头统一选择并透传，宿主特有部分留在各自的 `*-setup.sh`。规范块写进各宿主的用户级文件（OpenCode `~/.config/opencode/AGENTS.md`、Pi `~/.pi/agent/AGENTS.md`、DSH `$DSH_HOME/AGENTS.md`、Codex `~/.codex/AGENTS.md`，Claude Code 为 `CLAUDE.md`），每个账号装一次、所有项目共用；项目自己的 `AGENTS.md` 不再被改写，项目规则仍写在仓库里。
 
-[快速安装](#快速安装) · [Skills](#skills本仓-61-个) · [首次部署](#首次部署只需要网关--6-个-key) · [Windows](#windowsgit-bash) · [Codex](#codex-插件配置best-effort) · [Pi](#pi-配置) · [DSH](dsh/README.md) · [OpenCode](#opencode-安装与迁移) · [更新](#更新) · [贡献](CONTRIBUTING.md)
+[快速安装](#快速安装) · [Skills](#skills本仓-62-个) · [首次部署](#首次部署只需要网关--6-个-key) · [Windows](#windowsgit-bash) · [Codex](#codex-插件配置best-effort) · [Pi](#pi-配置) · [DSH](dsh/README.md) · [OpenCode](#opencode-安装与迁移) · [更新](#更新) · [贡献](CONTRIBUTING.md)
 
 ## 快速安装
 
@@ -102,7 +102,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 bash -c "$(curl -fsSL --connect-timeout 8 -m 60 https://raw.githubusercontent.com/brilliantrough/agent-skills/main/skills-sync.sh)" -- base
 ```
 
-`base` 安装基础组 39 个；`base research` 追加科研组 12 个；`all` 或无参数安装五组共 61 个，含 PPT 组及其独立 Python 依赖。也可把 `research`、`accel`、`kb`、`ppt` 作为额外参数传给 `skills-sync.sh`。所有组都默认按所选档位补装外部设计 skill（`core` 6 个默认 / `full` 11 个 / `skip` 跳过），并更新符合条件的已登记第三方；只有选中 `ppt` 才补装 `ppt-master` 并准备独立环境。Light-Science 文献／数据图另走默认 N 的[可选模块](modules/light-science/README.md)，选 research 不自动安装它们。需要 curl、git、Node/npx；安装位置 `~/.agents/skills/`，重开会话生效。
+`base` 安装基础组 40 个；`base research` 追加科研组 12 个；`all` 或无参数安装五组共 62 个，含 PPT 组及其独立 Python 依赖。也可把 `research`、`accel`、`kb`、`ppt` 作为额外参数传给 `skills-sync.sh`。所有组都默认按所选档位补装外部设计 skill（`core` 6 个默认 / `full` 10 个 / `skip` 跳过），并更新符合条件的已登记第三方；只有选中 `ppt` 才补装 `ppt-master` 并准备独立环境。Light-Science 文献／数据图另走默认 N 的[可选模块](modules/light-science/README.md)，选 research 不自动安装它们。需要 curl、git、Node/npx；安装位置 `~/.agents/skills/`，重开会话生效。
 
 **Codex（best effort）**
 
@@ -162,9 +162,9 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-skills/main/pi-setup.sh)"
 ```
 
-## Skills（本仓 61 个）
+## Skills（本仓 62 个）
 
-五组共 61 个，默认 base 39 个；科研／算法研究 12 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择档位（默认 `core`），Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
+五组共 62 个，默认 base 40 个；科研／算法研究 12 个、算力模板 7 个、公共知识 2 个与 PPT 1 个按需选装。`research`、`kb` 与 `ppt` 随仓库刷新，`accel` 缺才装；外部设计依赖在开头统一选择档位（默认 `core`），Light-Science 精选集成另行选择，不复制到本仓、不计入上述数量。
 
 ### 工程技能
 
@@ -179,6 +179,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/brilliantrough/agent-ski
 | `diagnosing-bugs` | bug 诊断：先建反馈回路，再假设原因 |
 | `code-review` | 双轴审查：规范符合度 + spec 忠实度 |
 | `pr` | 高效 PR 正文模板：最小视觉摘要、Before/After 证据与单向/双向门风险评估 |
+| `prototype` | 可抛弃设计原型：单 HTML 逻辑/状态机演示（`LOGIC.md`）或真实页面 `?variant=` 多布局对比（`UI.md`） |
 | `wizard` | 为仅人类可执行的手工配置／密钥／一次性迁移生成交互式 bash 向导 |
 | `teach` | 工作区内交互式教学新技能/概念；任务书、术语表、学习记录，跨会话推进 |
 
@@ -444,7 +445,7 @@ HTML 分支：
 | 已提炼的工程 skill | 方法随本仓维护，无执行依赖 |
 | 记忆 skill | Magic Context、claude-mem、`docs/` StrictDoc；缺一层仍可用其余层 |
 | 工作流 / 技术写作 | 无硬依赖 |
-| personal-ui-taste | 外部设计 skill（`core` 6 个默认 / `full` 11 个按需 / `skip`）；本地只留品味、分工路由、模板选型、覆盖条款、参照实测与挑刺速查 |
+| personal-ui-taste | 外部设计 skill（`core` 6 个默认 / `full` 10 个按需 / `skip`）；本地只留品味、分工路由、模板选型、覆盖条款、参照实测与挑刺速查 |
 | research skill | PyTorch与实验执行方法；kernel-knowledge按需自行安装/阅读，Atrex等引擎仅在目标环境已就绪时使用 |
 | nju-ppt（仅ppt组） | 外部 `hugohe3/ppt-master`＋`chuspeeism/dashi-ppt-skill`（固定0.4.14）；Python 3.10+独立venv＋Node 20+独立缓存，不把第三方源码纳入本仓 |
 
@@ -464,7 +465,7 @@ HTML 分支：
 | `core` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | `emil-design-eng`、`animate` | 交互细节取舍与动效编写 |
 | `full` | [alchaincyf/huashu-design](https://github.com/alchaincyf/huashu-design) | `huashu-design` | 中文高保真原型、三稿探索、幻灯片与逐屏 QA |
 | `full` | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) | `design-taste-frontend` | 营销官网/落地页体系与浏览器 gate |
-| `full` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | `review-animations`、`prototype`、`pick-ui-library` | 专项动效评审、局部多变体原型、组件库选型 |
+| `full` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | `review-animations`、`pick-ui-library` | 专项动效评审、组件库选型 |
 
 - **分发**：四个 setup／`setup.sh` → [skills-sync.sh](skills-sync.sh) → [skills-external.sh](skills-external.sh)。精确名字补缺，再由 `npx skills@latest update -g <第三方名字>` 更新；`core` 模式下跳过 `full` 扩展更新，切换档位或移出默认不卸载已有本地副本。不使用整库 `--all`，不把本仓条目交给 npx。
 - **归属**：本仓维护品味规则、分工路由、覆盖条款、参照实测与挑刺速查；外部维护完整目录、配方、脚本与资源。新增能力先考虑引用依赖，不逐版拷贝上游。
@@ -903,7 +904,7 @@ bash /tmp/opencode-setup.sh --plugins-only
 
 | 模式 | 处理范围 |
 | --- | --- |
-| 默认完整安装 | 插件、配置、依赖与通用 skills；默认 base 39 个，交互可选 research、accel、kb、ppt（`all` 共 61 个），另同步外部设计 skills；选 ppt 另补引擎与独立 Python 环境 |
+| 默认完整安装 | 插件、配置、依赖与通用 skills；默认 base 40 个，交互可选 research、accel、kb、ppt（`all` 共 62 个），另同步外部设计 skills；选 ppt 另补引擎与独立 Python 环境 |
 | `--plugins-only` | 旧配置转原生 V2、自维护插件、官方包登记、claude-mem runtime／入口／MCP；不更新模型／Python／通用 skills |
 | `--check` | 下载校验自维护包，检查配置，查询 Ponytail／Magic Context 本地与 npm 版本；不询问、不改配置、认证或数据库 |
 
@@ -1195,7 +1196,7 @@ npm 缺失包在 OpenCode 启动时自动安装；已有包不会因重启自动
 
 ```bash
 bash skills-external.sh                   # 交互选择 core/full/skip 并更新已登记第三方
-bash skills-external.sh --profile full -y # 补齐完整 11 个外部设计 skill
+bash skills-external.sh --profile full -y # 补齐完整 10 个外部设计 skill
 bash skills-external.sh --ppt             # 另补缺 ppt-master；不代替 ppt 组和独立 Python 环境准备
 ```
 
@@ -1276,4 +1277,4 @@ npx skills add brilliantrough/agent-skills@tdd -g -y
 
 ## License
 
-自研部分 MIT。`skills/base/{grilling,domain-modeling,codebase-design,tdd,diagnosing-bugs,code-review,pr,wizard,teach}` 来自 mattpocock/skills，归属见 [NOTICE](NOTICE.md)。
+自研部分 MIT。`skills/base/{grilling,domain-modeling,codebase-design,tdd,diagnosing-bugs,code-review,pr,prototype,wizard,teach}` 来自 mattpocock/skills，归属见 [NOTICE](NOTICE.md)。

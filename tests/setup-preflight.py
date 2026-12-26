@@ -759,7 +759,7 @@ def check_external_skip_filter():
     for profile, expected_tail in (
         ("skip", ["other-third"]),
         ("core", ["interface-design", "impeccable", "frontend-design", "web-design-guidelines", "emil-design-eng", "animate", "other-third"]),
-        ("full", ["interface-design", "impeccable", "frontend-design", "web-design-guidelines", "emil-design-eng", "animate", "huashu-design", "design-taste-frontend", "review-animations", "prototype", "pick-ui-library", "other-third"]),
+        ("full", ["interface-design", "impeccable", "frontend-design", "web-design-guidelines", "emil-design-eng", "animate", "huashu-design", "design-taste-frontend", "review-animations", "pick-ui-library", "other-third"]),
     ):
         script = f'''
 {defs_match.group(1)}
@@ -1374,7 +1374,7 @@ def check_multi_agent_auto_trigger():
     codebase_taste = (ROOT / "skills/base/codebase-taste/SKILL.md").read_text(encoding="utf-8")
     trust_skill = (ROOT / "skills/base/trust-pyramid/SKILL.md").read_text(encoding="utf-8")
     prior_art = (ROOT / "skills/base/prior-art/SKILL.md").read_text(encoding="utf-8")
-    for up in ("codebase-design", "pr", "wizard"):
+    for up in ("codebase-design", "pr", "prototype", "wizard"):
         assert (ROOT / f"skills/base/{up}/SKILL.md").is_file(), up
     for manual in ("codebase-taste", "consolidator", "migrate-mem"):
         m_text = (ROOT / f"skills/base/{manual}/SKILL.md").read_text(encoding="utf-8")
@@ -2767,7 +2767,7 @@ if "add" in args:
         for n in core_names:
             assert f"--skill {n}" in calls, (n, calls)
             assert (shared / n / "SKILL.md").is_file()
-        for n in ("ui-ux-pro-max", "huashu-design", "design-taste-frontend", "review-animations", "prototype", "pick-ui-library"):
+        for n in ("ui-ux-pro-max", "huashu-design", "design-taste-frontend", "review-animations", "pick-ui-library"):
             assert f"--skill {n}" not in calls, (n, calls)
         assert "update -g -y other-third" in calls and "ui-ux-pro-max" not in calls and "huashu-design" not in calls, calls
         assert (shared / "ui-ux-pro-max/SKILL.md").read_text() == "existing-ui-ux-pro-max\n"
@@ -2785,19 +2785,22 @@ if "add" in args:
         p, _ = run_ext("--profile", "core", "--yes")
         assert p.returncode == 0 and "WARN:" in p.stderr and imp_cfg.read_text() == "{broken"
 
-        # 3) --profile full: 补装扩展，仍不触碰 ui-ux-pro-max
+        # 3) --profile full: 补装扩展，不触碰 ui-ux-pro-max，也不再安装已让位本仓 base 的外部 prototype
         p, calls = run_ext("--profile", "full", "--yes")
         assert p.returncode == 0, p.stdout + p.stderr
-        for n in ("design-taste-frontend", "review-animations", "prototype", "pick-ui-library"):
+        for n in ("design-taste-frontend", "review-animations", "pick-ui-library"):
             assert f"--skill {n}" in calls, (n, calls)
-        assert "ui-ux-pro-max" not in calls and (shared / "ui-ux-pro-max/SKILL.md").is_file()
+        assert "--skill prototype" not in calls and "ui-ux-pro-max" not in calls and (shared / "ui-ux-pro-max/SKILL.md").is_file()
 
-        # 4) --uninstall: 清理 11 个设计依赖与退役项，保留 other-third
+        # 4) --uninstall: 清理 10 个设计依赖与退役项，保留 other-third 与本仓同名 prototype
+        (shared / "prototype").mkdir(parents=True, exist_ok=True)
+        (shared / "prototype/SKILL.md").write_text("own-prototype\n", encoding="utf-8")
         p, _ = run_ext("--uninstall")
         assert p.returncode == 0, p.stdout + p.stderr
-        for n in (*core_names, "huashu-design", "design-taste-frontend", "review-animations", "prototype", "pick-ui-library", "ui-ux-pro-max"):
+        for n in (*core_names, "huashu-design", "design-taste-frontend", "review-animations", "pick-ui-library", "ui-ux-pro-max"):
             assert not (shared / n).exists(), n
         assert (shared / "other-third/SKILL.md").is_file()
+        assert (shared / "prototype/SKILL.md").read_text(encoding="utf-8") == "own-prototype\n"
 
         # 5) setup.sh / update-hosts.sh 重跑沿用 SHARED_EXTERNAL=full / core / 1->core / 0->skip
         src = tmp / "src"

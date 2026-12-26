@@ -14,7 +14,7 @@
 
 | 阶段 | 操作台 | 营销页 | 方向探索 |
 | --- | --- | --- | --- |
-| 定方向 | `interface-design`，经项目里的设计文件接入（结构见 [project-design-file.md](project-design-file.md)）；T19–T24 | `frontend-design`，再 `design-taste-frontend`（`full`） | `huashu-design`（`full`）三稿，或 `prototype`（`full`）围绕一个局部决策出三到五个变体 |
+| 定方向 | `interface-design`，经项目里的设计文件接入（结构见 [project-design-file.md](project-design-file.md)）；T19–T24 | `frontend-design`，再 `design-taste-frontend`（`full`） | `huashu-design`（`full`）三稿，或本仓 `prototype`（`base`，见 `UI.md`）在真实页面用 `?variant=` 对比 3 套结构变体 |
 | 实现 | 默认 `Vite + React + TS + Radix/Base UI + shadcn/ui + Tailwind v4 + Lucide`（图表优先 `ECharts`、请求用 `TanStack Query`，无 SEO 需求不上 Next.js/SSR；Vue 用 `Vite + Reka UI / shadcn-vue`）；初始化优先 `base-mira` / `base-nova`，骨架按场景直查 [templates.md](templates.md)（L1 拉块与 `@coss` / `blocks.so` 优先，复杂多页 L2 同栈裁剪），多页后台标配 T26 外观与布局切换面板；组件选型可用 `pick-ui-library`；陈旧裸 HTML 先按 `SKILL.md` 第 2 步与 [overrides.md](overrides.md) 评估升级替换 | 区块拼装可参考 [templates.md](templates.md)（Tailark / Launch UI 开源块），配合 `design-taste-frontend`（`full`）的体系与起点 | 按选定的方向走操作台或营销页那列 |
 | 查行为 | `web-design-guidelines` | 同左 | 同左 |
 | 挑刺打磨 | `impeccable`：critique → polish → typeset / layout / colorize（若本机另装 `unslop` 可配合轻打磨） | `impeccable`、`design-taste-frontend`（`full`）的 gate | `huashu-design`（`full`）逐屏打磨 |
@@ -37,7 +37,7 @@
 | `emil-design-eng`、`animate` | `core` | emilkowalski/skills | 动效取舍与交互细节、动效编写 |
 | `huashu-design` | `full` | alchaincyf/huashu-design | 高保真原型、三个方向、评审与逐屏打磨、中文排印 |
 | `design-taste-frontend` | `full` | Leonxlnx/taste-skill | 营销站的严格体系加浏览器 gate |
-| `review-animations`、`prototype`、`pick-ui-library` | `full` | emilkowalski/skills | 专项动效评审、局部多变体原型对比、组件库选型 |
+| `review-animations`、`pick-ui-library` | `full` | emilkowalski/skills | 专项动效评审、组件库选型 |
 | `ui-ux-pro-max` | 移出默认 | nextlevelbuilder/ui-ux-pro-max-skill | 仅手动安装时按 `--domain ux`/`--stack` 查交互，不采用自动配色字体 |
 | `unslop` | 不自动装 | heydamir/unslop | 仅手动安装时作轻打磨辅助，日常由 `impeccable` 承担 |
 
@@ -46,7 +46,7 @@
 外部 skill 由套件安装器负责安装和更新，支持三档：
 
 - `core`（默认）：安装核心 6 个（`interface-design`、`impeccable`、`frontend-design`、`web-design-guidelines`、`emil-design-eng`、`animate`）；
-- `full`：在 `core` 基础上补齐 5 个扩展（`huashu-design`、`design-taste-frontend`、`review-animations`、`prototype`、`pick-ui-library`）；
+- `full`：在 `core` 基础上补齐 4 个扩展（`huashu-design`、`design-taste-frontend`、`review-animations`、`pick-ui-library`）；
 - `skip`：跳过外部设计依赖安装与更新（已装副本保留不卸载）。
 
 通过统一入口或单独执行安装器：
@@ -54,7 +54,7 @@
 ```bash
 bash setup.sh                                # 交互选择 core / full / skip 并记住本机偏好
 bash skills-external.sh --profile core --yes # 仅安装/更新核心 6 个
-bash skills-external.sh --profile full --yes # 安装/更新完整 11 个
+bash skills-external.sh --profile full --yes # 安装/更新完整 10 个
 ```
 
 单装某一项扩展或可选参考时的手装命令：
@@ -62,7 +62,7 @@ bash skills-external.sh --profile full --yes # 安装/更新完整 11 个
 ```bash
 npx skills add alchaincyf/huashu-design --skill huashu-design -g -y
 npx skills add Leonxlnx/taste-skill --skill design-taste-frontend -g -y
-npx skills add emilkowalski/skills --skill review-animations -g -y   # prototype、pick-ui-library 同理
+npx skills add emilkowalski/skills --skill review-animations -g -y   # pick-ui-library 同理
 npx skills add heydamir/unslop --skill unslop -g -y
 npx skills add nextlevelbuilder/ui-ux-pro-max-skill --skill ui-ux-pro-max -g -y
 ```

@@ -60,7 +60,7 @@ fi
 if [ -z "${SKILLS_EXTERNAL+x}" ]; then
   SKILLS_EXTERNAL=core
   if [ "${ASSUME_YES:-0}" != 1 ] && { : </dev/tty; } 2>/dev/null; then
-    printf '外部设计依赖档位：core（核心 6 个）/ full（含营销与原型扩展 11 个）/ skip（跳过）[core]: '
+    printf '外部设计依赖档位：core（核心 6 个）/ full（含营销与专项扩展 10 个）/ skip（跳过）[core]: '
     read -r sync_answer </dev/tty || sync_answer=""
     case "${sync_answer:-core}" in
       ''|[Yy]|core|CORE) SKILLS_EXTERNAL=core ;;
