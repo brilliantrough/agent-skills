@@ -1,11 +1,11 @@
 ---
 name: image-gen
-description: image_gen 工具说明：用宿主自带的 image_gen 画图或改图，覆盖文生图、参考图编辑、多张参考图、size/quality/background/model 参数、返回与落盘、宿主差异、失败含义，以及 prompt 一律用英文（含图上文字）的规范。只描述工具接口与行为，不规定项目的审美、风格或出图流程。Use when the user asks for a picture, poster, illustration, icon or cover, or when you need the tool's exact parameters, host behavior or failure meanings.
+description: "image_gen 六端生图与参考图编辑说明：覆盖参数（size/quality/background/model）、英文 prompt 规范、落盘路径、六宿主返回差异与报错含义。Use when generating or editing images, posters, icons, or illustrations via image_gen."
 ---
 
 # image-gen
 
-工具：`image_gen(prompt, reference?, size?, quality?, background?, model?)`，三宿主同名（Pi / OpenCode v2 / DSH）。凭据与默认值在 `~/.local/share/agent-skills/image-gen.json`。
+工具：`image_gen(prompt, reference?, size?, quality?, background?, model?)`，覆盖全部六个宿主：Pi、OpenCode v2、DSH 通过原生扩展暴露，Codex、Claude Code、Antigravity（`agy`）通过 `agent-runtime` 用户级 stdio MCP 暴露（在 MCP 子进程内直连生图，不进入后台调度队列）。凭据与默认值统一存放在 `~/.local/share/agent-skills/image-gen.json`。
 
 本 skill 只说明工具能力与行为。画什么、用什么风格、要不要画，由调用方（项目自己的规范或用户 prompt）决定。
 
@@ -67,11 +67,12 @@ prompt 一律用英文写，**包括要出现在图上的文字**：这些 gpt-i
 
 ## 6. 宿主差异
 
-| 宿主 | 差异 |
+| 宿主 | 接入路径与返回行为 |
 | --- | --- |
-| Pi | 当前模型 input 含 `image` 时把图作为附件返回；纯文本模型只拿到路径与摘要，会附一句提示 |
-| OpenCode v2 | 图以 `data:` 文件附件进会话；TUI 里显示预览需 `session.image_preview=true`（默认关） |
-| DSH | 同一 Pi 扩展经 `pi2dsh` 转成 DSH 原生附件 |
+| Pi | 原生扩展；当前模型 input 含 `image` 时把图作为附件返回，纯文本模型只拿到路径与摘要并附提示 |
+| OpenCode v2 | 原生插件；图以 `data:` 文件附件进会话，TUI 预览需 `session.image_preview=true`（默认关） |
+| DSH | 同一核心经 `pi2dsh` 转成 DSH 原生附件 |
+| Codex / Claude Code / Antigravity | 选装 `agent-runtime` 模块后经用户级 stdio MCP `agent_runtime` 提供 `image_gen`，同时返回 `路径 + 摘要` 文本块与 base64 `image` 块 |
 
 模型看不到图时，把路径交给用户自己打开，不要说"图在下面"。
 

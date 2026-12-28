@@ -30,7 +30,7 @@
 - [ ] 新增 skill，已放入对应组目录（`base` / `research` / `accel` / `kb` / `ppt`）
 - [ ] 新增外部依赖，已登记在 `skills-external.sh` 名字表或 `package.json` 的 `pi.extensions`
 - [ ] 改了 `*-setup.sh`，新增选项**默认 N**
-- [ ] 改了文档计数（README 标题、目录锚点、`all` 合计、`opencode/README.md`）
+- [ ] 改了文档计数与索引（`README.md`、`skills/README.md`、`opencode/README.md`）
 - [ ] 新增第三方代码或素材，已更新 `NOTICE.md` / `ASSETS-NOTICE.md`
 - [ ] 未在分发链路里新增"取源"快捷方式
 

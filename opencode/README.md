@@ -19,7 +19,7 @@ bash /tmp/opencode-setup.sh --plugins-only
 | `--plugins-only` | 旧配置转原生 V2、自维护包、官方包登记、claude-mem runtime／入口／MCP、旧入口迁移 | 模型模板、Python 环境、通用 skills、按键统一 |
 | `--check` | 下载校验自维护发布包，检查配置与 Magic Context，查询 Ponytail／Magic Context 版本，列出管理路径和待退役项 | 部署、更改配置／认证／数据库；也不试运行插件或检查全部依赖；全程不提问，不先做代理探测等安装前判断 |
 
-- 完整安装默认同步 base 35 个；交互可分别选择 research、accel、kb、ppt（`all` 共 57 个），另同步三个外部设计 skills；选 ppt 另补外部 `ppt-master` 与独立 Python 环境。实体位于 `~/.agents/skills/`。
+- 完整安装默认同步 base 38 个；交互可分别选择 research、accel、kb、ppt（`all` 共 56 个），另按所选档位同步外部设计 skills（默认 `core` 6 个 / `full` 10 个 / `skip`）；选 ppt 另补外部 `ppt-master` 与独立 Python 环境。实体位于 `~/.agents/skills/`。
 - `-y`／`--yes` 取各项默认值，**不是全部同意**；research、accel、kb 组默认跳过。查看输出中的 WARN，缺包或网络失败后重跑。
 - 两个精简模式要求已有 Python 3、curl、Bun；完整安装可补齐 Bun。`--check` 仍联网，宿主 `--version` 可能写日志，不是零文件系统写入。
 - `$CFG`：`OPENCODE_CONFIG_DIR` 优先，否则 `$XDG_CONFIG_HOME/opencode` 或 `~/.config/opencode`。Windows 用 Git Bash；本轮 v1/v2 迁移尚未做 Windows 实机验收。
@@ -119,6 +119,18 @@ v1/v2 可以并存二进制，但并行运行须隔离配置、数据、state、
 历史验收基线为 Linux v1 1.18.35／v2 2.0.26。当前配置转换基于官方 **2.2.3**：预览、私密值与引用保留、权限顺序、混合 MCP、备份、幂等、冲突停止和符号链接写穿均有检查；模板通过官方 schema 校验。
 
 真实模型、TUI、纠错与外置链路已做分项验收。未覆盖 Windows 实机、任意历史宿主版本、所有第三方插件与长会话场景；`--check` 成功不等于这些运行路径都通过。
+
+## 关键服务与手工配置速查
+
+使用 `opencode-setup.sh` 完成自动合并后无需重复手工登记；以下为排障与自定义维护时的核心配置契约：
+
+- **`claude-mem` 官方插件与共享 Worker（`~/.claude-mem/settings.json`）**：
+  - 官方安装器（`npx claude-mem install --ide opencode`）生成 `$CFG/plugins/claude-mem.js` 并登记 MCP；同时自动软链官方 `mem-search` Skill 至 `~/.agents/skills/mem-search`。
+  - `CLAUDE_MEM_PROVIDER=openrouter` 走 **OpenAI Chat Completions** 协议（`POST <BASE_URL>/chat/completions` + `Bearer` 密钥，非 Anthropic 协议）。
+  - Worker 默认监听 `127.0.0.1`，端口按 `CLAUDE_MEM_WORKER_PORT = 37700 + uid % 100` 偏移（Windows 无 uid 取 `37777`）以隔离同机多用户；健康检查执行 `curl 127.0.0.1:<port>/api/health`，改端口后须同时重启 worker（`npx -y claude-mem@latest restart`）与宿主。
+- **`Magic Context`（`~/.config/cortexkit/magic-context.jsonc`）**：启用 `@cortexkit/opencode-magic-context@latest` 时须在 `opencode.json` 设 `"compaction": { "auto": false }`，并确保 `historian.opencode.model`、`dreamer.opencode.model` 与 `embedding` 字段完整（默认摘要模型为 `codex-newapi/gpt-6-luna`）。
+- **`codegraph` 本地代码图谱 MCP**：在 `opencode.json` 的 `mcp.servers.codegraph` 登记 `["codegraph", "serve", "--mcp"]`，各业务仓库首次需执行 `codegraph init` 建立本地符号与调用图索引。
+- **TUI 提交与换行按键（`cli.json`）**：完整 setup 经确认后统一配置 `"input.submit": "return"`、`"input.newline": "shift+return"`、`"prompt.submit": "none"`（`later <时长> <prompt>` 仅拦截普通 `Enter`，不触发模型请求）。
 
 ## 构建与发布
 

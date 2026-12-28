@@ -1,83 +1,59 @@
-# `<host>-environment` 宿主机层模板
+# 宿主机本地环境档案模板（Host-Bound Profile Template）
 
-> 使用：复制本骨架到**本机** `~/.agents/skills/local-python-environment/SKILL.md`（或带主机名的名字，如昇腾机上常见的 `system-profile` 式档案）。只装本机事实，永不回流仓库。参考实例：服务器上的 local-python-environment / musa-local-server / system-profile（昇腾机）。
+> **使用方式**：将本模板复制到宿主机本地的 `.agents/host-profile.md`（项目级，确保被 `.git/info/exclude` 或 `.gitignore` 忽略）或 `~/.agents/skills/local-python-environment/SKILL.md`（整机用户级）。**本档案仅保存在本机，绝不提交至公共仓库（`never upstreamed`）。**
 
+```yaml
 ---
 name: local-python-environment
-description: Use ONLY on this host when creating, repairing, inspecting, or naming Conda/uv Python environments; documents 本机硬件与存储布局、Python 底座安装位置、shell 行为、共享环境位置、缓存与命名规范，以及已装加速器平台栈的事实记录。触发词：{{模型放哪、大文件放哪、python 环境、装依赖、本机是什么硬件}}。
+description: "Use ONLY on this host when inspecting hardware, storage mounts, container/Lmod modules, or creating/repairing uv/pixi/Conda environments; records host-bound hardware inventory, /data storage topology, cache locations, and validated accelerator stacks."
 ---
+```
 
-# Local Environment Profile（{{主机标识}}）
+# Local Host Profile（`{{HOST_IDENTIFIER}}`）
 
-## 硬件与系统
+## 1. 硬件、驱动与存储拓扑
 
-| 项 | 值 |
+| 项目 | 本机实况 |
 | --- | --- |
-| 主机 | {{主机名/架构/发行版}} |
-| 加速器 | {{数量×型号、驱动/固件版本、查看命令}} |
-| 厂商 SDK | {{版本、安装路径}} |
-| 根盘 | {{设备→挂载点，只放系统，别堆数据}} |
-| 数据卷 | {{LVM/直挂、容量、fstab 状态；扩容流程（pvcreate→vgextend→lvextend→resize2fs）与禁止事项（如别对已组卷的裸盘 fdisk/mkfs）}} |
+| 主机架构与系统 | `{{架构 / 发行版 / 内核版本}}` |
+| 加速器与内核驱动 | `{{卡数 × 型号 / 显存容量 / 驱动与固件版本 / SMI 命令}}` |
+| 容器与集群调度 | `{{Docker / Apptainer / Slurm / Kubernetes / Lmod 可用状态}}` |
+| 系统盘边界 | `{{挂载点与剩余空间；仅放系统与轻量配置，禁放大模型与缓存}}` |
+| 大容量数据卷 | `{{/data 实际物理挂载或软链目标、容量与共享读写规则}}` |
 
-## 目录与存储规则
+## 2. 模型、数据集与缓存目录约定
 
-{{大文件（模型/数据集）的统一入口与规则指针（通用约定见 model-datasets skill）；本机特有的目录/软链/挂载事实}}
+- 模型与数据集存储策略（遵循 `model-datasets`）：`{{Flat Local Directory (/data/models, /data/datasets) 或 Content-Addressed Cache (HF_HUB_CACHE) 实际路径}}`。
+- 包与编译缓存落点：`UV_CACHE_DIR={{路径}}`、`PIP_CACHE_DIR={{路径}}`、`TORCHINDUCTOR_CACHE_DIR={{路径}}`。
 
-## Python 底座事实（多套环境别搞混）
+## 3. 运行时与 Python 环境清册
 
-| 环境 | 路径 | 用途 | 包管理 |
+| 环境类型 | 入口路径 / 镜像标签 | 用途与绑定平台栈 | 维护约束 |
 | --- | --- | --- | --- |
-| {{厂商 venv（如 CANN venv311）}} | {{}} | {{厂商库专用}} | {{禁止 pip install/升级（版本与 SDK 绑定）；需要厂商库时用它的 venv，而不是把厂商库装进项目}} |
-| 系统 | {{}} | 系统工具 | apt |
-| {{conda / uv 托管}} | {{}} | 按项目 | {{}} |
+| 厂商容器 / 预置 venv | `{{镜像 URI 或 /usr/local/... 路径}}` | `{{如 CANN / MUSA 专用推理环境}}` | `{{只读复用，禁止在原环境直接 pip upgrade}}` |
+| `Lmod` 模块 | `{{module load ...}}` | `{{集中维护的用户态 SDK}}` | `{{配合项目独立 uv venv 使用}}` |
+| `uv` / `pixi` / `conda` | `{{路径与版本}}` | `{{日常项目虚拟环境}}` | `{{共享机命名规范：<user>_<project>}}` |
 
-- conda 安装：{{路径/版本}}；激活方式；`auto_activate_base` 当前值。
-- uv 安装：{{路径/版本}}；镜像源配置位置（`~/.config/uv/uv.toml`）。
-- 镜像源现状（查实况，不假设）：
+本机镜像源与代理实况（先实查再记录，不硬猜）：
 
 ```bash
-which conda && conda --version && conda env list
-which uv && uv --version
-python -m pip config list
-conda config --show channels
+command -v uv pixi conda apptainer module
+python3 -m pip config list
 ```
 
-- pip index：{{实际生效的源}}；conda channels：{{}}；uv：{{}}。
+- PyPI / 内网制品库索引：`{{实际生效 URL}}`
+- Hugging Face / ModelScope 镜像或离线缓存策略：`{{HF_ENDPOINT / HF_HUB_OFFLINE 状态}}`
 
-## 环境命名规范
+## 4. 已验证加速平台栈台账（Validated Stacks）
 
-{{共享机：`<用户标识>_<用途>`；独占机：{{约定}}。新建环境一律遵守；删除他人环境须所有者确认}}
+每跑通一套 L1–L6 验证阶梯追加一行（脱除临时 PID 与私有作业名）：
 
-## Creating an environment / Installing packages
+| 验证日期 | 环境 / 容器标识 | 兼容元组（SDK / Python / `torch` / 后端 / `triton` / 推理框架） | 已通过阶梯 | 备注与激活脚本 |
+| --- | --- | --- | --- | --- |
+| `{{YYYY-MM-DD}}` | `{{env 或 image}}` | `{{精确版本行}}` | `{{L1–L6}}` | `{{env.sh 路径或特殊环境变量}}` |
 
-{{本机建环境的命令习惯（conda create / uv venv 各自的触发场景）、装包时的 index 纪律要点（细节在平台层 skill）}}
+## 5. 与跨平台 Skill 的协作分工
 
-## Environment records
-
-{{环境清单记录在哪（如一张 manifest 表）：env 名 ↔ 用途 ↔ 平台栈 ↔ 创建日期}}
-
-## Cache and storage
-
-{{conda pkgs 缓存、pip 缓存、uv 缓存的位置与清理边界；`conda clean --all` 的禁用条件（他人环境/缓存使用中）}}
-
-## Repair and cleanup
-
-```bash
-which python pip && python -m pip check
-```
-
-{{损坏环境优先重建而非反复混装；可删/不可删边界}}
-
-## Installed platform stacks（factbook）
-
-{{每装好一套平台栈追加一条：平台、SDK/用户态目录、验证过的 Python 栈（env 名+版本行）、验证阶梯通过日期、验证时输出摘要（脱 PID/作业名）}}
-
-{{权威本地文件指引：本机若有 manifest/README 记录安装布局，先读哪个文件}}
-
-## Coordination with platform skills
-
-{{本文件只管宿主机事实；平台知识在 {{platform}}-{{os}}-install / {{platform}}-pytorch-python / {{platform}}-pytorch-code-porting；分工索引}}
-
-## Safety boundaries
-
-{{本机禁改清单：不动系统包、不动他人目录、sudo 类操作须用户确认、{{主机特有的边界}}}}
+- 本档案只记录当前宿主机的物理路径、配额与已装实例（`never upstreamed`）。
+- 跨平台供给、Python 依赖绑定与代码移植方法论分别遵循 `accel-platform-install`、`accel-pytorch-python`、`accel-pytorch-code-porting` 及其 `references/<vendor>.md` 与 `kb-accel-sdk`。
+- 本机安全禁区：`{{不动系统 Python、不占他人活跃卡、不清理共享正在使用的包缓存、需要管理员权限的驱动操作清单}}`。

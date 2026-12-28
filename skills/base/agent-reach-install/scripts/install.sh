@@ -30,7 +30,6 @@ if ! command -v agent-reach >/dev/null 2>&1; then
   note "== agent-reach: 安装官方包 =="
   "$UV_BIN" tool install --python 3.12 \
     https://github.com/Panniantong/Agent-Reach/releases/latest/download/agent-reach.zip
-  export PATH="$HOME/.local/bin:$PATH"
   note "== agent-reach: setup（默认渠道 + 官方 skill + 无头浏览器）=="
   agent-reach setup || warn "setup 未完全成功，可稍后执行 agent-reach setup 重试"
   note "== agent-reach: 安装 X / 小红书所需的官方工具（Node/OpenCLI）=="
@@ -38,7 +37,6 @@ if ! command -v agent-reach >/dev/null 2>&1; then
   agent-reach add xiaohongshu >/dev/null 2>&1 || warn "add xiaohongshu 未完全成功，可稍后重试"
 fi
 
-export PATH="$HOME/.local/bin:$PATH"
 if command -v agent-reach >/dev/null 2>&1; then
   ok "agent-reach 已就绪（$(agent-reach version 2>/dev/null | head -c 120 || echo version unknown)）"
 else
@@ -53,11 +51,36 @@ fi
 seed_x_credentials() {
   local token="${X_AUTH_TOKEN:-}" ct0="${X_CT0:-}" src="环境变量"
   local secret="$HOME/.config/agent-reach/x-cookies.env"
+  local py_bin="$HOME/.local/share/uv/tools/agent-reach/bin/python"
+  [ -x "$py_bin" ] || py_bin=python3
   if [ -z "$token" ] || [ -z "$ct0" ]; then
     if [ -f "$secret" ]; then
-      # shellcheck disable=SC1090
-      . "$secret"
-      token="${X_AUTH_TOKEN:-}"; ct0="${X_CT0:-}"; src="$secret"
+      # 安全解析纯键值 .env（不作为 shell 脚本执行，杜绝特殊字符命令注入）
+      local parsed file_token file_ct0 rest
+      parsed="$("$py_bin" - "$secret" <<'PY'
+import sys
+vals = {}
+for raw in open(sys.argv[1], encoding="utf-8"):
+    line = raw.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        continue
+    if line.startswith("export "):
+        line = line[7:].strip()
+    k, v = line.split("=", 1)
+    k, v = k.strip(), v.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+        v = v[1:-1]
+    vals[k] = v
+print(vals.get("X_AUTH_TOKEN", ""))
+print(vals.get("X_CT0", ""))
+print("__END__")
+PY
+)"
+      file_token="${parsed%%$'\n'*}"
+      rest="${parsed#*$'\n'}"
+      file_ct0="${rest%%$'\n'*}"
+      if [ -z "$token" ] && [ -n "$file_token" ]; then token="$file_token"; src="$secret"; fi
+      if [ -z "$ct0" ] && [ -n "$file_ct0" ]; then ct0="$file_ct0"; src="$secret"; fi
     fi
   fi
   if [ -z "$token" ] || [ -z "$ct0" ]; then
@@ -65,33 +88,49 @@ seed_x_credentials() {
     return 0
   fi
   local cfg="$HOME/.agent-reach/config.yaml"
-  if [ -f "$cfg" ] && grep -q '^twitter_auth_token: .' "$cfg" && grep -q '^twitter_ct0: .' "$cfg"; then
+  if [ -f "$cfg" ] && grep -q '^twitter_auth_token:[[:space:]]*[^[:space:]]' "$cfg" && grep -q '^twitter_ct0:[[:space:]]*[^[:space:]]' "$cfg"; then
     ok "X 凭据已存在，保留不覆盖"
   else
     [ "$CHECK" = 1 ] && { note "X 凭据: 将从 $src 写入 $cfg"; return 0; }
     mkdir -p "$(dirname "$cfg")"
-    python3 - "$cfg" "$token" "$ct0" <<'PY'
+    "$py_bin" - "$cfg" "$token" "$ct0" <<'PY'
+import json
+import os
 import sys
+
 path, token, ct0 = sys.argv[1:4]
-lines = []
 try:
-    lines = open(path, encoding='utf-8').read().splitlines()
-except FileNotFoundError:
-    pass
-out, seen = [], set()
-for line in lines:
-    key = line.split(':', 1)[0].strip()
-    if key == 'twitter_auth_token':
-        out.append(f'twitter_auth_token: {token}'); seen.add(key)
-    elif key == 'twitter_ct0':
-        out.append(f'twitter_ct0: {ct0}'); seen.add(key)
-    else:
-        out.append(line)
-if 'twitter_auth_token' not in seen:
-    out.append(f'twitter_auth_token: {token}')
-if 'twitter_ct0' not in seen:
-    out.append(f'twitter_ct0: {ct0}')
-open(path, 'w', encoding='utf-8').write('\n'.join(out) + '\n')
+    import yaml  # PyYAML is bundled in agent-reach's uv environment and standard dev hosts
+except ImportError:
+    yaml = None
+
+if yaml is not None:
+    data = {}
+    if os.path.exists(path):
+        loaded = yaml.safe_load(open(path, encoding="utf-8"))
+        if isinstance(loaded, dict):
+            data = loaded
+    data["twitter_auth_token"] = token
+    data["twitter_ct0"] = ct0
+    with open(path, "w", encoding="utf-8") as fh:
+        yaml.safe_dump(data, fh, default_flow_style=False, allow_unicode=True, sort_keys=False)
+else:
+    # JSON scalars are valid YAML 1.2 string literals with full quote/escape safety
+    lines = open(path, encoding="utf-8").read().splitlines() if os.path.exists(path) else []
+    out, seen = [], set()
+    for line in lines:
+        key = line.split(":", 1)[0].strip() if ":" in line and not line.startswith((" ", "\t", "#")) else ""
+        if key == "twitter_auth_token":
+            out.append(f"twitter_auth_token: {json.dumps(token)}"); seen.add(key)
+        elif key == "twitter_ct0":
+            out.append(f"twitter_ct0: {json.dumps(ct0)}"); seen.add(key)
+        else:
+            out.append(line)
+    if "twitter_auth_token" not in seen:
+        out.append(f"twitter_auth_token: {json.dumps(token)}")
+    if "twitter_ct0" not in seen:
+        out.append(f"twitter_ct0: {json.dumps(ct0)}")
+    open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
 PY
     chmod 600 "$cfg"
     ok "X 凭据已写入 $cfg（来源: $src，权限 600）"
@@ -101,18 +140,21 @@ PY
   [ "$CHECK" = 1 ] && return 0
   local tmp
   tmp="$(mktemp)"
-  python3 - "$tmp" "$token" "$ct0" <<'PY'
+  trap 'rm -f "${tmp:-}"' RETURN
+  "$py_bin" - "$tmp" "$token" "$ct0" <<'PY'
 import json
 import sys
 path, token, ct0 = sys.argv[1:4]
-json.dump([
-    {"name": "auth_token", "value": token, "domain": ".x.com", "path": "/",
-     "secure": True, "httpOnly": True},
-    {"name": "ct0", "value": ct0, "domain": ".x.com", "path": "/", "secure": True},
-], open(path, 'w'))
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump([
+        {"name": "auth_token", "value": token, "domain": ".x.com", "path": "/",
+         "secure": True, "httpOnly": True},
+        {"name": "ct0", "value": ct0, "domain": ".x.com", "path": "/", "secure": True},
+    ], fh)
 PY
   bash "$(dirname "$0")/inject-cookies.sh" "$tmp" || warn "X cookie 注入失败，可稍后重试"
   rm -f "$tmp"
+  trap - RETURN
 }
 seed_x_credentials
 

@@ -33,7 +33,7 @@
 #      以及共用配置 ~/.claude-mem/settings.json、~/.config/cortexkit/magic-context.jsonc(含 historian.pi/dreamer.pi)
 #   5. claude-mem 官方 runtime 与宿主入口同步——Pi/OpenCode 分别由官方安装器部署，settings 保留本机值
 #   6. pi-subagents 异步进度默认折叠（保留自定义），subagent 定义 ~/.pi/agent/agents/{explore,general,consolidation-reviewer,verification-reviewer,unslop-reviewer}.md
-#   7. skills:本仓 base/kb 刷新(漂移先备份)、accel 缺才装；补装外部设计依赖、更新第三方;pi 原生读 ~/.agents/skills
+#   7. skills:本仓 base/research/accel/ppt 刷新(漂移先备份)、kb 刷新；补装外部设计依赖、更新第三方;pi 原生读 ~/.agents/skills
 #   8. strictdoc 由 modules/strictdoc 装(.sdoc 校验依赖;uv 的安装/自升级/镜像见 1.3)
 #
 # 用法:bash pi-setup.sh [-y|--yes]   (-y 默认安装:前置阶段只问一次凭据、其余一律取默认——默认 Y 的照做,
@@ -1362,8 +1362,8 @@ PY_MCP_VERSION
     PLAN_EXTERNAL_PROFILE=skip
   else
     ask "安装/更新 research 组(算法研究、实验、PyTorch 性能与 kernel;每次刷新·漂移自动备份)?" N SHARED_RESEARCH && PLAN_SKILL_RESEARCH=1
-    ask "安装/更新 accel 组(算力平台模板;缺才装·本机特化不覆盖)?" N SHARED_ACCEL && PLAN_SKILL_ACCEL=1
-    ask "安装/更新 kb 组(公共算力知识;每次刷新)?" N SHARED_KB && PLAN_SKILL_KB=1
+    ask "安装/更新 accel 组(跨平台算力方法与多厂商参考;每次刷新·漂移自动备份)?" N SHARED_ACCEL && PLAN_SKILL_ACCEL=1
+    ask "安装/更新 kb 组(公共算力知识与课题组经验台账;每次刷新)?" N SHARED_KB && PLAN_SKILL_KB=1
     ask "安装/更新 ppt 组(南大 HTML/PPTX、Dashi、ppt-master 与独立依赖;需 Node 20+、Python 3.10+)?" N SHARED_PPT && PLAN_SKILL_PPT=1
 
     # 外部设计依赖；环境变量是已给出的前置答案，不覆盖
@@ -2535,7 +2535,7 @@ fi
 
 # ---- 7. skills 本体 ----
 # 分组 = 仓库 skills/{base,research,accel,kb,ppt}/ 目录,策略由 skills-sync.sh 执行:
-# base/research 每次刷新且漂移先备份;accel 缺才装(本机特化不覆盖);kb 每次刷新。
+# base/research/accel/ppt 每次刷新且漂移先备份;kb 每次刷新。
 # 客户端实体直落 ~/.agents/skills/<名>(装了 Claude Code 时同步 ~/.claude/skills/<名>)。
 # 同步器随后用 npx skills 补装外部设计依赖、更新已登记第三方。
 if [ "${AGENT_SKILLS_HOST_ONLY:-0}" = 1 ]; then

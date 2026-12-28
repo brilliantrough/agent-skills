@@ -1,75 +1,41 @@
-# Graph：减少逐操作下发，不改算法
+# 图捕获重放（CUDA / NPU Graph）与 `torch.compile` 接入
 
-触发：稳定高频片段内短kernel密集、timeline反复出现微空窗，或设备执行增量小而wall显著变长。先保留计算做小型重放对照，比直接手写融合核更容易检验“下发组织是否主导”；不保证每个负载都有收益。训练同时读[训练分支](training.md)：autograd-aware捕获，验梯度累积、RNG与更新；设备长kernel已覆盖下发时不强推图。
+当时间线呈现密集短算子伴随持续微秒级流空窗（**Host-Bound**）时，图捕获重放与编译器子图融合能在保持数学语义的前提下压缩 Python / 框架 / Runtime 的逐算子发射开销，应优先于手写底层 DSL 核进行验证。训练反向图的状态安全另见 [training.md](training.md)。
 
-## 1. 分清机制再选工具
+## 1. 三类加速机制的收益边界
 
-| 方式 | 主要改变 | 不自动保证 |
-|---|---|---|
-| CUDA／NPU Graph | 缓存设备工作与依赖，减少重复Python／框架／runtime逐操作下发 | kernel数下降、单核更快、全设备无gap、跨卡流水 |
-| `torch.compile` | 后端捕获／编译表达式，可能融合、减少中间量或使用graph | 所有Python控制流被编译、没有break／重编译、所有后端同能力 |
-| 厂商／自写融合核 | 合并调用，可能减少中间读写和改善设备执行 | 优于graph、真实模型快于局部Event排名 |
+| 机制 | 核心物理作用 | 不自动提供的收益 |
+| --- | --- | --- |
+| **CUDA / NPU Graph** | 录制静态设备任务依赖图，单次 Replay 提交整段工作，消除逐算子主机发射 | 不自动减少设备 Kernel 数量、不缩短单核设备执行时长、不自动形成跨卡流水线 |
+| **`torch.compile`（Inductor 等）** | Dynamo 捕获计算图并由后端做算子融合（削减 HBM 中间读写），可选配 CUDAGraphs | 遇到数据依赖 Python 分支会断图（Graph Break），动态形状不当配置会触发反复重编译 |
+| **厂商库 / 自定义融合核** | 合并多次发射并在片上 SRAM 完成中间归约／变换，同时降低发射与 HBM 流量 | 开发与跨形状维护成本最高；若外围发射链仍碎，单核极快也换不回整模墙钟收益 |
 
-图约束的是捕获范围内的工作与依赖，独立节点仍可并行；不是强制所有kernel串行。通常复用固定地址／shape等元数据，tensor值每次可更新。Python分支／hook不会像eager一样每次重走，数据相关分支和副作用要显式处理。
+Graph 捕获保留图内多流并发拓扑，并非把算子强制串行化；静态绑定的是张量虚拟地址与形状元数据，缓冲区内的数值每次重放前均可原位刷新。
 
-常见Torch算子可能很成熟，小shape也可能效率差；“执行很短”与“接近最优”是两回事。若下一kernel尚未提交，缩短当前kernel不会消除那段等待。仍应以host关联和保计算对照判断，不能把所有设备空窗都算CPU。
+## 2. 连贯子图捕获六步法
 
-## 2. 最小接入路径
+1. **划定最大连贯稳定边界**：优先捕获跨算子大片段（如整层或半层的 `Norm → 动态统计/QDQ → 投影 GEMM → RoPE → MLP`），避免只把末端小算子做成碎片图导致图间拷贝与包装吃掉收益。将动态增长的 KV Cache 拼接、主机侧 EOS 停止判断与 I/O 留在图外；**值动态但张量形状固定的路由**（如固定容量或设备端排序的 MoE Top-$k$ 路由与分组矩阵乘）仍可整段捕获，历史昇腾 MoE 大图扩展实测可查 `kb-accel-sdk`。
+2. **按真实形状分桶预建状态**：按调用方、设备、执行流及真实高频形状（含必要尾批）预分配输入／输出静态槽位，不为假想形状全集预先建图。
+3. **经真实生产入口暖机捕获**：先完成一次性算子 JIT，再通过实际生产调用链（例如完整的 `model.generate` Decode 路径，而非手造的简化 Teacher 张量，以免漏掉真实的 `position_ids` 广播或 `attention_mask` 步长）完成暖机与录制。
+4. **变值输入与上下文复写校验**：喂入多组不同真实样本，校验输出数值、动态统计量随新输入实时更新而非误读静态槽位旧值。多段图串接或复用固定 KV 槽位时，做 `样本 A → 样本 B → 样本 A` 交叉重放，确认掩码与缓存完整刷新。
+5. **跨推理上下文写权限管理**：在 `torch.inference_mode()` 下创建的张量即使退出到 `torch.no_grad()` 仍禁止原位写入（`copy_` 会抛运行时错误）；需跨模式复用的持久 Graph 缓冲区统一在 `with torch.inference_mode(False), torch.no_grad():` 下冷建为普通张量。
+6. **冻结后三臂归因测速**：若为通过图捕获移除了热路径诊断断言，须按 `原 Eager`、`同诊断剥离后的 Eager`、`同诊断剥离后的 Graph` 三臂交错测速（计入输入 `copy_` 与必要的输出 `clone()`），把诊断剥离收益与图重放收益分清，并分报冷捕获耗时 $T_{\text{build}}$ 与稳态回本门槛 $N \cdot (T_{\text{eager}} - T_{\text{replay}}) > T_{\text{build}}$。
 
-1. **选边界**：真实调用里的连贯稳定片段，输入到消费接口清楚。可包含多个库算子／Linear，而非只捕获最终QDQ；增长KV、改变shape或host控制的路由／停止、I/O和暂不支持的通信留图外。只有路由值变化、shape固定时仍可试捕获整段。
-2. **查实际后端**：确认已安装的CUDA／NPU图接口与compile backend。先用一个真实片段试通；接口存在不证明适配，缺依赖也不等于不支持。不为尝试而升级共享环境。
-3. **预建状态**：按调用者、device、stream及必要shape／stride／dtype桶准备输入／输出和依赖。桶只覆盖真实负载与必要尾批，不为所有假想shape建图。
-4. **真实入口暖机**：先完成JIT，再经实际调用者预热／capture。生成须走真实generate，含padding位置规则、cache和inference／no_grad上下文；手造teacher输入不够。
-5. **变值验证**：多组真实输入、规则／参数变化、输出消费与cache历史，防止固定buffer误读旧值。动态统计保留在线计算，不能因图地址固定就缓存统计结果。
-6. **冻结后A/B**：输入copy、graph replay、必要输出clone／等待均计入；计时窗无新capture／编译。比较实际片段和完整任务host，冷建成本与稳态分报。
-7. **必须回看并接着决策**：下发API／空窗是否下降、算法设备任务是否仍在、现在什么阶段主导？图间仍碎片化且影响目标，就扩大相邻稳定边界；设备热点或其他阶段成为主导就换层次。**“已经用了Graph”或“图已变快”不能结束整轮**，按主入口第6节继续或有据收口。
+## 3. `torch.compile` 四层命中核验与离线探针
 
-这是操作顺序，不要求每次新写捕获框架；复用项目可靠封装与后端工具。支持不了的shape在窗外选择可信回退并记录；不能为了成绩静默跳过工作或在计时内偷偷新建图。
+声称编译加速有效时，分清实际到达了哪一层证据：① Dynamo 前向无意外断图（`TORCH_LOGS=graph_breaks,recompiles`）；② AOTAutograd 正确生成前反向联合图；③ 目标硬件后端实际生成融合核并在设备 Trace 中命中；④ 无 Profiler 正常入口取得端到端净收益。
 
-### 怎样证明编译或重放命中
-
-区分四层证据：Dynamo 捕获了前向；AOTAutograd 有所需前反向图；目标后端实际生成并执行新核、调用库或重放旧核；无 profiler 的正常入口缩短了交付时间。只证明到哪层就报到哪层。`fullgraph=True` 能帮定位 Python 数据依赖；`TORCH_LOGS=graph_breaks,recompiles` 区分断图与 guard 失配。按真实形状分桶计冷编译和重编次数。
-
-在安装了 `torch.compile` 的 Python 环境，从本 skill 根目录按需运行 [CPU 探针](../assets/pytorch_compile_probe.py)，两个后端分进程：
+在具备 PyTorch 的环境中，可用随包探针 [`pytorch_compile_probe.py`](../assets/pytorch_compile_probe.py)（内部采用 `triton.testing.do_bench` / `torch.utils.benchmark.Timer` 计时）快速核验前反向数值一致性与数据依赖断图拦截：
 
 ```bash
-TORCH_DEVICE_BACKEND_AUTOLOAD=0 TORCH_LOGS=aot_graphs,graph_breaks,recompiles python assets/pytorch_compile_probe.py aot_eager
-TORCH_DEVICE_BACKEND_AUTOLOAD=0 TORCH_LOGS=output_code,recompiles python assets/pytorch_compile_probe.py inductor
+TORCH_DEVICE_BACKEND_AUTOLOAD=0 TORCH_LOGS=aot_graphs,graph_breaks,recompiles python3 assets/pytorch_compile_probe.py aot_eager
+TORCH_DEVICE_BACKEND_AUTOLOAD=0 TORCH_LOGS=output_code,recompiles python3 assets/pytorch_compile_probe.py inductor
 ```
 
-探针以两份输入和给定的上游梯度校验 `Y/dX/dUp`，另用数据依赖分支作反例。CPU 结果只验该片段；要声称加速卡生成了新核，须把生成代码与该设备 trace 的实际调用对上。要声称重放，核同进程同卡 runtime 与设备执行的关联和次数；未校时不拿 host API 时长当设备跨度。
+注意不要盲目将外层手工 Graph Capture 嵌套在内部已自动启用 Graph 的 `torch.compile` 之上；出现跨流或嵌套捕获冲突时，保留单层图控制并实测对比手工子图与编译后端的端到端净收益。
 
-为捕获而移除诊断时，用原 eager、同样移除诊断的 eager、同诊断状态的 Graph 三臂分账，并单列诊断变化与风险。多段图串接时，固定地址的 KV 也可能被上游重写。用不同观测和噪声做 A→B→A，对照完整交付值；故意漏刷 mask/KV 应能检出旧上下文，恢复刷新后再验。
+## 4. 常见失效与资源生命周期陷阱
 
-## 3. 容易漏掉的实际成本与正确性
-
-- **所有权**：图输出可能下一次重放就被覆盖；固定输出按调用者／stream管理，消费者尚未完成时不能复用。需独立结果就clone，并把成本算进去。
-- **跨上下文**：inference-mode创建的持久tensor，之后仅no_grad不解除原位写入限制；需要跨模式时用`inference_mode(False)+no_grad`冷建普通buffer／图，或明确约束上下文一致。不要靠删输出复制／cache隔离绕过错误。
-- **真实shape**：相同数值语义不保证shape／stride一致；padding派生position_ids、广播维度、尾批、decode与prefill都可能不同。先实际暖机，不删除frozen检查。
-- **变化状态**：权重／规则更新、cache增长、RNG、梯度／optimizer与AMP按后端语义处理；保留实际捕获对象拥有的规则／scale等图外张量，退出临时评测上下文后仍需存活，不能只保留模型权重。训练静态梯度alias、sample隔离、激活寿命及更新验收见[训练分支](training.md)。本页纯前向经验不直接覆盖训练step。
-- **并发与多卡**：捕获流、回放流、依赖Event与静态buffer寿命一起管理；两个线程或跨stream不能默认共享同一图状态。Graph不自动让分层模型成为流水线。
-- **释放**：同步使用者后在图所属device/context内释放资源。Ascend多卡不能依赖退出时恰好处于正确device；核实际清理日志，不以进程正常结束代替验证。
-- **覆盖**：Python hook／计数不一定随replay执行；用绑定、重放和目标设备任务核对真实算法工作。缺host flow不当零下发成本。
-- **冷启动**：用`N×(T_eager−T_replay)>T_build`粗筛回本，前提是同口径完整调用时间且已计copy／输出；开发与维护成本另计。编译／capture不混稳态，也不从一次完整任务中消失。
-
-## 4. 失败或无收益时怎么走
-
-| 实际证据 | 有界处置 |
-|---|---|
-| 捕获包含数据相关控制／动态输出shape | 把该处留图外或用真实shape桶；保留语义，重新选连贯边界 |
-| 已编译执行器绑定另一stream | 按实际后端检查在目标流绑定／暖机是否支持；成本不值时分别比较compile与手工图 |
-| compile内部已捕获图，外层再capture失败 | 避免盲目嵌套，选择一层控制回放；失败只限定本版本／试法 |
-| capture图很多、图间copy／包装仍占主导 | 合并可捕获片段，复用状态，计完整调用；不因“已经用图”跳到写核 |
-| 长设备kernel／中间读写仍主导 | 现成融合／compile或kernel外援，附当前graph基线及目标成本 |
-| 冷编译、输入copy、输出clone吃掉收益 | 计真实调用次数／完整成本后回退，别只选稳态快值 |
-| host关联缺失、但重放确实更快 | 报“减少执行组织开销的证据”，保留CPU／runtime／依赖细分未知，不强凑归因比例 |
-
-## 5. 带边界的经验
-
-2026-11-09，Ascend 910B2／CANN9.0.0／torch2.9.0／torch-npu2.9.0.post2，GLM32同16题batch16：已验A融合＋KV小图上扩大到Norm／QDQ／投影GEMM／RoPE／MLP两段图，评分140.067481→92.228505秒（省34.1542%）。同场四步设备任务并集0.630249→0.644872秒，空窗1.474348→0.443154秒；设备任务反增，host单核下发21849→4769。支持主动扩大稳定片段，不是“所有kernel已最优”或全部gap等于CPU的证明。
-
-首轮teacher RoPE形状`[1,1,64]`漏了真实HF生成的`[16,1,64]`；补真实generate暖机，保留计时内frozen门禁。`npu`／`npugraph_ex`独立Norm数值通过，但当前跨stream／嵌套capture试法失败，未进入模型；不外推后端普遍不可用。
-
-来源项目报告：`docs/experiments/glm32-pytorch-generation.stage1.report.md`第8–9节，工件`artifacts/runs/20261109_glm32_graph_compile_retry1/`。路径只作证据标识，原始工件未随skill发布；通用方法不依赖读取开发机材料。该轮无全量／通用尾批／并发验收。
-
-2026-11-11，Ascend 910B2同版本栈，GLM47已用46个MoE小图后，扩大为47层prefix／tail＋两份设备级KV QDQ图，动态cache／attention仍在图外。4步直接下发51884→3512，GMM均368，设备并集0.5314→0.5452秒；图执行184→752、设备任务反增。与prefill复用packed QDQ组合后，同8题256预算稳态评分222.6436→67.4119秒；首次暖机／校验算入中位数则230.9245→108.9869秒。不是新增DSL核收益，也不与前轮倍数相乘。详见[MoE案例](case-moe-eval.md#第二阶段扩大图复用已有prefill核)；尾批／长期／全量未验。
+- **静态输出别名覆盖（Output Aliasing）**：Graph 重放返回的是同一静态输出张量引用，下一次 Replay 会原地覆写其内容；下游消费者若需跨步保留结果，必须在消费前显式 `clone()` 并计入耗时。
+- **图外引用悬空与设备销毁**：被录制进图内的定标系数或路由表张量必须在整个图生命周期内保持存活引用；多卡环境下销毁图对象前须先同步对应流并切回图所属的 `device` 上下文。
+- **Python Hook 静默失效**：Graph 重放直接提交底层硬件任务，录制期间走过的 Python `forward_hook` 或 Python 计数器在重放时不会再次触发；算子覆盖率须通过静态绑定记录、输出数值与设备侧 Trace 硬件任务数互证。

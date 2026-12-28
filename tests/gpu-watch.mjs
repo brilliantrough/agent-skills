@@ -344,16 +344,19 @@ console.log(JSON.stringify({
     assert.deepEqual(keptAfterFail.nextSeen.probe, ["ppu-lab:0"]);
   }
 
-  // 3. probe-template.py 语法与实跑（过滤参数 + 多机部分失败 + 全失败退出码）
+  // 3. probe-template.py 语法与实跑（过滤参数 + MIG [N/A] + 多机部分失败 + 全失败退出码）
   {
-    const templatePath = join(root, "skills/research/gpu-idle-watch/references/probe-template.py");
-    const tplProj = join(tmp, "tpl-proj");
-    mkdirSync(join(tplProj, ".git"), { recursive: true });
-    mkdirSync(join(tplProj, ".agents/gpu-watch"), { recursive: true });
+    const prevBackend = process.env.GPU_WATCH_BACKEND;
+    process.env.GPU_WATCH_BACKEND = "smi";
+    try {
+      const templatePath = join(root, "skills/research/gpu-idle-watch/references/probe-template.py");
+      const tplProj = join(tmp, "tpl-proj");
+      mkdirSync(join(tplProj, ".git"), { recursive: true });
+      mkdirSync(join(tplProj, ".agents/gpu-watch"), { recursive: true });
 
-    // Windows 不按 shebang 解析 PATH。只替换外部命令，模板仍启动真实子进程，绝不连接 GPU/SSH。
-    const mock = join(tplProj, "commands.py");
-    writeFileSync(mock, `import sys
+      // Windows 不按 shebang 解析 PATH。只替换外部命令，模板仍启动真实子进程，绝不连接 GPU/SSH。
+      const mock = join(tplProj, "commands.py");
+      writeFileSync(mock, `import sys
 cmd, *args = sys.argv[1:]
 if cmd == "ssh" and args[-2] == "down-node":
     print("ssh connect timeout", file=sys.stderr)
@@ -362,59 +365,69 @@ assert cmd == "bash" and args[0] == "-c" and "--query-gpu=" in args[1] and "--qu
 print("0, GPU-000, 100, 81820, 0")
 print("1, GPU-111, 100, 20000, 0")
 print("2, GPU-222, 100, 60000, 0")
+print("3, MIG-333, 100, 48000, [N/A]")
 print("--apps--")
 print("GPU-222")
 `);
-    const tplCopy = join(tplProj, ".agents/gpu-watch/probe.py");
-    const template = readFileSync(templatePath, "utf8");
-    const tplText = template.replace("subprocess.run(argv,", `subprocess.run([sys.executable, ${JSON.stringify(mock)}, *argv],`);
-    assert.notEqual(tplText, template);
-    writeFileSync(tplCopy, tplText.replace('HOSTS = ["local"]', 'HOSTS = ["local", "down-node"]'));
+      const tplCopy = join(tplProj, ".agents/gpu-watch/probe.py");
+      const template = readFileSync(templatePath, "utf8");
+      const tplText = template.replace("subprocess.run(argv,", `subprocess.run([sys.executable, ${JSON.stringify(mock)}, *argv],`);
+      assert.notEqual(tplText, template);
+      writeFileSync(tplCopy, tplText.replace('HOSTS = ["local"]', 'HOSTS = ["local", "down-node"]'));
 
-    const tplSpec = resolveSpec({ cwd: tplProj, probe: ".agents/gpu-watch/probe.py" });
-    const tplSample = await runProbe({ ...tplSpec, gpuIndices: [0, 1, 2], minFreeMiB: 40000 });
-    assert.equal(tplSample.ok, true);
-    assert.deepEqual(tplSample.failedScopes, ["down-node"]);
-    assert.equal(tplSample.idle.length, 1);
-    assert.equal(tplSample.idle[0].id, "local:GPU-000");
-    assert.match(tplSample.summary, /local 1\/3空 · down-node 异常/);
-    assert.match(tplSample.errors[0], /down-node: ssh connect timeout/);
+      const tplSpec = resolveSpec({ cwd: tplProj, probe: ".agents/gpu-watch/probe.py" });
+      const tplSample = await runProbe({ ...tplSpec, gpuIndices: [0, 1, 2], minFreeMiB: 40000 });
+      assert.equal(tplSample.ok, true);
+      assert.deepEqual(tplSample.failedScopes, ["down-node"]);
+      assert.equal(tplSample.idle.length, 1);
+      assert.equal(tplSample.idle[0].id, "local:GPU-000");
+      assert.match(tplSample.summary, /local 1\/3空 · down-node 异常/);
+      assert.match(tplSample.errors[0], /down-node: ssh connect timeout/);
 
-    // 探针模板同步支持 GPU_WATCH_ALLOW_SHARED（GPU-222 有进程但显存空闲 60000 MiB、利用率 0%）
-    const tplSharedSpec = resolveSpec({ cwd: tplProj, probe: ".agents/gpu-watch/probe.py", allowShared: true, gpuIndices: [0, 1, 2], minFreeMiB: 40000 });
-    const tplShared = await runProbe(tplSharedSpec);
-    assert.equal(tplShared.ok, true);
-    assert.deepEqual(tplShared.idle.map((c) => c.id), ["local:GPU-000", "local:GPU-222"]);
-    assert.match(tplShared.idle[1].label, /已用 0\.1 GiB，利用率 0%/);
+      // MIG / 虚拟卡返回 [N/A] 利用率时不崩溃，正常按可用显存判定空闲
+      const tplMig = await runProbe({ ...tplSpec, gpuIndices: [3], minFreeMiB: 40000 });
+      assert.equal(tplMig.ok, true);
+      assert.deepEqual(tplMig.idle.map((c) => c.id), ["local:MIG-333"]);
 
-    // 探针模板：GPU_WATCH_ALLOW_SHARED=1 且未配任何阈值时应拒绝，避免满载卡误报；同时验证旧 env 不残留
-    const prevEnv = {
-      GPU_WATCH_ALLOW_SHARED: process.env.GPU_WATCH_ALLOW_SHARED,
-      GPU_WATCH_MAX_USED_MIB: process.env.GPU_WATCH_MAX_USED_MIB,
-      GPU_WATCH_MAX_UTIL_PCT: process.env.GPU_WATCH_MAX_UTIL_PCT,
-    };
-    process.env.GPU_WATCH_ALLOW_SHARED = "1";
-    process.env.GPU_WATCH_MAX_USED_MIB = "9999";
-    process.env.GPU_WATCH_MAX_UTIL_PCT = "99";
-    try {
-      const tplNoThreshold = await runProbe(resolveSpec({ cwd: tplProj, probe: ".agents/gpu-watch/probe.py", allowShared: true }));
-      assert.equal(tplNoThreshold.ok, false);
-      assert.match(tplNoThreshold.errors[0], /GPU_WATCH_ALLOW_SHARED=1 requires at least one/);
-      const tplStrictClean = await runProbe({ ...tplSpec, gpuIndices: [0, 1, 2], minFreeMiB: 40000 });
-      assert.equal(tplStrictClean.ok, true);
-      assert.deepEqual(tplStrictClean.idle.map((c) => c.id), ["local:GPU-000"]);
-    } finally {
-      for (const [k, v] of Object.entries(prevEnv)) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
+      // 探针模板同步支持 GPU_WATCH_ALLOW_SHARED（GPU-222 有进程但显存空闲 60000 MiB、利用率 0%）
+      const tplSharedSpec = resolveSpec({ cwd: tplProj, probe: ".agents/gpu-watch/probe.py", allowShared: true, gpuIndices: [0, 1, 2], minFreeMiB: 40000 });
+      const tplShared = await runProbe(tplSharedSpec);
+      assert.equal(tplShared.ok, true);
+      assert.deepEqual(tplShared.idle.map((c) => c.id), ["local:GPU-000", "local:GPU-222"]);
+      assert.match(tplShared.idle[1].label, /已用 0\.1 GiB，利用率 0%/);
+
+      // 探针模板：GPU_WATCH_ALLOW_SHARED=1 且未配任何阈值时应拒绝，避免满载卡误报；同时验证旧 env 不残留
+      const prevEnv = {
+        GPU_WATCH_ALLOW_SHARED: process.env.GPU_WATCH_ALLOW_SHARED,
+        GPU_WATCH_MAX_USED_MIB: process.env.GPU_WATCH_MAX_USED_MIB,
+        GPU_WATCH_MAX_UTIL_PCT: process.env.GPU_WATCH_MAX_UTIL_PCT,
+      };
+      process.env.GPU_WATCH_ALLOW_SHARED = "1";
+      process.env.GPU_WATCH_MAX_USED_MIB = "9999";
+      process.env.GPU_WATCH_MAX_UTIL_PCT = "99";
+      try {
+        const tplNoThreshold = await runProbe(resolveSpec({ cwd: tplProj, probe: ".agents/gpu-watch/probe.py", allowShared: true }));
+        assert.equal(tplNoThreshold.ok, false);
+        assert.match(tplNoThreshold.errors[0], /GPU_WATCH_ALLOW_SHARED=1 requires at least one/);
+        const tplStrictClean = await runProbe({ ...tplSpec, gpuIndices: [0, 1, 2], minFreeMiB: 40000 });
+        assert.equal(tplStrictClean.ok, true);
+        assert.deepEqual(tplStrictClean.idle.map((c) => c.id), ["local:GPU-000"]);
+      } finally {
+        for (const [k, v] of Object.entries(prevEnv)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
       }
-    }
 
-    // 全部节点失败返回 ok=false
-    writeFileSync(tplCopy, tplText.replace('HOSTS = ["local"]', 'HOSTS = ["down-node"]'));
-    const allFail = await runProbe(tplSpec);
-    assert.equal(allFail.ok, false);
-    assert.match(allFail.errors[0], /down-node: ssh connect timeout/);
+      // 全部节点失败返回 ok=false
+      writeFileSync(tplCopy, tplText.replace('HOSTS = ["local"]', 'HOSTS = ["down-node"]'));
+      const allFail = await runProbe(tplSpec);
+      assert.equal(allFail.ok, false);
+      assert.match(allFail.errors[0], /down-node: ssh connect timeout/);
+    } finally {
+      if (prevBackend === undefined) delete process.env.GPU_WATCH_BACKEND;
+      else process.env.GPU_WATCH_BACKEND = prevBackend;
+    }
   }
 
   // 4. Pi 扩展：项目隔离 + 未信任拦截 + /gpu-watch trust + 状态展示 + 跨重启 cwd 透传

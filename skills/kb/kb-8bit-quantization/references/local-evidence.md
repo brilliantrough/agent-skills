@@ -1,187 +1,122 @@
-# 本地实测账本：配置与掉点一起读
+# 本地实测台账：配置与精度退化（$\Delta\text{Acc}$）配对记录
 
-证据期：2026-10-17～20。模型GLM-4.7-Flash；Ascend 910B2、CANN9.0.0，PyTorch研究路径。W/A/KV均为伪量化，GEMM与cache实际存储仍BF16；不代表原生8-bit部署成绩。
+证据采集期：2026-10-17 至 2026-10-20。基座模型：`GLM-4.7-Flash`；硬件与运行时：`Ascend 910B2`、`CANN 9.0.0`、PyTorch 研究路径。`W / A / KV` 均采用伪量化模拟（`FakeQuant QDQ`），底层矩阵乘与缓存存储仍为 `BF16`，所得分数衡量数值舍入契约而非原生 8-bit 部署吞吐。
 
-## 1. 共用评分协议
+## 1. 共用评测协议
 
-- HellaSwag validation、ARC-Easy test、ARC-Challenge test各512，seed42固定随机同题；zero-shot、无chat template、max_length1024。
-- 指标：三任务acc_norm等权均值，单位%；掉点=`BF16−候选`，单位pp。
-- 唯一BF16基线：417/419/292题正确，81.4453/81.8359/57.0313%，均值73.4375%。后续复用；核对真实题目三哈希，不按曾错标的旧doc_id盲连。
-- 512是反复使用的研发集，所有相关正式验收仍为null。128是其中子集；n4只是链路。
-- 每512配置1536题、6141候选评分请求。新路径去重5680实际输入、279579有效token、763个无padding forward；batch上限8。
+- 数据集：HellaSwag `validation`、ARC-Easy `test`、ARC-Challenge `test` 各抽样 512 题，`seed=42` 固定同题；zero-shot、无 chat template、`max_length=1024`。
+- 核心指标：三任务 `acc_norm` 等权均值（单位 `%`）；精度退化 $\Delta\text{Acc} = \text{Acc}_{\text{BF16}} - \text{Acc}_{\text{candidate}}$（单位 `pp`）。
+- 唯一 `BF16` 基线：正确题数 `417 / 419 / 292`，准确率 `81.4453% / 81.8359% / 57.0313%`，三任务均值 `73.4375%`（通过题目内容三元组哈希严格对齐，避免旧 `doc_id` 顺序漂移）。
+- 样本性质：512 题为研发期重复使用的选参验证集（128 题为其子集，`n=4` 仅用于冒烟校验），未在独立留出集上做正式统计非劣效检验。
+- 负载规模：每组 512 配置含 1536 道题、6141 次候选打分请求；去重后为 5680 条实际输入、279,579 个有效 token、763 次无 padding 前向（`batch <= 8`）。
 
-## 2. 旧W/A per-tensor：六候选的完整条件
+## 2. 早期 `W/A per-tensor` 六组候选对照
 
-权重：每Linear/专家矩阵对称Amax RTN。A：动态per-tensor，专家/投影独立。KV：逐token/head，写入/读出均QDQ，历史不重定标；Q/P BF16。batch1、旧torch grouped后端。
+条件：权重按每 `Linear`/专家矩阵做对称 `Amax` RTN；激活 `A` 为动态 `per-tensor`（专家/投影独立）；`KV` 为逐 `token/head` 写入与读出 `QDQ`（历史不重定标），`Q/P` 保持 `BF16`；`batch=1`，旧版 `torch` grouped 后端。
 
-σ配方：A均值中心、Δ=√2σ；KV均值中心、Δ=.625σ。Amax配方零中心。**换σ也换了中心，不是仅统计量单变量消融。**
+注：表中 `σ` 配方令 `A` 取均值中心、`Δ = √2·σ`，`KV` 取均值中心、`Δ = 0.625·σ`；`Amax` 配方为零中心。**切换 `σ` 同时改变了中心点定义，属于联合变更而非纯统计量单因素消融。**
 
-| 方法 | A/KV定标 | 均值 | BF16掉点 |
-|---|---|---:|---:|
-| RTN | Amax | 69.0755 | 4.3620 |
-| RTN | σ | 72.3958 | 1.0417 |
-| 真融合SQ，α=.5 | Amax | 70.1823 | 3.2552 |
-| 真融合SQ，α=.5 | σ | 70.7031 | 2.7344 |
-| 配对QuaRot，seed42 | Amax | 69.6615 | 3.7760 |
-| 配对QuaRot，seed42 | σ | 71.4844 | 1.9531 |
+| 方法 | `A/KV` 定标规则 | 三任务均值 (%) | $\Delta\text{Acc}$ (`BF16 - 候选`, pp) |
+| --- | --- | ---: | ---: |
+| RTN | `Amax` | 69.0755 | 4.3620 |
+| RTN | `σ`（含均值中心） | 72.3958 | 1.0417 |
+| 融合 SmoothQuant（`α=0.5`） | `Amax` | 70.1823 | 3.2552 |
+| 融合 SmoothQuant（`α=0.5`） | `σ`（含均值中心） | 70.7031 | 2.7344 |
+| 配对 QuaRot（`seed=42`） | `Amax` | 69.6615 | 3.7760 |
+| 配对 QuaRot（`seed=42`） | `σ`（含均值中心） | 71.4844 | 1.9531 |
 
-- RTN σ比Amax高3.3203pp，93得42失，描述性95%区间[1.8229,4.8177]。
-- QuaRot σ比自身Amax高1.8229pp，67得39失，区间[.5859,3.125]。
-- SQ σ比RTN σ低1.6927pp；不能据此否定其他粒度的SQ。本轮不是A per-channel，不能用“逐channel缩放抵消”解释所有结果。
-- SQ训练校准64×256，188Norm共享组，补偿所有消费者含router；没有在线X/s。
-- QuaRot特殊GLM head/低秩布局：95Norm、3179消费者、2991down；V/o使用H20⊗H256，RoPE后完整256维QK配对。
+- RTN `σ` 相比 `Amax` 净增 `+3.3203 pp`（93 得 42 失，描述性 95% 区间 `[1.8229, 4.8177]`）；QuaRot `σ` 相比自身 `Amax` 净增 `+1.8229 pp`（67 得 39 失，区间 `[0.5859, 3.1250]`）。
+- 在 `W/A per-tensor` 粗粒度下，融合 SQ `σ` 反而比 RTN `σ` 低 `1.6927 pp`（校准集 `64×256`，覆盖 188 个共享 Norm 组并补偿含 router 在内的全部下游消费者）；该负结果受限于 `per-tensor` 粒度，不可外推否定细粒度分组下的 SQ（对比第 5 节）。
+- QuaRot 适配 GLM 特殊注意力与低秩结构：覆盖 95 个 Norm、3179 个消费者与 2991 个 down 投影，`V/o` 采用 `H20 ⊗ H256` 配对并在 RoPE 后对完整 256 维 `QK` 配对旋转。
+- 溯源：`deployable-w8a8kv8.final.report.md`（commit `33a267d`），对应 `assets/local-results.csv` 中的 `legacy_tensor_methods` 比较组。
 
-来源：`deployable-w8a8kv8.final.report.md`，发布33a267d；逐任务CSV随知识库保存为比较组`legacy_tensor_methods`。
+## 3. 注意力 `QKVP` 节点诊断与 `A per-channel` 对照
 
-## 3. 旧QKVP诊断与A per-channel，不能混成同一组
+### 早期六组节点诊断（`W per-output-channel`、`batch=1`）
 
-### 旧六组诊断：W per-output-channel、batch1
+| 配方 | 三任务均值 (%) | 实验条件与结论边界 |
+| --- | ---: | --- |
+| Linear `Amax` | 70.7031 | 仅量化 Linear `W/A`，Attention 内部不插入 `QDQ` |
+| Linear `σ` | 72.3958 | `A per-tensor` 均值中心 `σ` |
+| Linear `minmax` 浮点中心 | 27.2135 | 早期浮点中心偏移实现的严重退化实例（不代表标准非对称 `INT8`） |
+| Linear `σ` + `QKVP` `σ` | 72.1354 | 跨 token 整 head `Q/K/V` 及逐 query 行 `P`（非部署态 `token/head KV8`） |
+| Linear `σ` + `QKVP` `Amax` | 69.0755 | 同上，`QKVP` 改用 `Amax` 定标 |
 
-| 配方 | 均值 | 解释 |
-|---|---:|---|
-| Linear Amax | 70.7031 | 只量化Linear W/A，Attention不额外QDQ |
-| Linear σ | 72.3958 | A per-tensor均值σ |
-| Linear minmax浮点中心 | 27.2135 | 旧中心偏移实现的真实大幅退化，不是所有非对称INT8的结果 |
-| Linear σ＋QKVP σ | 72.1354 | 跨token整head Q/K/V及query-row P；不是token/head KV8 |
-| Linear σ＋QKVP Amax | 69.0755 | 同上，额外QKVP节点换Amax |
+### `A per-channel` 下额外开启 `Q/P` 量化的影响（`W per-tensor`、`batch=8` 无 padding）
 
-### 后续RTN per-channel：W仍per-tensor
+激活 `A` 按每序列 × 输入通道（MoE 按专家 × 序列 × 通道）独立定标，`KV` 固定逐 `token/head` `0.625·σ`：
 
-A每序列×输入channel，MoE每expert×序列×channel；KV固定逐token/head .625σ，Q/P开关。batch8、逐样本统计、无padding。
+| `Q/P` 精度 | 正确题数（HS / AE / AC） | 三任务均值 (%) | $\Delta\text{Acc}$ (pp) |
+| --- | --- | ---: | ---: |
+| `BF16` | 405 / 411 / 296 | 72.3958 | 1.0417 |
+| `HiFloat8 QDQ`（仍 `BF16` 乘法） | 403 / 408 / 287 | 71.4844 | 1.9531 |
 
-| Q/P | 正确数HS/AE/AC | 均值 | BF16掉点 |
-|---|---|---:|---:|
-| BF16 | 405/411/296 | 72.3958 | 1.0417 |
-| HIF8 QDQ，仍BF16乘法 | 403/408/287 | 71.4844 | 1.9531 |
+额外对 `Q/P` 做 `HiFloat8 QDQ` 净失 14 题（21 得 35 失，降低 `0.9115 pp`），支持在 `W8A8KV8` 主线中令 `Q/P` 保持 `BF16`。注意台账中三次出现的 `72.3958%` 分别对应不同粒度与节点组合，总均值巧合相等不代表逐题预测一致。溯源：`hif8-std-e2e.stage2.report.md`、`perchannel-qp.stage1.report.md`（commit `c1f1eb6`）。
 
-额外QP8净少14题：21得35失，候选降低.9115pp；区间触零。这支持本轮保留Q/P BF16，不是原生INT8/FP8累加性能实验。
+## 4. 粒度与离线权重搜索目标对照（128 筛选 → 512 验证）
 
-**三个72.3958%不是同一次实验**：旧Linear σ不额外量化Attention；RTN σ是per-tensor A＋KV8；channel_kv8是per-channel A＋KV8。平均数相同不表示配置或逐题答案相同。
+在每任务 128 题子集上（`W` 对称 `Amax`、`A` 均值 `√2·σ`、`KV` `0.625·σ`、`Q/P BF16`、`batch=8`）：
 
-来源：`hif8-std-e2e.stage2.report.md`、`perchannel-qp.stage1.report.md`（c1f1eb6）。
+| `W` 粒度 | `A` 粒度 | 正确总题数 / 384 | 三任务均值 (%) |
+| --- | --- | ---: | ---: |
+| `per-tensor` | `per-channel` | 275 | 71.6146 |
+| `per-tensor` | `per-token` | 274 | 71.3542 |
+| `per-output-channel` | `per-channel` | 273 | 71.0938 |
+| `per-output-channel` | `per-token` | 275 | 71.6146 |
 
-## 4. 精度优先：W per-output、A per-token并不自动提点
+固定 `W per-output-channel`、`A per-token` 后，比较权重离线选参目标（`L_W` 为权重重建 MSE，`L_Y` 为校准激活下的线性层输出 MSE）与激活在线规则（`A0` 为全局 `mean + √2·σ`；`A1` 为按量化后 `W` 逐投影拟合的校准规则）：
 
-128/任务，W为对称Amax，A均值√2σ，KV .625σ、QP BF16、batch8/reference。
+- **128 题筛选关键反例**：对称 `L_W` 搜索将真实权重切片重建 MSE 压低至 `Amax` 的 `5.6%–6.4%`，但配 `A0` 时整模均值反而从 `71.6146%` 跌至 `70.0521%`（`-1.5625 pp`），证实局部权重 MSE 改善不能替代整模任务验收。
+- **512 题扩样结果**（旧 `torch` grouped 串行 + Triton QDQ）：
+  - `Amax + A0`：`1110/1536`（`72.2656%`，$\Delta\text{Acc} = 1.1719\text{ pp}$）
+  - `Amax + A1`：`1116/1536`（`72.6563%`，$\Delta\text{Acc} = 0.7813\text{ pp}$，较 `A0` 为 34 得 28 失，ARC-Challenge 单项净失 8 题）
+  - `L_W 对称 + A1`：`1109/1536`（`72.2005%`，$\Delta\text{Acc} = 1.2370\text{ pp}$）
+  - `L_Y 对称 + A1`：`1113/1536`（`72.4609%`，$\Delta\text{Acc} = 0.9766\text{ pp}$）
 
-| W | A | 正确/384 | 均值 |
-|---|---|---:|---:|
-| per-tensor | per-channel | 275 | 71.6146 |
-| per-tensor | per-token | 274 | 71.3542 |
-| per-output-channel | per-channel | 273 | 71.0938 |
-| per-output-channel | per-token | 275 | 71.6146 |
+溯源：`hif8-precision-first.parent-stage0.report.md`、`hif8-precision-first.core.report.md`（数值 `39fc4f1`，向量化搜索实现 `682239b`）。
 
-四格未显示稳定粒度收益；8题smoke曾多1题，不能据此下结论。新轴更符合部署/理论条件，不等于这个子集必涨。
+## 5. 原生 `npu_grouped_matmul` 后端 + 联合 `group128` + 融合 SmoothQuant
 
-### 权重目标与A规则：128筛选
+切换并固定原生 `npu_grouped_matmul` + 双卡双线程完整 batch 流水线（Triton QDQ、无 padding `batch <= 8`、`KV token/head 0.625·σ`、`Q/P BF16`）：
 
-W per-output、A per-token。A0为全局mean√2σ；A1为各投影训练校准规则，需按实际量化W重拟合。L_W是权重还原MSE，L_Y是训练输入投影输出MSE。
+| 配方 | `W` 契约 | `A` 契约 | HS / AE / AC 正确数 | 均值 (%) | $\Delta\text{Acc}$ (pp) | 评测墙钟 (min) |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| 新后端基线 | `per-output Amax` | `per-token A1` | 411 / 421 / 289 | 72.9818 | 0.4557 | 15.25 |
+| 联合 `group128` | `row-group128`（`L_W` 对称） | `token-group128`（重拟合 `A1`） | 408 / 414 / 298 | 72.9167 | 0.5208 | 16.34 |
+| 联合 `group64` | `row-group64`（`L_W` 对称） | `token-group64`（重拟合 `A1`） | 410 / 410 / 294 | 72.5260 | 0.9115 | 17.45 |
+| **融合 SQ + `group128`** | **融合后 `W` 重跑 `L_W` 对称** | **SQ 后新激活与新 `W` 重拟合 `A1`** | **414 / 413 / 299** | **73.3073** | **0.1302** | **16.88** |
 
-| W选参 | A0均值 | A1均值 |
-|---|---:|---:|
-| Amax，对称 | 71.6146 | 72.1354 |
-| L_W，对称 | 70.0521 | 71.0938 |
-| L_Y，对称 | 71.6146 | 70.8333 |
-| L_W，scale＋浮点center | 72.1354 | 70.5729 |
+- **后端切换效应**：同一 `Amax + A1` 配方从旧展开后端切至 `npu_grouped_matmul` 时均值由 `72.6563%` 变为 `72.9818%`（13 得 8 失），属于浮点算子实现差异，此后所有对比均锁定同一新后端。
+- **变换后缓存重绑**：融合 SQ 覆盖 188 组 Norm、3226 个 Linear 与 46 个 router，逐一校验全部 6264 个变换后权重摘要，用融合后模型的校准激活（WikiText2 `raw train` 独立 `fit`/`transfer` 各 `64×256`、`seed=42`，稀有专家补采至 `fit >= 32` / `transfer >= 16`）重搜 `W`（130 次对数盆地细化候选）与 `A1`（6264 条投影共享规则：4877 条 `mean-σ`、1377 条 `zero-σ`、10 条 `zero-Amax`）。
+- **分项退化不对称性**：融合 SQ + `group128` 相对 `BF16` 为 25 得 27 失（总体 $\Delta\text{Acc} = 0.1302\text{ pp}$，描述性 95% 区间 `[-1.0417, +0.7813]`），但分任务表现为 HellaSwag 退化 `0.5859 pp`、ARC-Easy 退化 `1.1719 pp`、ARC-Challenge 上升 `1.3672 pp`；均值接近零包含跨任务涨跌抵消，且区间跨零不等于统计非劣效已获证明。
+- 溯源：`hif8-joint-group-sq.report.md`（commit `16d3719`，源码 `682239b`），完整参数见 `assets/glm-hif8-sq-group128.yaml`。
 
-- 对称L_W真实切片重建MSE只剩Amax的约5.6%–6.4%，整模A0却低1.5625pp。局部指标不能替任务验收。
-- 对称L_Y相对L_W，训练输出误差的模块中位比约.54，W重建误差约1.10；不同目标不能简单排名。
-- A1在不同W上正负效果不同；没有稳定交互证据。规则在float-upstream训练输入拟合，不用未测的上游漂移替失败找借口。
-- 非对称L_Y未完成并按新路线停止，不补成已完成数据。非对称L_W模块重建MSE比对称版中位约.978，也不是整模收益保证。
+## 6. 局部尺度代理（Scale Proxy）有效与失效记录
 
-### 512扩样，旧torch grouped串行、Triton
+| 代理实验观察 | 实测指标变化 | 可迁移方法论结论 |
+| --- | --- | --- |
+| `HiFloat8` 共享 `σ` 规则 | Linear 激活尾部 NMSE `0.02758 → 0.003546`；`W8A8` `0.05448 → 0.02933` | 廉价共享规则可显著优于同码本 `Amax`，但代理改善仍须经整模验证。 |
+| `q99` 分位数规则 | 早期 `HiFloat8` A-only `0.009692 → 0.001519`，但劣于同组 `E4M3 Amax` | 严禁按“目标格式是否跑赢”反筛测试样本。 |
+| `σ/KL` 共享 `10σ` vs 输出 MSE 选参 | Linear 尾部 NMSE `0.0131`（落后输出误差选参 `0.00345`） | 主体分布 KL 散度对高能量稀疏尾部不敏感，选参损失必须贴近真实输出误差。 |
+| 34 目标 × 20,728 细网格 Oracle | `P`/logits 输出 MSE 中位降 `64% / 87.5%`，仍有 5 目标最差行退步 | 逐张量 Oracle 仅代表候选集误差下界，不可冒充在线可部署共享规则。 |
+| 固定 `1/8` 直觉锚点 | 34 个目标中仅 2 个接近实测最优尺度 | 经验常数只能作搜索初值，不可替代对数网格扫描。 |
 
-| W选参 | A规则 | 正确/1536 | 均值 | BF16掉点 |
-|---|---|---:|---:|---:|
-| Amax | A0 | 1110 | 72.2656 | 1.1719 |
-| Amax | A1 | 1116 | 72.6563 | .7813 |
-| L_W对称 | A1 | 1109 | 72.2005 | 1.2370 |
-| L_Y对称 | A1 | 1113 | 72.4609 | .9766 |
+溯源：`activation-scale-proxy.md`、`attention-scale-proxy.md`、`hif8-kl-std-scale.stage1.report.md`、`hif8-scale-refine.probe.report.md`。
 
-Amax+A1比A0为34得28失、+.3906pp，区间跨零；收益主要在ARC-Easy，ARC-Challenge净少8题。W离线优化两候选没超过Amax+A1。
+## 7. 评测吞吐与向量化搜索加速记录（与量化精度解耦）
 
-来源：`hif8-precision-first.parent-stage0.report.md`、`hif8-precision-first.core.report.md/.csv`（数值39fc4f1，后续批量实现682239b）。
+| 工程改造项 | 实测墙钟变化 | 数值与协议边界 |
+| --- | --- | --- |
+| `per-channel` `batch 1 → 8`（1536 题） | 入口 `207.2 → 34.2 min`（`6.065×`），均值 `72.4609% → 72.3958%` | 含 35 得 36 失（71 题翻转），跨样本/padding 定标变化不可视为逐位等价。 |
+| Triton `per-channel` / `per-token` 核 | 96 题 `1.29×` / 48 题 `1.196×` | 局部评分核加速比，不可与下游流水线倍数连乘。 |
+| 原生 `npu_grouped_matmul` + 双卡流水线 | 512 配置入口 `40.37 → 15.25 min`（`2.65×`） | 原生串行与双线程流水线逐项输出一致；相对旧展开算子存在少量浮点漂移。 |
+| `L_W` 130 候选离线搜索批量向量化 | 热态单投影 `2–13 s → 0.16–0.34 s`（首形状编译约 `4 s`） | 130 候选与选中尺度逐位一致，额外峰值显存仅 `+0.32–0.40 GiB`。 |
 
-## 5. 新后端＋联合group＋融合SQ：本轮最终选择
+双卡 `Ascend 910B2` 上去重 `BF16` 参数占 `55.77 GiB`，打包专家切片与原 `Linear` 共享底层 `storage`，不保留第二份权重副本。
 
-固定原生`npu_grouped_matmul`＋threaded双卡完整batch流水线，Triton QDQ、无padding batch≤8。KV固定token/head .625σ，QP BF16。
+## 8. 2026-10-25 `INT8` 补充观察（待复核线索）
 
-| 配方 | W | A | HS/AE/AC正确数 | 均值 | BF16掉点 | 入口分钟 |
-|---|---|---|---|---:|---:|---:|
-| 新后端原现任 | per-output Amax | per-token A1 | 411/421/289 | 72.9818 | .4557 | 15.25 |
-| 联合group128 | row-group128，L_W对称搜索 | token-group128，新A1 | 408/414/298 | 72.9167 | .5208 | 16.34 |
-| 联合group64 | row-group64，L_W对称搜索 | token-group64，新A1 | 410/410/294 | 72.5260 | .9115 | 17.45 |
-| 融合SQ＋group128 | 同融合后的W重新L_W搜索 | SQ后rows与新W重新A1 | 414/413/299 | **73.3073** | **.1302** | **16.88** |
+以下线索提取自服务器快照 `skills-upgrade-20261025T162521Z.tar.gz`（SHA256 `90e61c65...75e7f`），因缺少配对原始输入与计时契约，**单列作排障线索，不并入已核验 CSV 比较组**：
 
-- 后端切换同配方由72.6563→72.9818%，13得8失；不是量化算法收益。此后比较固定新后端。
-- group128比group64高.3906pp，但区间跨零；据点估计选128继续，不宣布普遍优于64。
-- 分组候选同时改变W粒度/选参与A规则；不是单因素group消融。
-- SQ后188组Norm、3226 Linear＋46router融合；6264个变换后W摘要逐项核对；使用新rows重做W/A。
-- 最终A规则6264条：4877 mean-σ、1377 zero-σ、10 zero-Amax；每投影共享规则，实际scale仍按token×group动态算。
-- 训练数据WikiText2 raw train：fit/transfer各64×256、seed42；每投影最多64行，稀有专家额外采样到fit≥32/transfer≥16。SQ统计来自64×256的fit窗口，新rows来自融合后的模型；两套数据不得混用。
-- A1初始67条规则：Amax零中心＋α=2^(k/4)、k=−12…20的零/均值σ；先8行筛选前2条，加入Amax与mean√2σ保底，再全fit比较相对融合浮点W输出。边界命中可扩展，不从任务分倒推α。
-- W初始97个对数候选：Δ=(amax/32768)×2^(k/4)、k=−32…64；3个间隔盆地，1/16与1/256 octave两轮细化。当前对称group正常路径共130次候选评估；触边扩展、非对称或L_Y的预算不同。
-- 覆盖6264 Linear、46原生GMM、47 KV层；n4与512规则文件完全相同。W缓存和A规则均绑定变换后实际W。
-
-| SQ＋group128相对 | 得/失 | 提升pp | 描述性95%区间pp |
-|---|---:|---:|---|
-| 未融合group128 | 35/29 | +.3906 | [−.5859,+1.4323] |
-| 新后端原现任 | 53/48 | +.3255 | [−.9766,+1.6276] |
-| BF16参考 | 25/27 | −.1302 | [−1.0417,+.7813] |
-
-**最差任务没有同样接近BF16**：HS掉.5859pp，ARC-Easy掉1.1719pp，ARC-Challenge涨1.3672pp；均值允许涨点抵消。正式非劣/独立确认未做，不把“区间跨零”解释为等价。
-
-用户对这个研发结果满意，停止追加QuaRot/旧矩阵。它是有希望的HiF8配方，不是“HiF8普遍比E4M3好”的证明，也不是生产量化导出。
-
-来源：`hif8-joint-group-sq.report.md`（16d3719），源682239b；工件标识`20261020_fused_sq_g128_v1`、`20261020_joint_group_sq_v2`。完整可迁移配置在模板和本节，原始模型/张量/缓存不随skill打包。
-
-## 6. Proxy给过哪些正确与错误方向
-
-| 观察 | 实测 | 可迁移教训 |
-|---|---|---|
-| HIF8固定共享σ规则 | 扩展Linear激活only尾部NMSE .02758→.003546；W8A8 .05448→.02933 | 便宜共享规则可以明显超过本格式Amax；代理不等于整模 |
-| q99规则 | 早期HIF8 A-only .009692→.001519，W8A8 .020198→.012113 | 有效候选，但仍输该组E4M3 Amax；不能按HIF8赢否筛样本 |
-| Attention联合QKVP | 尾部NMSE约.204→.0127；E4M3 Amax约.0114 | HIF8改进大不等于比E4M3更好；此处不是部署KV8 |
-| σ/KL共享10σ | Linear尾部.0131，落后q99 .00765；输出误差选k达.00345 | 选参损失决定规则；KL主体可看不见关键尾部 |
-| 细网格34目标、20728候选 | P/logits输出MSE中位降64%/87.5%；各有5目标最坏行退步 | oracle仍有空间，不能在线逐张量搜索或称共享规则 |
-| 固定1/8锚点 | 34目标仅2个接近已测最好 | 1/8是初始化直觉，不是最佳尺度规律 |
-
-矩阵NMSE与单行NMSE、A-only与W8A8、训练与验证、mean与worst10%不能混在同一列排名；这些数值只对应各自报告的代理集合。
-
-来源：`activation-scale-proxy.md`、`attention-scale-proxy.md`、`hif8-kl-std-scale.stage1.report.md`、`hif8-scale-refine.probe.report.md`。极端P行、KL并列与层组恢复的详细反例见诊断文档。
-
-## 7. 提速经验：不是量化能力涨分
-
-| 工作 | 实测 | 限制 |
-|---|---|---|
-| per-channel B1→B8，同1536题 | 均值72.4609→72.3958%；入口207.2→34.2min，6.065× | 35得36失、71正确性翻转、90改答案；净少1题≠只变1题 |
-| 旧Triton，96题 | 评分270→230s，1.17× | 旧B1/per-tensor倍率不可搬用 |
-| 新per-channel batch8核，96题 | 264.42→204.95s，1.29× | 同候选LL一致；非512倍率，AICore仍低 |
-| per-token核，48题 | 263.13→219.94s，1.196× | 评分口径；入口1.17×，不与上行连乘 |
-| 原生GMM＋流水线，48题 | 评分约221→73s | 原生GMM改变8题LL、未改答案；原生串行/流水线逐项一致 |
-| 同配方新后端512 | 入口40.37→15.25min，2.65× | backend改变了少量答案，不能视作数学逐位等价 |
-| L_W搜索批量化 | 热态完整投影2–13s→.16–.34s，首形状约4s | 130候选全保留；新增allocated .323–.401GiB |
-| SQ变换后6264W搜索，4片 | 每片约480–493s | 包含各片加载/融合重放；不是单卡时间 |
-
-旧权重搜索group128剩1731模块续算238s、group64剩3662模块491s；**不是从零6264模块耗时**。SQ准备约17.6min也不是单次评测时间。
-
-两个910B2上BF16去重参数约55.77GiB，没有第二份完整BF16备份；grouped buffers共享Linear storage。allocated与reserved要分开，不能把绑定切片重复计内存。
-
-来源：`glm-eval-memory-batch.probe.report.md`、`fast-eval-error-localization.final.report.md`、`hif8-batch8-specialization.report.md`、`hif8-precision-fast-eval.report.md`、最终联合group报告。
-
-## 8. 2026-10-25 INT8回流观察（待复核）
-
-来源：服务器`skills-upgrade-20261025T162521Z.tar.gz`中的`kb-8bit-quantization/SKILL.md`，SHA256 `90e61c65e9cc0da93e36be8c24f2a9879fbf6d14b52fb207e4e6bd8e4e275e7f`。独立领域库`kernel-knowledge`的`sources/local-skills/kb-8bit-quantization/SKILL.md`也保存该快照；两份相同叙述不是独立复现。
-
-以下仅保留可追查的观察，**不并入前述GLM-4.7-Flash伪量化比较组或结果CSV**。本次回流未取得这些数字对应的完整结果、输入、SDK与计时合同，不能复算或作新项目保证。
-
-| 原记录 | 尚缺条件／允许的用途 |
-|---|---|
-| GLM-4-32B，INT8的α=1：截断率6–31%，单层NMSE 0.11–0.57、整模logits NMSE 1.21 | 缺样本、层、误差定义与原始结果；提示检查真实激活截断，不视为总体范围 |
-| 原生Amax端到端1.135×，σ路径0.934×；动态Amax比自研统计＋量化便宜约6倍 | 缺同输入基线、计时范围、冷/热态与实现版本；只作后续对照线索 |
-| 修正项FP32相加、换反量化权重行和、不修正、零中心时NMSE一致 | 缺逐组数据，不能据此普遍排除中心修正错误 |
-| `npu_quant_matmul` / aclnnQuantMatmulV5的第二操作数末维上限65535，词表N=151552触发 | 按当前API版本核查；不与Triton启动grid/coreDim限制混为一谈。确实超限再考虑BF16或分块并重验 |
-
-可直接采用的判断：INT8固定范围可能截断；共用量化公式的单层对照只能检验实现自洽；需要原精度对照和真实输入。原记录的“α≥4起”不是安全保证；HiF8与E4M3不是同一格式，浮点也不能免除范围检查。
-
-拿到对应报告/结果后，补齐条件、复算并更新此节状态；不要把待复核数字静默升级为已验结论，也不要因缺附件抹去有价值的负面线索。
+- **`GLM-4-32B` 对称 `INT8` 窄范围截断线索**：当 `α=1` 时记录到激活截断率 `6%–31%`、单层 NMSE `0.11–0.57`、整模 logits NMSE `1.21`；提示切换到整数 `INT8` 时必须先在真实激活上核查 `±α·σ` 截断比例，但也不存在“`α >= 4` 即普遍安全”的固定常数。
+- **算子输出维硬件上限**：`npu_quant_matmul`（`aclnnQuantMatmulV5`）当时版本对右矩阵末维存在 `65535` 上限，词表投影 `N = 151552`（`lm_head`）直接触发越界；接原生 `INT8` GEMM 前须核对当前 CANN API 形状约束，超限层做分块或保持 `BF16` 并独立验证。

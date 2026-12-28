@@ -2,7 +2,7 @@
 # skills-sync.sh — 本仓分组同步 + 外部依赖(pi/opencode/codex 三个 setup 共用,也可单跑)
 #
 # 分组 = 仓库 skills/ 下的目录(base/research/accel/kb/ppt):新增 skill 只需放入对应组目录。
-# 策略:base/research/ppt 每次刷新且漂移先备份;accel 缺才装(本机特化不覆盖);kb 每次刷新、不备份。
+# 策略:base/research/accel/ppt 每次刷新且漂移先备份;kb 每次刷新、不备份。
 # 安装:整目录复制到 ~/.agents/skills/<名>;Claude Code(~/.claude/skills/<名>)与 Antigravity
 #       (~/.gemini/config/skills/<名>,原生 CLI/App 与 T3 Code 隔离目录共用)建逐个 skill 的符号链接
 #       (Git Bash 无真链接时退回复制),Claude 另按选择部署审查代理。
@@ -160,7 +160,7 @@ esac
 LIVE="$HOME/.agents/skills"
 BACKUPS="$HOME/.local/share/agent-skills/.backups"
 TS="$(date +%Y%m%d%H%M%S)"
-N_INST=0; N_UPD=0; N_KEEP=0; N_SAME=0
+N_INST=0; N_UPD=0; N_SAME=0
 
 # 漂移比对忽略行尾差异(历史 CRLF 安装 vs tarball 的 LF;BSD diff 不支持时退回逐字节)
 DIFF_RQ=(diff -rq)
@@ -179,8 +179,8 @@ copy_sync() {  # 整目录替换(先建临时再换名,避免半拷状态)
 }
 
 SYNCED_SKILLS=" "
-sync_one() {  # $1=组 $2=策略(refresh|missing) $3=备份(1|0) $4=名
-  local grp="$1" policy="$2" dobak="$3" s="$4"
+sync_one() {  # $1=组 $2=备份(1|0) $3=名
+  local grp="$1" dobak="$2" s="$3"
   local src="$SRC/$grp/$s" live="$LIVE/$s"
   SYNCED_SKILLS="$SYNCED_SKILLS$s "
   # 复制回退平台上,上轮由本脚本拷进宿主目录的副本内容等于更新前的共享目录;
@@ -192,8 +192,6 @@ sync_one() {  # $1=组 $2=策略(refresh|missing) $3=备份(1|0) $4=名
     && "${DIFF_RQ[@]}" "$live" "$agy_skills/$s" >/dev/null 2>&1; then managed_agy=1; fi
   if [ ! -d "$live" ]; then
     copy_sync "$src" "$live"; echo "installed: $grp/$s"; N_INST=$((N_INST+1))
-  elif [ "$policy" = missing ]; then
-    echo "kept: $grp/$s(缺才装组,不覆盖本机特化)"; N_KEEP=$((N_KEEP+1))
   elif "${DIFF_RQ[@]}" "$src" "$live" >/dev/null 2>&1; then
     echo "unchanged: $grp/$s"; N_SAME=$((N_SAME+1))
   else
@@ -259,48 +257,59 @@ link_mirror() {  # $1=目标目录 $2=名 $3=共享实体目录 $4=镜像是否�
 
 for g in $SYNC_GROUPS; do
   case "$g" in
-    base|research|ppt) policy=refresh; bak=1 ;;
-    accel) policy=missing; bak=0 ;;
-    kb)    policy=refresh; bak=0 ;;
+    base|research|accel|ppt) bak=1 ;;
+    kb)                      bak=0 ;;
   esac
   [ -d "$SRC/$g" ] || continue
-  echo "== $g 组($policy$([ "$bak" = 1 ] && echo ',漂移先备份')) =="
+  echo "== $g 组(refresh$([ "$bak" = 1 ] && echo ',漂移先备份')) =="
   for d in "$SRC/$g"/*/; do
-    [ -f "$d/SKILL.md" ] && sync_one "$g" "$policy" "$bak" "$(basename "$d")"
+    [ -f "$d/SKILL.md" ] && sync_one "$g" "$bak" "$(basename "$d")"
   done
 done
 
-# deprecated: project-rules-setup 已并入 trust-pyramid/references/project-setup.md；
-# 仅在同步 base 组且本仓不再包含该目录时退役旧受管副本与镜像（备份后移除，保留他源副本）。
+# deprecated: 已并入深模块或退役的旧受管 Skill 目录；
+# 仅在同步对应组且本仓不再包含该目录时退役旧受管副本与镜像（备份后移除，保留他源副本）。
+retire_managed_skill() { # $1=组 $2=旧目录名
+  local _grp="$1" _name="$2" _retire_live="$LIVE/$2" _mroot _mpath _mlink
+  [ ! -d "$SRC/$_grp/$_name" ] || return 0
+  for _mroot in "$claude_skills" "$agy_skills"; do
+    [ -n "$_mroot" ] || continue
+    _mpath="$_mroot/$_name"
+    if [ -L "$_mpath" ]; then
+      _mlink="$(readlink "$_mpath" 2>/dev/null || true)"
+      if { [ -e "$_retire_live" ] && [ "$_mpath" -ef "$_retire_live" ]; } \
+        || [ "$_mlink" = "$_retire_live" ] \
+        || [ "$_mlink" = "../../.agents/skills/$_name" ] \
+        || [ "$_mlink" = "../../../.agents/skills/$_name" ]; then
+        rm -f "$_mpath"; echo "retired link: $_mpath"
+      fi
+    elif [ -d "$_mpath" ] && [ -d "$_retire_live" ] && "${DIFF_RQ[@]}" "$_retire_live" "$_mpath" >/dev/null 2>&1; then
+      rm -rf "$_mpath"; echo "retired copy: $_mpath"
+    fi
+  done
+  if [ -d "$_retire_live" ] && [ ! -L "$_retire_live" ]; then
+    mkdir -p "$BACKUPS"
+    mv "$_retire_live" "$BACKUPS/retired-$_name-$TS"
+    echo "retired: $_retire_live -> $BACKUPS/retired-$_name-$TS"
+  fi
+}
+
 case " $SYNC_GROUPS " in
   *" base "*)
-    if [ ! -d "$SRC/base/project-rules-setup" ]; then
-      _retire_live="$LIVE/project-rules-setup"
-      for _mroot in "$claude_skills" "$agy_skills"; do
-        [ -n "$_mroot" ] || continue
-        _mpath="$_mroot/project-rules-setup"
-        if [ -L "$_mpath" ]; then
-          _mlink="$(readlink "$_mpath" 2>/dev/null || true)"
-          if { [ -e "$_retire_live" ] && [ "$_mpath" -ef "$_retire_live" ]; } \
-            || [ "$_mlink" = "$_retire_live" ] \
-            || [ "$_mlink" = "../../.agents/skills/project-rules-setup" ] \
-            || [ "$_mlink" = "../../../.agents/skills/project-rules-setup" ]; then
-            rm -f "$_mpath"; echo "retired link: $_mpath"
-          fi
-        elif [ -d "$_mpath" ] && [ -d "$_retire_live" ] && "${DIFF_RQ[@]}" "$_retire_live" "$_mpath" >/dev/null 2>&1; then
-          rm -rf "$_mpath"; echo "retired copy: $_mpath"
-        fi
-      done
-      if [ -d "$_retire_live" ] && [ ! -L "$_retire_live" ]; then
-        mkdir -p "$BACKUPS"
-        mv "$_retire_live" "$BACKUPS/retired-project-rules-setup-$TS"
-        echo "retired: $_retire_live -> $BACKUPS/retired-project-rules-setup-$TS"
-      fi
-    fi
+    for _old_base in project-rules-setup deepseek-efficiency quick-do; do
+      retire_managed_skill base "$_old_base"
+    done
+    ;;
+esac
+case " $SYNC_GROUPS " in
+  *" research "*)
+    for _old_res in exp-discuss exp-probe exp-batch exp-campaign; do
+      retire_managed_skill research "$_old_res"
+    done
     ;;
 esac
 
-echo "== 本仓 skills 同步完成:装 $N_INST,更新 $N_UPD,保留 $N_KEEP,未变 $N_SAME =="
+echo "== 本仓 skills 同步完成:装 $N_INST,更新 $N_UPD,未变 $N_SAME =="
 
 MANAGED_CLAUDE_EXT=" "; MANAGED_AGY_EXT=" "
 if [ "$CAN_LINK" != 1 ]; then

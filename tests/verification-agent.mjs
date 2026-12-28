@@ -13,18 +13,18 @@ const contract = await read("skills/base/verification/references/reviewer.md");
 assert.match(skill, /按档位与风险委派/);
 assert.match(skill, /具体验收条件、命令、fixture、平台和运行环境由项目决定/);
 assert.match(skill, /不预制测试矩阵/);
-assert.match(skill, /条目随功能累积/);
-assert.match(skill, /最小可重复条目/);
-assert.match(skill, /默认快查与改动相关的旧条目/);
-assert.match(contract, /相关旧条目/);
-assert.match(contract, /旧条目快查是默认动作/);
-assert.match(contract, /条目由主 Agent 落盘并接入门禁/);
+assert.match(skill, /增量回归累积/);
+assert.match(skill, /最小可执行回归/);
+assert.match(contract, /受影响旧条目冒烟/);
+assert.match(contract, /邻近短回归/);
+assert.match(contract, /最小可重复回归/);
+assert.match(contract, /供主会话补齐/);
 assert.match(await read("tests/README.md"), /安装简洁性条目/);
 assert.match(await read("tests/setup-preflight.py"), /^    check_setup_preferences\(\)$/m);
 assert.match(await read("scripts/check.sh"), /preflight_out="\$\(python3 tests\/setup-preflight\.py 2>&1\)/);
 assert.match(skill, /verification-reviewer/);
-assert.match(contract, /确认关键测试能因旧缺陷失败/);
-assert.match(contract, /不报告简洁性/);
+assert.match(contract, /在旧缺陷或违规输入下确实变红/);
+assert.match(contract, /代码简洁度与去冗余归/);
 
 for (const path of [
   "templates/pi/agents/verification-reviewer.md",

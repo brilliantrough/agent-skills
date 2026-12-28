@@ -1,0 +1,5 @@
+interface:
+  display_name: "Accelerator Skill Template"
+  short_description: "Distill validated accelerator setups into layered vendor references and local host profiles"
+policy:
+  allow_implicit_invocation: false

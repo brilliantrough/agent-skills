@@ -44,6 +44,14 @@ def check_student_t_quantiles() -> None:
     for df, p, target in expected:
         got = calibrate.t_crit(df, p)
         assert abs(got - target) < 1e-5, (df, p, got, target)
+        tail = float(calibrate.scipy_stats.t.sf(got, df))
+        assert abs(tail - p) < 1e-6, (df, p, tail)
+    assert calibrate.kendall_tau_b([1.0, 1.0, 1.0], [1.0, 2.0, 3.0]) is None
+    assert calibrate.spearman_rho([1.0, 1.0, 1.0], [1.0, 2.0, 3.0]) is None
+    tau = calibrate.kendall_tau_b([1.0, 2.0, 2.0, 4.0], [10.0, 20.0, 25.0, 40.0])
+    rho = calibrate.spearman_rho([1.0, 2.0, 2.0, 4.0], [10.0, 20.0, 25.0, 40.0])
+    assert tau is not None and abs(tau - 0.9128709) < 1e-5, tau
+    assert rho is not None and abs(rho - 0.9486833) < 1e-5, rho
 
 
 def check_impl_cases(tmp: pathlib.Path) -> None:
@@ -305,6 +313,8 @@ def check_proxy_cases(tmp: pathlib.Path) -> None:
     lvl_w4 = w4_only["levels"][0]
     assert lvl_w4["tier_filter"] == "w4a4" and lvl_w4["sigma_n"] > lvl_p["sigma_n"], (lvl_w4, lvl_p)
     assert lvl_w4["translated_proxy_threshold"] is not None and lvl_w4["mde_95_proxy"] is not None
+    # Small-sample Student-t check: 2 models x 3 replicates -> df_within = 2*(3-1) = 4, t_0.975,4 = 2.776445 (> 1.96)
+    assert abs(lvl_w4["mde_95_proxy"] / lvl_w4["sigma_diff"] - calibrate.t_crit(4.0, 0.025)) < 1e-6, lvl_w4
 
     # 7) Negative slope & zero sigma_diff must safely emit None instead of dividing by zero
     neg_zero_csv = tmp / "proxy_neg_zero.csv"

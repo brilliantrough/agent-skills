@@ -74,11 +74,13 @@ def make_source(tmp):
         (repo / "skills/base" / skill).mkdir()
         (repo / "skills/base" / skill / "SKILL.md").write_text(f"{skill}\n", encoding="utf-8")
     for skill in (
-        "load-mem", "deepseek-efficiency", "unslop-changes", "codebase-taste", "t3-plan-execute", "orca-plan-execute",
+        "load-mem", "steady-do", "unslop-changes", "codebase-taste", "t3-plan-execute", "orca-plan-execute",
         "verification-setup", "trust-pyramid", "goal-run", "goal-explore", "multi-agent",
     ):
         shutil.copytree(ROOT / "skills/base" / skill, repo / "skills/base" / skill)
-    rtc = "skills/research/pi05-nero-state-rtc"
+    shutil.copytree(ROOT / "skills/research/exp-workflow", repo / "skills/research/exp-workflow")
+    shutil.copytree(ROOT / "skills/accel/accel-platform-install", repo / "skills/accel/accel-platform-install")
+    rtc = "skills/kb/pi05-nero-state-rtc"
     shutil.copytree(ROOT / rtc, repo / rtc)
     (repo / "templates/pi").mkdir(parents=True)
     (repo / "templates/pi/settings.json").write_text('{"demo": true}\n', encoding="utf-8")
@@ -180,7 +182,7 @@ def entry_asset_closure():
         "skills/base/trust-pyramid/references/project-setup.md",
         "skills/base/multi-agent/SKILL.md",
         "skills/base/multi-agent/references/guide.md",
-        "skills/base/deepseek-efficiency/SKILL.md",
+        "skills/base/steady-do/SKILL.md",
         "skills/base/unslop-changes/SKILL.md",
         "skills/base/unslop-changes/references/reviewer.md",
         "skills/base/codebase-taste/SKILL.md",
@@ -190,8 +192,8 @@ def entry_asset_closure():
         "skills/base/verification-setup/references/domain-probes.md",
         "skills/base/goal-run/SKILL.md",
         "skills/base/goal-explore/SKILL.md",
-        "skills/research/pi05-nero-state-rtc/SKILL.md",
-        "skills/research/pi05-nero-state-rtc/references/open-loop.md",
+        "skills/kb/pi05-nero-state-rtc/SKILL.md",
+        "skills/kb/pi05-nero-state-rtc/references/open-loop.md",
         "setup.sh", "scripts/update-hosts.sh", "scripts/runtime-deps.sh",
     }
     for line in text.splitlines():
@@ -602,7 +604,7 @@ def main():
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "codeload" not in proc.stdout and "tarball" not in proc.stdout, proc.stdout
         assert (sync_home / ".agents/skills/demo/SKILL.md").read_text() == "demo skill\n"
-        skills = ("load-mem", "deepseek-efficiency", "unslop-changes", "codebase-taste", "t3-plan-execute", "orca-plan-execute",
+        skills = ("load-mem", "steady-do", "unslop-changes", "codebase-taste", "t3-plan-execute", "orca-plan-execute",
                   "verification-setup", "trust-pyramid", "goal-run", "goal-explore", "multi-agent")
         for skill in skills:
             assert (sync_home / f".agents/skills/{skill}/SKILL.md").read_bytes() == (ROOT / f"skills/base/{skill}/SKILL.md").read_bytes()
@@ -711,51 +713,74 @@ def main():
         assert not (ROOT / "skills/base/project-rules-setup").exists(), "project-rules-setup 已并入 trust-pyramid，不应恢复独立目录"
         ct_skill = (sync_home / ".agents/skills/codebase-taste/SKILL.md").read_text(encoding="utf-8")
         assert "不进入日常开发自动流程" in ct_skill and "只读提案" in ct_skill and "consolidator" in ct_skill
-        # 老机器原地更新：使用独立 HOME 验证已退役的受管 project-rules-setup 与镜像链接被备份移出，他源副本保留
+        # 老机器原地更新：使用独立 HOME 验证已退役的受管 base/research 技能与镜像链接被备份移出，他源副本保留
         retire_home = tmp / "retire-home"
-        old_live = retire_home / ".agents/skills/project-rules-setup"
-        old_live.mkdir(parents=True)
-        (old_live / "SKILL.md").write_text("legacy\n", encoding="utf-8")
-        old_agy = retire_home / ".gemini/config/skills/project-rules-setup"
-        old_agy.parent.mkdir(parents=True, exist_ok=True)
-        if os.name != "nt" and not sys.platform.startswith(("msys", "cygwin")):
-            old_agy.symlink_to(old_live)
-        else:
-            shutil.copytree(old_live, old_agy)
+        retired_base = ("project-rules-setup", "deepseek-efficiency", "quick-do")
+        retired_res = ("exp-discuss", "exp-probe", "exp-batch", "exp-campaign")
+        for rname in retired_base + retired_res:
+            old_live = retire_home / ".agents/skills" / rname
+            old_live.mkdir(parents=True)
+            (old_live / "SKILL.md").write_text("legacy\n", encoding="utf-8")
+            old_agy = retire_home / ".gemini/config/skills" / rname
+            old_agy.parent.mkdir(parents=True, exist_ok=True)
+            if os.name != "nt" and not sys.platform.startswith(("msys", "cygwin")):
+                old_agy.symlink_to(old_live)
+            else:
+                shutil.copytree(old_live, old_agy)
         old_foreign = retire_home / ".claude/skills/project-rules-setup"
         old_foreign.mkdir(parents=True, exist_ok=True)
         (old_foreign / "SKILL.md").write_text("my-local-fork\n", encoding="utf-8")
         retire_env = dict(env, HOME=str(retire_home), AGENT_SKILLS_COMMON="1", AGENTS_TAIL="0")
-        proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "base"], capture_output=True,
+        proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "base", "research"], capture_output=True,
                               text=True, env=retire_env, stdin=subprocess.DEVNULL, timeout=180, check=False)
         assert proc.returncode == 0, proc.stdout + proc.stderr
-        assert not old_live.exists(), "旧受管 project-rules-setup 应已备份移出"
-        assert not old_agy.exists() and not old_agy.is_symlink(), "指向旧 project-rules-setup 的受管镜像应清理"
+        for rname in retired_base + retired_res:
+            assert not (retire_home / ".agents/skills" / rname).exists(), f"旧受管 {rname} 应已备份移出"
+            old_agy = retire_home / ".gemini/config/skills" / rname
+            assert not old_agy.exists() and not old_agy.is_symlink(), f"指向旧 {rname} 的受管镜像应清理"
+            assert list((retire_home / ".local/share/agent-skills/.backups").glob(f"retired-{rname}-*")), f"退役 {rname} 前须保留备份"
         assert (old_foreign / "SKILL.md").read_text(encoding="utf-8") == "my-local-fork\n", "他源同名副本不得被误删"
-        assert list((retire_home / ".local/share/agent-skills/.backups").glob("retired-project-rules-setup-*")), "退役旧副本前须保留备份"
         ma_skill = (sync_home / ".agents/skills/multi-agent/SKILL.md").read_text(encoding="utf-8")
         ma_guide = (sync_home / ".agents/skills/multi-agent/references/guide.md").read_text(encoding="utf-8")
         assert ma_guide == (ROOT / "skills/base/multi-agent/references/guide.md").read_text(encoding="utf-8")
         assert "divergent exploration" in ma_skill and "3-5" in ma_skill and "at most two" in ma_skill and "goal-run" in ma_skill
         assert "Divergent exploration" in ma_guide and "3-5" in ma_guide and "at most two" in ma_guide and "goal-run" in ma_guide
         assert "Tool calls extend capability" in ma_skill and "self-check" in ma_skill and "collapse back to a single-agent pass" in ma_skill
-        assert "handoff distortion" in ma_guide and "collapse execution back into a single-agent pass" in ma_guide and "self-check" in ma_guide
+        assert "handoff distortion" in ma_guide.lower() and "collapse execution back into a single-agent pass" in ma_guide and "self-check" in ma_guide
         # 第二次在同一 HOME 上跑:复用 clone,未变不重写
         proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "base"], capture_output=True,
                               text=True, env=env, stdin=subprocess.DEVNULL, timeout=180, check=False)
         assert proc.returncode == 0 and "unchanged: base/demo" in proc.stdout, proc.stdout
         print("PASS skills-sync.sh:真实入口从受管 clone 取源并幂等同步")
 
+        exp_wf_installed = sync_home / ".agents/skills/exp-workflow"
         rtc = sync_home / ".agents/skills/pi05-nero-state-rtc"
-        assert not rtc.exists(), "base 不应安装科研组技能"
+        assert not exp_wf_installed.exists() and not rtc.exists(), "base 不应安装科研组或知识库组技能"
         for action in ("installed", "unchanged"):
             proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "research"], capture_output=True,
                                   text=True, env=env, stdin=subprocess.DEVNULL, timeout=60, check=False)
             assert proc.returncode == 0, proc.stdout + proc.stderr
-            assert f"{action}: research/{rtc.name}" in proc.stdout, proc.stdout
+            assert f"{action}: research/exp-workflow" in proc.stdout, proc.stdout
+        assert not rtc.exists(), "pi05-nero-state-rtc 已归入 kb 组，research 同步不应混装"
+        for action in ("installed", "unchanged"):
+            proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "kb"], capture_output=True,
+                                  text=True, env=env, stdin=subprocess.DEVNULL, timeout=60, check=False)
+            assert proc.returncode == 0, proc.stdout + proc.stderr
+            assert f"{action}: kb/{rtc.name}" in proc.stdout, proc.stdout
         for file in ("SKILL.md", "references/open-loop.md"):
-            assert (rtc / file).read_bytes() == (ROOT / "skills/research" / rtc.name / file).read_bytes()
-        print("PASS research:pi05-nero-state-rtc 按需安装，开环指南随包同步，重跑未改写")
+            assert (rtc / file).read_bytes() == (ROOT / "skills/kb" / rtc.name / file).read_bytes()
+        # accel 组采用先备份本地漂移再覆盖刷新（bak=1），确保跨平台方法论持续升级且旧本机改动不丢。
+        accel_installed = sync_home / ".agents/skills/accel-platform-install"
+        proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "accel"], capture_output=True,
+                              text=True, env=env, stdin=subprocess.DEVNULL, timeout=60, check=False)
+        assert proc.returncode == 0 and "installed: accel/accel-platform-install" in proc.stdout, proc.stdout + proc.stderr
+        (accel_installed / "SKILL.md").write_text("host-local-drift\n", encoding="utf-8")
+        proc = subprocess.run(["bash", str(ROOT / "skills-sync.sh"), "accel"], capture_output=True,
+                              text=True, env=env, stdin=subprocess.DEVNULL, timeout=60, check=False)
+        assert proc.returncode == 0 and "updated: accel/accel-platform-install" in proc.stdout, proc.stdout + proc.stderr
+        assert (accel_installed / "SKILL.md").read_bytes() == (ROOT / "skills/accel/accel-platform-install/SKILL.md").read_bytes()
+        assert list((sync_home / ".local/share/agent-skills/.backups/accel").glob("accel-platform-install.bak-*")), "accel 漂移刷新前须保留备份"
+        print("PASS research/kb/accel:按组分流安装，pi05-nero-state-rtc 归位 kb，accel 漂移先备份再刷新")
 
         # 公共块只写用户级文件:候选源码树里的 AGENTS.md 不被创建,隔离 HOME 的宿主文件才是目标。
         (repo / "AGENTS.tail.md").write_text(

@@ -977,8 +977,8 @@ collect_setup_plan() {
   else
   SKILL_GROUPS=(base)
   ask "安装/更新 research 组(算法研究、实验、PyTorch 性能与 kernel;每次刷新·漂移自动备份)?" N SHARED_RESEARCH && SKILL_GROUPS+=(research)
-  ask "安装/更新 accel 组(算力平台模板;缺才装·本机特化不覆盖)?" N SHARED_ACCEL && SKILL_GROUPS+=(accel)
-  ask "安装/更新 kb 组(公共算力知识;每次刷新)?" N SHARED_KB && SKILL_GROUPS+=(kb)
+  ask "安装/更新 accel 组(跨平台算力方法与多厂商参考;每次刷新·漂移自动备份)?" N SHARED_ACCEL && SKILL_GROUPS+=(accel)
+  ask "安装/更新 kb 组(公共算力知识与课题组经验台账;每次刷新)?" N SHARED_KB && SKILL_GROUPS+=(kb)
   ask "安装/更新 ppt 组(南大 HTML/PPTX、Dashi、ppt-master 与独立依赖;需 Node 20+、Python 3.10+)?" N SHARED_PPT && SKILL_GROUPS+=(ppt)
   case "${SKILLS_EXTERNAL:-}" in
     skip) PLAN_SKILLS_EXTERNAL=skip ;;
@@ -1986,7 +1986,7 @@ fi
 
 # ---- 7. skills 本体 ----
 # 分组 = 仓库 skills/{base,research,accel,kb,ppt}/ 目录,策略由 skills-sync.sh 执行:
-# base/research 每次刷新且漂移先备份;accel 缺才装(本机特化不覆盖);kb 每次刷新。
+# base/research/accel/ppt 每次刷新且漂移先备份;kb 每次刷新。
 # 客户端实体直落 ~/.agents/skills/<名>(装了 Claude Code 时同步 ~/.claude/skills/<名>)。
 # 同步器随后用 npx skills 补装外部设计依赖、更新已登记第三方。
 if [ "${AGENT_SKILLS_HOST_ONLY:-0}" = 1 ]; then

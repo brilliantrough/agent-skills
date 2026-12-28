@@ -663,8 +663,8 @@ collect_setup_plan() {
     else
     PLAN_SKILLS=" base"
     ask '安装/更新 research 组（算法研究、实验、PyTorch 性能与 kernel；每次刷新·漂移自动备份）？' N SHARED_RESEARCH && PLAN_SKILLS+=" research"
-    ask '安装/更新 accel 组（算力平台模板；缺才装·本机特化不覆盖）？' N SHARED_ACCEL && PLAN_SKILLS+=" accel"
-    ask '安装/更新 kb 组（公共算力知识；每次刷新）？' N SHARED_KB && PLAN_SKILLS+=" kb"
+    ask '安装/更新 accel 组（跨平台算力方法与多厂商参考；每次刷新·漂移自动备份）？' N SHARED_ACCEL && PLAN_SKILLS+=" accel"
+    ask '安装/更新 kb 组（公共算力知识与课题组经验台账；每次刷新）？' N SHARED_KB && PLAN_SKILLS+=" kb"
     ask '安装/更新 ppt 组（南大 HTML/PPTX、Dashi、ppt-master 与独立依赖；需 Node 20+、Python 3.10+）？' N SHARED_PPT && PLAN_SKILLS+=" ppt"
     case "${SKILLS_EXTERNAL:-}" in
       skip) PLAN_EXTERNAL_DESIGN=0; PLAN_EXTERNAL_PROFILE=skip ;;

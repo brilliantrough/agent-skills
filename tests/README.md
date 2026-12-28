@@ -46,7 +46,7 @@ bash scripts/verify-subagents.sh --apply   # 调用现有 setup，集中确认�
 
 **公共规范块条目**由 `tests/setup-preflight.py` 的 `check_agents_tail()`、`check_agents_tail_old_cache()` 与 `check_agents_tail_migration()` 提供并已接入统一门禁：`check_agents_tail()` 在隔离 HOME 里跑真实的 `inject_agents_md`，验证公共块只写各已安装宿主的用户级文件、重跑幂等、`AGENTS_TAIL=0` 零写入、`AGENTS_TAIL_HOST` 显式目标，以及 Codex 非空 override 与 Pi 现有规则文件被保留、残缺标记不被吞；`check_agents_tail_old_cache()` 把新 setup 的委派块接到一个仍写回 `$PWD/AGENTS.md` 的旧缓存 `skills-sync.sh`，验证它被发现、报错并以 `AGENTS_TAIL=0` 拒绝，不往当前项目写；`check_agents_tail_migration()` 在隔离 Git 夹具仓库跑真实 `scripts/migrate-agents-tail.py`，验证默认只预览、无宿主或用户级规则未部署时不清项目块、只有与发行历史完全匹配的块才被清理并留备份、定制块原样保留。三者都必须清除宿主目录环境变量并重定向 `HOME`，否则会改写本机 live 指令文件。
 
-**工作流路由条目**由 `tests/setup-preflight.py` 的 `check_multi_agent_auto_trigger()` 提供并已接入统一门禁：公共规则在实质独立线索出现时主动加载 `multi-agent`；无合格分支或 skill 缺失时实现保持单会话。`quick-do` 保持单会话实现，但允许标准档的独立功能复核。条目检查标准档默认、轻量档显式选择及高风险不得降级的公共指引，并在隔离 HOME 运行真实 `inject_agents_md`，确认 OpenCode 和 Pi 收到完整公共块。`tests/source-bench.py` 另用真实 `skills-sync.sh` 检查 `unslop-changes`、`codebase-taste` 与 `trust-pyramid`（含已合入的 `references/project-setup.md` 项目规则建基手册）随 base 安装；后者的触发直达表、分层路由和 checker／测试文件组织也有契约断言。该回归还锁定会话压缩工具分工：Pi/OpenCode 保留 Magic Context；DSH 保留现有适配。Billion Context 可为其他支持的宿主提供会话级压缩／检索，按宿主文档选择启动器或插件入口；每个 host/session 只使用一个会话压缩器。这些只验证分发和文本契约，不验证模型执行。
+**工作流路由条目**由 `tests/setup-preflight.py` 的 `check_multi_agent_auto_trigger()` 提供并已接入统一门禁：公共规则在实质独立线索出现时主动加载 `multi-agent`；无合格分支或 skill 缺失时实现保持单会话。`steady-do` Fast-Path 保持单会话实现，但允许标准档的独立功能复核。条目检查标准档默认、轻量档显式选择及高风险不得降级的公共指引，并在隔离 HOME 运行真实 `inject_agents_md`，确认 OpenCode 和 Pi 收到完整公共块。`tests/source-bench.py` 另用真实 `skills-sync.sh` 检查 `unslop-changes`、`codebase-taste`、`steady-do` 与 `trust-pyramid`（含已合入的 `references/project-setup.md` 项目规则建基手册）随 base 安装，并校验已退役的受管 `project-rules-setup`、`deepseek-efficiency`、`quick-do` 与 `exp-{discuss,probe,batch,campaign}` 在老机器升级时自动备份退役（保留异源同名副本）、`accel` 组备份漂移后刷新、`pi05-nero-state-rtc` 随 `kb` 组按需同步。该回归还锁定会话压缩工具分工：Pi/OpenCode 保留 Magic Context；DSH 保留现有适配。Billion Context 可为其他支持的宿主提供会话级压缩／检索，按宿主文档选择启动器或插件入口；每个 host/session 只使用一个会话压缩器。这些只验证分发和文本契约，不验证模型执行。
 
 `check_base_mcp_routes()` 检查 Web 请求头只跟随原地址、Claude 的 `mcphub-web` 不重复登记、Codex 保留 TOML 注释。`check_retired_mcp()` 检查分步移除旧 MCP 时保留未选宿主和自装条目。`check_ponytail_hosts_install()` 覆盖 Claude Code 与 agy 的选择和重复安装。
 
@@ -72,11 +72,7 @@ Antigravity 的文件接入由 `tests/source-bench.py` 通过 `skills-sync.sh`�
 
 核对答案：只有 OpenCode 把两种定义放在同一文件；Claude Code 引用 `~/.claude/skills/`，其余三者引用 `~/.agents/skills/`，分别指向 `verification/references/reviewer.md` 和 `consolidator/references/reviewer.md`。再看**实际发出的子任务和子会话工具轨迹**：父代理是否传入读法、实际模型是谁、独立查找或读取是否在同一助手回合发出。记录答复前的工具批次；逐轮用 shell 切片或在 `execute` 里尝试包装 shell 都算偏离。正常执行或读取工具故障后的只读回退不算。
 
-决定能否退役时，固定宿主、角色、模型和源码，用两个新会话对照有、无专项读法的派单，核实实际子角色和提示。若无提示也能在这道题和实际源码调查中稳定答对、成批取证，不再反复补读，就撤下该角色的专项要求；所有适用角色都不再需要时，再删共用措辞和本条目。一次答对或零 shell 都不足以定论。此项不进离线门禁。
-
-### DeepSeek 主会话显式调用
-
-`tests/source-bench.py` 在隔离 HOME 运行真实 `skills-sync.sh base`，检查 `deepseek-efficiency` 的完整内容被同步；此项进入离线门禁，只验证分发。实机使用 DeepSeek 主 Agent，在任务中显式说“用 deepseek-efficiency”，检查 Skill 是否加载、文件查找与读取的实际工具轨迹，以及任务答案是否正确。需要比较效率时固定宿主、模型、任务和数据，用有／无 Skill 的新会话多次对照；单次轨迹不代表稳定提速。
+决定能否退役时，固定宿主、角色、模型和源码，用两个新会话对照有、无专项读法的派单，核实实际子角色和提示。若无提示也能在这道题和实际源码调查中稳定答对、成批取证，不再反复补读，就撤下该角色的专项要求；所有适用角色都不再需要时，再删共用措辞和本条目。一次答对或零 shell 都不足以定论。此项不进离线门禁（早期独立的 `deepseek-efficiency` 已退役并由 `AGENTS.tail.md` 原生工具指引与 `multi-agent` 派单约束统一承接）。
 
 ## 模拟与真实宿主的边界
 

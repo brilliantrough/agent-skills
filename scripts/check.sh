@@ -5,6 +5,7 @@
 set -uo pipefail
 # 调用者环境不得关闭 Python 回归中的 assert；静态契约自身也不用 assert 判定失败。
 export PYTHONOPTIMIZE=0
+export PYTHONDONTWRITEBYTECODE=1
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 
 HAS_PY=1
@@ -46,7 +47,7 @@ for f in modules/*/setup.sh; do
   bash -n "$f" 2>/dev/null || err "bash -n 失败: $f"
 done
 while IFS= read -r f; do
-  python3 -m py_compile "$f" 2>/dev/null || err "py_compile 失败: $f"
+  python3 -B -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec", dont_inherit=True)' "$f" 2>/dev/null || err "py_compile 失败: $f"
 done < <(find skills scripts -name '*.py' -type f 2>/dev/null)
 info "shell 与 python 语法检查完成"
 preflight_out="$(python3 tests/setup-preflight.py 2>&1)"; preflight_rc=$?
@@ -102,12 +103,15 @@ info "合计: $total"
 
 # ---- 3. README 计数与结构一致 ----
 echo "== 3. 文档计数 =="
-grep -q "## Skills（本仓 $total 个）" README.md || err "README 标题计数不是 $total"
-grep -q "#skills本仓-$total-个" README.md || err "README 目录锚点不是 $total"
+grep -q "## Skills（本仓 $total 个）" skills/README.md || err "skills/README.md 标题计数不是 $total"
 base_n=$(echo "$counts" | tr ' ' '\n' | sed -n 's/^base=//p')
 grep -q "默认 base $base_n 个" README.md || err "README 里 base 数量不是 $base_n"
 grep -q "共 $total 个" README.md || err "README 的组合计不是 $total"
-info "README: 本仓 $total 个, base $base_n 个"
+grep -q "默认 base $base_n 个" skills/README.md || err "skills/README.md 里 base 数量不是 $base_n"
+grep -q "共 $total 个" skills/README.md || err "skills/README.md 的组合计不是 $total"
+grep -q "默认同步 base $base_n 个" opencode/README.md || err "opencode/README.md 里 base 数量不是 $base_n"
+grep -q "共 $total 个" opencode/README.md || err "opencode/README.md 的组合计不是 $total"
+info "README / skills/README / opencode/README: 本仓 $total 个, base $base_n 个"
 
 # ---- 4. 敏感值与个人路径 ----
 echo "== 4. 敏感值 / 个人路径 =="
@@ -199,9 +203,13 @@ echo "== 6. skills 文本 =="
 text_out=$(python3 - <<'PY'
 import os, re, subprocess
 try:
-    files = subprocess.check_output(["git", "ls-files", "-co", "--exclude-standard", "skills"], text=True).split("\n")
+    files = subprocess.check_output(
+        ["git", "ls-files", "-co", "--exclude-standard", "skills", "guides", "README.md", "pi/README.md", "opencode/README.md", "dsh/README.md", "CONTRIBUTING.md"],
+        text=True,
+    ).split("\n")
 except Exception:
-    files = [os.path.join(d, f) for d, _, fs in os.walk("skills") for f in fs]
+    files = [os.path.join(d, f) for root in ("skills", "guides") if os.path.isdir(root) for d, _, fs in os.walk(root) for f in fs]
+    files += ["README.md", "pi/README.md", "opencode/README.md", "dsh/README.md", "CONTRIBUTING.md"]
 files = [f for f in files if f.endswith(".md") and os.path.isfile(f)]
 FENCE = re.compile(r"^\s*(```|~~~)")
 LINK = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
@@ -264,7 +272,7 @@ echo "== 7. skill lint =="
 lint_out=$(python3 - <<'PY'
 import os, re
 DESC_MAX, BODY_MAX, ITEM_MAX = 400, 24000, 400
-# 上游原文技能与 accel 组（装一次、就地特化）不受 description 长度约束
+# 上游原文技能保持原样，不套用本地 description / 条目长度约束
 UPSTREAM = {"grilling", "domain-modeling", "tdd", "diagnosing-bugs", "code-review", "teach", "codebase-design", "pr", "wizard", "prototype"}
 skills = {}
 for g in sorted(os.listdir("skills")):
@@ -273,7 +281,7 @@ for g in sorted(os.listdir("skills")):
         for n in sorted(os.listdir(gp)):
             if os.path.isfile(os.path.join(gp, n, "SKILL.md")):
                 skills[n] = (g, os.path.join(gp, n))
-readme = open("README.md", encoding="utf-8").read()
+catalog = open("skills/README.md", encoding="utf-8").read()
 corpus = {}
 for r, ds, fs in os.walk("."):
     ds[:] = [x for x in ds if x not in (".git", "node_modules", "docs")]
@@ -299,9 +307,14 @@ for name, (group, d) in skills.items():
         bad.append(f"{main}: 缺单行 description；写“做什么＋何时用＋与相邻 skill 的分工”")
     elif desc[0] not in "\"'" and re.search(r": | #", desc):
         bad.append(f"{main}: description 未加引号却含 ': ' 或 ' #'，YAML 会解析失败；改写该处标点或整体加引号")
-    if group != "accel" and name not in UPSTREAM and len(desc.strip("\"'")) > DESC_MAX:
+    if name not in UPSTREAM and len(desc.strip("\"'")) > DESC_MAX:
         bad.append(f"{main}: description {len(desc)} 字符，上限 {DESC_MAX}；删掉对正文流程的复述，保留触发词")
-    if group != "accel" and name not in UPSTREAM:
+    if name not in UPSTREAM:
+        dmi = meta.get("disable-model-invocation", "").strip("\"'").lower() == "true"
+        oa_path = os.path.join(d, "agents", "openai.yaml")
+        oa_disallow = os.path.isfile(oa_path) and "allow_implicit_invocation: false" in open(oa_path, encoding="utf-8").read()
+        if dmi != oa_disallow:
+            bad.append(f"{main}: disable-model-invocation: true 与 agents/openai.yaml 的 allow_implicit_invocation: false 须双向同步")
         fenced = False
         for i, line in enumerate(raw.split("\n"), 1):
             if line.lstrip().startswith("```"):
@@ -312,8 +325,8 @@ for name, (group, d) in skills.items():
     size = len(raw.encode("utf-8"))
     if size > BODY_MAX:
         bad.append(f"{main}: {size} 字节，上限 {BODY_MAX}；把查表、案例和分支知识拆到 references/")
-    if f"`{name}`" not in readme and f"/{name}/" not in readme:
-        bad.append(f"README.md: 技能表里没有 `{name}`；在 {group} 组的表里加一行")
+    if f"`{name}`" not in catalog and f"/{name}/" not in catalog:
+        bad.append(f"skills/README.md: 技能表里没有 `{name}`；在 {group} 组的表里加一行")
     docs = [os.path.join(r, f) for r, _, fs in os.walk(d) for f in fs if f.endswith(".md")]
     texts = {p: open(p, encoding="utf-8").read() for p in docs}
     for p in docs:
@@ -545,8 +558,8 @@ if [ "$WITH_TESTS" = 1 ]; then
   why="$pwhy"
   if [ -z "$why" ] && ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then why="需 Python 3.10+"; fi
   t_case tests/test_ascend_trace_report.py "$why" python3 -B tests/test_ascend_trace_report.py
-  t_case skills/ppt/nju-ppt/scripts/test_check_brief.py "$pwhy" python3 skills/ppt/nju-ppt/scripts/test_check_brief.py
-  t_case skills/research/exp-calibration/scripts/test_calibrate.py "$pwhy" python3 skills/research/exp-calibration/scripts/test_calibrate.py
+  t_case skills/ppt/nju-ppt/scripts/test_check_brief.py "$pwhy" python3 -B skills/ppt/nju-ppt/scripts/test_check_brief.py
+  t_case skills/research/exp-calibration/scripts/test_calibrate.py "$pwhy" python3 -B skills/research/exp-calibration/scripts/test_calibrate.py
 
   # Git Bash 上 ln -s 会复制文件,脚本自己打印 SKIP 并退出 0。
   t_case tests/merge-symlink-writethrough.sh "$pwhy" bash tests/merge-symlink-writethrough.sh

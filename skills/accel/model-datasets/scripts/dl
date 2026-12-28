@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# dl - Unified Hugging Face / ModelScope flat-directory downloader.
+# Usage: dl <hf|ms> <repo_id> [--type model|dataset] [--name NAME] [--revision REV]
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:$PATH"
+ROOT="${DATA_ROOT:-/data}"
+export HF_HOME="${HF_HOME:-$ROOT/hub/hf}"
+export MODELSCOPE_CACHE="${MODELSCOPE_CACHE:-$ROOT/hub/ms}"
+
+# Disable Xet only when HF_ENDPOINT points to a mirror (e.g. hf-mirror.com) that returns 401 on Xet URLs.
+if [[ -n "${HF_ENDPOINT:-}" && "${HF_ENDPOINT}" != "https://huggingface.co" && "${HF_ENDPOINT}" != "https://huggingface.co/"* ]]; then
+  export HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
+fi
+
+usage() {
+  cat >&2 <<'EOF'
+Usage:
+  dl <hf|ms> <repo_id> [--type model|dataset] [--name NAME] [--revision REV]
+
+Options:
+  --type      Artifact type: model (default) or dataset
+  --name      Target directory basename (defaults to repo_id with "/" replaced by "__")
+  --revision  Optional branch, tag, or commit SHA to pin
+
+Examples:
+  dl hf meta-llama/Llama-3.1-8B-Instruct
+  dl ms ZhipuAI/GLM-4.7-Flash --revision master
+  dl hf HuggingFaceH4/ultrachat_200k --type dataset
+EOF
+  exit 1
+}
+
+die() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+[[ $# -ge 2 ]] || usage
+src="$1"
+repo="$2"
+shift 2
+
+[[ "$src" == "hf" || "$src" == "ms" ]] || die "source must be 'hf' or 'ms' (got '$src')"
+
+type="model"
+name=""
+revision=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --type)
+      [[ $# -ge 2 ]] || die "--type requires an argument"
+      type="$2"
+      shift 2
+      ;;
+    --name)
+      [[ $# -ge 2 ]] || die "--name requires an argument"
+      name="$2"
+      shift 2
+      ;;
+    --revision)
+      [[ $# -ge 2 ]] || die "--revision requires an argument"
+      revision="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      ;;
+    *)
+      die "unknown argument: $1"
+      ;;
+  esac
+done
+
+[[ "$type" == "model" || "$type" == "dataset" ]] || die "--type must be 'model' or 'dataset'"
+[[ -n "$name" ]] || name="${repo//\//__}"
+
+if [[ "$type" == "dataset" ]]; then
+  dest="$ROOT/datasets/$name"
+else
+  dest="$ROOT/models/$name"
+fi
+mkdir -p "$dest"
+
+if [[ "$src" == "hf" ]]; then
+  command -v hf >/dev/null 2>&1 || die "'hf' CLI not found; install with: uv tool install huggingface_hub"
+  printf '>> hf %s -> %s\n' "$repo" "$dest"
+  cmd=(hf download "$repo" --repo-type "$type" --local-dir "$dest")
+  [[ -n "$revision" ]] && cmd+=(--revision "$revision")
+  "${cmd[@]}"
+else
+  command -v modelscope >/dev/null 2>&1 || die "'modelscope' CLI not found; install with: uv tool install modelscope-hub"
+  printf '>> ms %s -> %s\n' "$repo" "$dest"
+  cmd=(modelscope download --repo-type "$type" "$repo" --local-dir "$dest")
+  [[ -n "$revision" ]] && cmd+=(--revision "$revision")
+  "${cmd[@]}"
+fi
+
+printf 'Done: %s\n' "$dest"
+if [[ "$type" == "dataset" ]]; then
+  printf 'Load: load_dataset("%s")\n' "$dest"
+else
+  printf 'Load: from_pretrained("%s", local_files_only=True)\n' "$dest"
+fi

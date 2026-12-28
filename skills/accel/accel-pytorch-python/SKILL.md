@@ -1,287 +1,101 @@
 ---
 name: accel-pytorch-python
-description: Python/wheel 层：为加速平台的 PyTorch 栈创建或修复 Python 环境——厂商源 vs 公共源纪律、版本匹配矩阵、环境变量、安装流程、验证与常见失败，适用任意厂商平台。Use when creating or repairing a Python environment for accelerator-platform PyTorch (vendor torch backend, torchvision/torchaudio, platform triton, vendor comm libs) on any platform. 触发词：装 torch、wheel 源、版本匹配、pip 源、依赖冲突。
+description: "加速平台 PyTorch Python 环境管理：用 uv 分裂视野索引绑定锁定厂商 torch/后端/triton 预编译包并与公共 PyPI 生成可复现锁表。Use when creating or repairing CUDA/Ascend/MUSA/ROCm Python environments or resolving wheel ABI and triton shadowing conflicts."
 ---
 
-# PyTorch Python Environment on Accelerator Platforms（Python 层，名称永不变）
+# Accelerator PyTorch Python Packaging
 
-## 如何特化本 skill（初始化时改写正文，不改名）
+加速平台 Python 环境的核心模型是**分裂视野依赖图（Split-Horizon Dependency Graph）**：含硬件二进制或底层补丁的包（`torch`、`torch_<vendor>`、平台版 `triton`、厂商算子库）必须显式绑定到厂商索引并免疫传递依赖篡改，而纯 Python 与设备无关库从公共 PyPI 解析并写入同一份可复现锁表（`uv.lock`）。
 
-> 下方正文是**当前已验证实例**（MUSA / Moore Threads index，2026-09）。在其他平台首次初始化时按 accel-init 阶段 3 的调研结论改写；改写后本 skill 即该平台版本。已装机器不追仓库新版。
+各平台索引与生态矩阵查 [`kb-accel-sdk`](../../kb/kb-accel-sdk/SKILL.md)；摩尔线程 MUSA `uv` 配置与包族路由示例见 [musa.md](references/musa.md)。用户态 SDK 与动态库路径交 [`accel-platform-install`](../accel-platform-install/SKILL.md)，业务代码迁移交 [`accel-pytorch-code-porting`](../accel-pytorch-code-porting/SKILL.md)。
 
-1. 双源纪律保留（厂商源 vs 公共源各平台本质相同）：换成本平台的 index URL、包族表（哪些包必须厂商源/哪些走公共源/哪些是厂商 fork）。
-2. 版本匹配矩阵换成实查行（`pip index versions --index-url 厂商源`），附查询日期与重查命令。
-3. 验证命令与预期输出用本机验证过的；未验证标 `(未验证)`。
-4. 平台名只出现在内容里；本机事实（env 名、路径）写宿主机层。
+## Glossary
 
-## 当前实例：Python and PyTorch on MUSA
+- **Split-Horizon Index Pinning（分裂视野索引绑定）**：在 `pyproject.toml` 将厂商索引声明为 `explicit = true`，通过 `[tool.uv.sources]` 仅将指定硬件包路由至厂商源，杜绝跨源抢高版本。
+- **Transitive Dependency Override（`override-dependencies` 传递依赖覆写）**：在 `[tool.uv]` 强制锁定 `torch`、平台 `triton` 等核心包版本，防止 `vllm`、`accelerate`、`timm` 等下游包将公共 PyPI 的 CUDA 版 `torch` 或 `nvidia-*` 拉入环境。
+- **PEP 440 Local Version Identifier（本地版本标识符）**：wheel 版本尾部的 `+cu124`、`+musa5.2.0`、`+metax` 或 `.post4` 标签，用于核验当前生效的是否为硬件适配构建。
+- **Namespace Shadowing（同名命名空间遮蔽）**：厂商 `triton` 分支（如 `triton-ascend` 或同名 `Triton-MUSA`）与上游 `triton` 共存占同一 `triton` 导入路径，导致算子装饰器静默失效或缺后端子模块。
 
-Use this skill after the MUSA user-space Toolkit, muDNN, MCCL, and matching `libmusa.so.1` are available. This skill handles Python package selection; it does not install the kernel driver.
+## 1. 实查锁定版本矩阵行
 
-## Two package indexes
-
-Define the indexes explicitly for each install command:
+建环境前先确认宿主机用户态 SDK 版本与目标 Python ABI（`cp310`–`cp313`、`x86_64`/`aarch64`），对照 [`kb-accel-sdk`](../../kb/kb-accel-sdk/SKILL.md) 实查厂商索引的 `/simple/` 文件列表（公共镜像站的 JSON 元数据常滞后数月，以实际 `.whl` 文件名为准）：
 
 ```bash
-export MUSA_PIP_INDEX=https://dl.mthreads.com/repo/api/pypi/pypi/simple
-export PYPI_INDEX=https://pypi.org/simple
+uv python list
+python3 -m pip index versions torch --index-url "$VENDOR_PIP_INDEX"
 ```
 
-The Moore Threads index contains both MUSA-specific wheels and many ordinary mirrored packages. The presence of a package on that index does not mean it must be installed there.
+一次选齐完整兼容行：`(Python ABI, User-Space SDK, torch, torch_<vendor>, torchvision/torchaudio, 平台版 triton)`。接入第三方项目的 `requirements.txt` 前，先剥离 `nvidia-*`、`nccl`、CUDA 版 `triton`/`flash-attn`/`xformers`/`bitsandbytes` 等平台互斥项。
 
-Use the Moore Threads index for packages that contain MUSA binaries or MUSA-specific patches:
+## 2. 主流程：`uv` 声明式分裂视野绑定
 
-| Package family | Installation source |
-| --- | --- |
-| `torch` | Moore Threads index; select the MUSA-tagged wheel |
-| `torch_musa` | Moore Threads index; version must match `torch` |
-| `torchvision` | Prefer the matching MUSA wheel from the Moore Threads index |
-| `torchaudio` | Prefer the matching MUSA wheel from the Moore Threads index |
-| `triton` | Moore Threads Triton-MUSA wheel, despite the package name being `triton` |
-| `tilelang_musa` | Moore Threads index |
-| `mate` | Moore Threads index |
-| `apache-tvm-ffi` | Moore Threads MUSA build when required by the stack |
-| `torch-c-dlpack-ext` | Moore Threads MUSA build when required |
-| `liteccl_ops` | Moore Threads build when required |
-| `vllm_musa`, `flash_attn_3`, `flash_mla`, `deep-gemm`, `sageattention` | Moore Threads or project-specific MUSA build; validate exact release compatibility |
+用 `uv venv --python <ver>` 初始化环境，在 `pyproject.toml` 一次性声明双源边界与传递依赖保护：
 
-The current official index has, among other examples:
+```toml
+[project]
+name = "accel-workload"
+version = "0.1.0"
+requires-python = "==3.11.*"
+dependencies = [
+  "torch==2.10.0",
+  "torch-npu==2.10.0.post4",
+  "triton-ascend",
+  "transformers>=4.48",
+  "accelerate>=1.2",
+  "safetensors",
+]
 
-```text
-torchvision 0.24.1.post1+musa5.2.0 for CPython 3.10/3.12
-torchaudio 2.9.1+musa5.2.0 for CPython 3.10/3.12
-triton 3.6.0 for CPython 3.10/3.12
+[[tool.uv.index]]
+name = "vendor"
+url = "https://mirrors.huaweicloud.com/ascend/repos/pypi"
+explicit = true
+
+[tool.uv.sources]
+# 仅将需从厂商源获取的硬件二进制包显式指派给 vendor（MUSA 完整配置见 references/musa.md）
+triton-ascend = { index = "vendor" }
+
+[tool.uv]
+override-dependencies = [
+  "torch==2.10.0",
+]
 ```
 
-Do not assume these versions match every torch_musa release. Query the index and use the release matrix.
+执行 `uv lock && uv sync` 完成解析与安装。遇到 `triton-ascend` 等与上游 `triton` 互斥的包族时，确保依赖图中只存在厂商包；若历史环境曾混装两者，必须同时卸载干净后再同步，防止残留文件触发 Namespace Shadowing。
 
-Install ordinary, device-independent libraries from the public index:
+**传统 `pip` 回退路径（仅限无 `uv` 或厂商自定义源元数据损坏时）**：部分专用源在解析传递依赖时会返回错误包名；此时先用 `python3 -m pip install --no-deps --index-url "$VENDOR_PIP_INDEX"` 精确安装硬件包集合，再从公共 PyPI 补齐纯 Python 依赖并以 `python3 -m pip check` 校验闭包。
 
-```text
-transformers
-accelerate
-huggingface-hub
-safetensors
-sentencepiece
-numpy, scipy, pandas
-requests, packaging, filelock, fsspec
-protobuf, pydantic, tqdm, psutil
-```
+## 3. 动态链接与计算验证（Done when）
 
-The torch_musa README identifies Transformers and Accelerate as upstream repositories with MUSA support. That means the upstream Python package is the correct starting point; it does not guarantee that every model, fused kernel, or optional extension works on MUSA.
-
-Do not use ordinary public CUDA wheels for:
-
-```text
-torch
-torch_musa
-torchvision or torchaudio with compiled accelerator operators
-triton
-flash-attn
-xformers CUDA builds
-bitsandbytes
-NVIDIA CUDA runtime packages
-NCCL packages
-CUDA-only custom extensions
-```
-
-Some repositories have Moore Threads forks rather than upstream support, including selected `pytorch3d`, `pytorch_sparse`, `pytorch_scatter`, `pytorch_cluster`, and Lightning branches. Install those only when the application actually requires them and follow the fork's branch/version instructions.
-
-## Never mix indexes casually
-
-Do not make the Moore Threads index the permanent global pip index for a normal Python environment. Do not use `--extra-index-url` for the core accelerator install: pip may resolve an ordinary CUDA/CPU torch from another source.
-
-Use one of these patterns.
-
-### Simple pattern
-
-Install the exact accelerator set from the Moore Threads index, then install ordinary packages from public PyPI in a separate command:
+用标准库 `sysconfig` 定位 `site-packages`（不硬编码 `$CONDA_PREFIX`），依次检验包元数据、C++ 动态库与设备混合精度计算：
 
 ```bash
-python -m pip install \
-  --index-url "$MUSA_PIP_INDEX" \
-  "torch==<matching-version>" \
-  "torch_musa==<matching-version>"
-
-python -m pip install \
-  --index-url "$PYPI_INDEX" \
-  transformers accelerate datasets safetensors tokenizers
-```
-
-This allows the first command to resolve ordinary transitive dependencies from the Moore Threads mirror. Check the result with `pip check`.
-
-### Strict separation pattern
-
-Use this when the environment must prove which source supplied every ordinary package:
-
-```bash
-python -m pip install --no-deps \
-  --index-url "$MUSA_PIP_INDEX" \
-  "torch==<matching-version>" \
-  "torch_musa==<matching-version>"
-
-python -m pip install \
-  --index-url "$PYPI_INDEX" \
-  filelock fsspec jinja2 networkx packaging sympy typing-extensions \
-  transformers accelerate datasets safetensors tokenizers
-```
-
-Add the ordinary dependencies reported by `pip check` from the public index. Use `--no-deps` for additional MUSA-specific wheels when their dependency set is controlled separately.
-
-Do not install a complete project requirements file until it has been reviewed for `torch`, `torchvision`, `triton`, `bitsandbytes`, `nvidia-*`, CUDA extensions, and NCCL pins. A normal CUDA requirements file can silently replace the working MUSA torch.
-
-## Select matching versions
-
-Start with the Python ABI and MUSA SDK version:
-
-```bash
-python -V
-python -m pip index versions torch --index-url "$MUSA_PIP_INDEX"
-python -m pip index versions torch_musa --index-url "$MUSA_PIP_INDEX"
-python -m pip index versions torchvision --index-url "$MUSA_PIP_INDEX"
-python -m pip index versions torchaudio --index-url "$MUSA_PIP_INDEX"
-python -m pip index versions triton --index-url "$MUSA_PIP_INDEX"
-```
-
-Select a complete row:
-
-```text
-Python ABI
-MUSA SDK
-torch
-torch_musa
-triton, if needed
-```
-
-For the local 5.2.0 stack, the available core row to validate in a new project environment is:
-
-```text
-Python 3.12
-MUSA SDK 5.2.0
-numpy 1.26.4
-```
-
-Do not copy this row to another SDK without checking the current wheel index.
-
-## Required environment variables
-
-Before importing torch, configure the selected MUSA user-space stack:
-
-```bash
-export MUSA_HOME=/path/to/musa/<version>
-export MUSA_INSTALL_PATH="$MUSA_HOME"
-export MUSA_DRIVER_LIB_DIR=/path/to/matching/userspace/lib
-export PATH="$MUSA_HOME/bin${PATH:+:$PATH}"
-export LD_LIBRARY_PATH="$MUSA_DRIVER_LIB_DIR:$MUSA_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export MUSA_VISIBLE_DEVICES=0
-```
-
-The matching user-space `libmusa.so.1` directory must appear before Toolkit libraries. Do not use a different SDK's `libmusa.so.1` just because it has the same SONAME.
-
-## Installation workflow
-
-1. Confirm the Python interpreter and MUSA variables.
-2. Confirm `musa_version_query`, `musaInfo`, and `mccl_version`.
-3. Query available MUSA wheel versions.
-4. Install exact `torch` and `torch_musa` wheels from the Moore Threads index.
-5. Install MUSA-specific add-ons from the Moore Threads index only when needed.
-6. Install ordinary libraries from public PyPI.
-7. Run `pip check`.
-8. Run dynamic-library and MUSA compute checks.
-
-Keep the normal pip and compiler cache paths. On managed homogeneous servers, use filesystem symlinks from those defaults to shared storage instead of adding cache variables to every Python environment. Avoid writing build artifacts into a shared base environment.
-
-## Validation
-
-Package metadata:
-
-```bash
-python -m pip show torch torch_musa
-python -m pip check
-python -m pip config list
-```
-
-The output must not show a public CUDA torch replacing the MUSA build. The local version usually contains a `+musa...` suffix.
-
-Dynamic libraries:
-
-```bash
-TORCH_MUSA_LIB=$(printf '%s\n' "$CONDA_PREFIX"/lib/python*/site-packages/torch_musa/lib/libmusa_python.so.*)
-ldd "$TORCH_MUSA_LIB" | awk '/not found/ {print}'
-ldd "$CONDA_PREFIX"/lib/python*/site-packages/torch/lib/libtorch_global_deps.so | awk '/not found/ {print}'
-```
-
-No output is expected from either missing-library filter.
-
-Python and device check:
-
-```bash
-python - <<'PY'
-import torch
-import torch_musa
-
-print("torch:", torch.__version__)
-print("torch_musa:", torch_musa.__version__)
-print("torch.version.musa:", getattr(torch.version, "musa", None))
-print("musa available:", torch.musa.is_available())
-print("musa count:", torch.musa.device_count())
-print("cuda available:", torch.cuda.is_available())
-
-x = torch.randn(64, 64, device="musa", dtype=torch.bfloat16)
-y = x @ x
-torch.musa.synchronize()
-print("matmul:", y.shape, y.dtype)
-
-with torch.autocast(device_type="musa", dtype=torch.bfloat16):
-    z = x @ x
-torch.musa.synchronize()
-print("autocast:", z.shape, z.dtype)
+PURELIB="$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+ldd "$PURELIB"/torch/lib/libtorch_global_deps.so | awk '/not found/'
+python3 - <<'PY'
+import importlib.metadata as meta, torch
+print("torch:", meta.version("torch"))
+if hasattr(torch, "accelerator"):  # PyTorch 2.6+
+    assert torch.accelerator.is_available(), "No active accelerator"
+    dev = torch.device(torch.accelerator.current_accelerator().type, 0)
+    sync = torch.accelerator.synchronize
+else:  # PyTorch 2.4–2.5 vendor forks
+    mod_name = next((k for k in ("npu", "musa", "cuda") if hasattr(torch, k) and getattr(torch, k).is_available()), None)
+    assert mod_name is not None, "No active accelerator"
+    dev, sync = torch.device(mod_name, 0), getattr(torch, mod_name).synchronize
+x = torch.randn(64, 64, device=dev, dtype=torch.bfloat16)
+with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16):
+    y = x @ x
+sync()
+print("verified:", dev, y.shape, y.dtype)
 PY
 ```
 
-`torch.cuda.is_available()` may be false in native torch_musa mode. Use `torch.musa.is_available()` for native MUSA code.
+- [ ] `uv pip list`（或 `pip show`）确认 `torch` 与后端包版本精确配对、保留预期 PEP 440 本地版本后缀，且非 CUDA 环境中零 `nvidia-*` 包混入。
+- [ ] `triton` 命名空间唯一，无上游 `triton` 与厂商分支并存遮蔽。
+- [ ] 基于 `sysconfig.get_path("purelib")` 的 `ldd` 扫描零 `not found`，单卡 `bfloat16` `matmul` + `autocast` + `synchronize()` 及空闲双卡集合通信冒烟通过。
 
-Distributed check:
+## Rejected framings
 
-```python
-import torch.distributed as dist
-dist.init_process_group("mccl", rank=rank, world_size=world_size)
-```
-
-Use a small one-process test first, then a two-process `torchrun` all-reduce. Do not test on GPUs occupied by another job.
-
-## Common failures
-
-`No matching distribution found`:
-
-- Check Python ABI, platform tag, and exact package name.
-- Query the Moore Threads index directly.
-- Do not fall back to a public CUDA wheel without changing the compatibility plan.
-
-`undefined symbol` or `libmusa.so`/`libmudnn.so` missing:
-
-- Check `LD_LIBRARY_PATH` order.
-- Confirm all MUSA libraries come from one SDK row.
-- Run `ldd` on the failing extension.
-
-NumPy 1.x/2.x warning:
-
-- Use the NumPy version expected by the torch wheel and compiled extensions.
-- The validated local 2.9.1 MUSA wheel uses `numpy==1.26.4`.
-
-`torch.musa.is_available()` is false:
-
-- Verify user-space libraries and `musaInfo` first.
-- Verify that torch_musa imported and the correct `libmusa.so.1` was loaded.
-- Check GPU visibility with `MUSA_VISIBLE_DEVICES`.
-
-`torchvision` or `torchaudio` import fails:
-
-- Check that its version matches torch.
-- Prefer Moore Threads wheels or the documented Moore Threads source fork.
-- Do not use an arbitrary public CUDA wheel.
-
-`pip check` reports NVIDIA/CUDA packages:
-
-- Inspect the requirements file that introduced them.
-- Remove CUDA-only packages and reinstall the accelerator row explicitly.
+- **把厂商源设为全局默认 `index-url` 或开启 `--extra-index-url` / `unsafe-best-match`**：多源比大小会让解析器随时用公共 PyPI 的新版本号覆盖厂商 `+musa`/`+metax` 构建，或从滞后的厂商镜像拉取陈旧纯 Python 库。
+- **不审 `requirements.txt` 直接整表安装 CUDA 项目依赖**：一行未过滤的 `torch>=2.4`、`triton` 或 `bitsandbytes` 就会破坏已配平的硬件后端栈。
+- **在脚本中写死 `$CONDA_PREFIX/lib/python*/site-packages`**：`uv venv`、容器系统环境与 `pixi` 均不保证存在 `$CONDA_PREFIX`，统一用 `sysconfig.get_path("purelib")` 查询。

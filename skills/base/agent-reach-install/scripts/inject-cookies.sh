@@ -12,19 +12,25 @@ export PATH="$HOME/.local/bin:$PATH"
 command -v agent-reach >/dev/null 2>&1 || { echo "inject-cookies: 未安装 agent-reach" >&2; exit 1; }
 export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}"
 
-# 确保 Node/OpenCLI 与无头浏览器就绪（add 只装工具，不触发登录；重复执行幂等）
-agent-reach add xiaohongshu >/dev/null 2>&1 || true
+# 确保无头浏览器与对应站点插件就绪（add 只装工具，不触发登录；仅含小红书 cookie 时装 xiaohongshu）
+if grep -qi 'xiaohongshu' "$COOKIE_FILE" 2>/dev/null; then
+  agent-reach add xiaohongshu >/dev/null 2>&1 || true
+fi
 agent-reach browser setup >/dev/null 2>&1 || true
 
 PY="$HOME/.local/share/uv/tools/agent-reach/bin/python"
 [ -x "$PY" ] || PY=python3
-"$PY" - "$COOKIE_FILE" <<'PY'
+CDP_ENDPOINT="${AGENT_REACH_CDP_URL:-http://127.0.0.1:${AGENT_REACH_CDP_PORT:-9222}/json/version}"
+"$PY" - "$COOKIE_FILE" "$CDP_ENDPOINT" <<'PY'
 import json
 import sys
 import urllib.request
-from websockets.sync.client import connect
+try:
+    from websockets.sync.client import connect
+except ImportError as exc:
+    sys.exit(f"inject-cookies: 缺少 websockets 依赖（请确认 agent-reach uv 环境已就绪）: {exc}")
 
-path = sys.argv[1]
+path, cdp_endpoint = sys.argv[1:3]
 data = json.load(open(path, encoding='utf-8'))
 cookies = data.get('cookies') if isinstance(data, dict) else data
 if not isinstance(cookies, list) or not cookies:
@@ -49,7 +55,7 @@ for c in cookies:
     cdp_cookies.append(item)
 
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-ver = json.load(opener.open('http://127.0.0.1:9222/json/version', timeout=10))
+ver = json.load(opener.open(cdp_endpoint, timeout=10))
 ws_url = ver['webSocketDebuggerUrl']
 
 _id = 0

@@ -1,326 +1,92 @@
 ---
 name: accel-platform-install
-description: 系统层：本机加速平台栈（驱动/SDK/工具链/通信库）的安装、升级、排障与验证阶梯，适用任意厂商平台（CUDA/MUSA/Ascend/ROCm 等）。Use when installing, upgrading, or troubleshooting the local accelerator platform stack regardless of vendor — user-space installs, Python compatibility, dynamic libraries, validation ladder. 触发词：装驱动、装SDK、工具链、平台栈、用户态安装、验证阶梯。
+description: "加速平台系统与用户态运行时（驱动边界、SDK、通信库、LD_LIBRARY_PATH 动态链接闭包）供给与排障方法论。Use when installing, isolating (Docker/Apptainer/Lmod), or debugging CUDA/Ascend/MUSA/ROCm system stacks and missing .so symbols."
 ---
 
-# Accelerator Platform Install（系统层，名称永不变）
+# Accelerator Platform Install
 
-## 如何特化本 skill（初始化时改写正文，不改名）
+内核驱动是宿主机内核持有的**全局单例（Host Singleton）**，而驱动 API 桩库、编译工具链、数学/DNN 库与集合通信库都是**可多版本并存的用户态树（Selectable User-Space Tree）**。平台供给的要义是用容器、环境模块或版本化前缀隔离用户态栈，绝不为切换 SDK 版本改写宿主机系统库表，且在启动模型前先用 `ldd` 证伪动态链接闭包。
 
-> 下方正文是**当前已验证实例**（MUSA / Ubuntu 22.04 x86_64 / S5000，2026-09）。在其他平台首次初始化时，按 accel-init 阶段 3 的调研结论改写正文；改写后本 skill 即该平台版本，后续项目直接照它执行。已装机器不追仓库新版（只装一次策略，仓库刷新属显式动作）。
+跨平台生态速查见 [`kb-accel-sdk`](../../kb/kb-accel-sdk/SKILL.md)；摩尔线程 MUSA S5000 用户态供给与排障细则见 [musa.md](references/musa.md)。Python 依赖图锁定交 [`accel-pytorch-python`](../accel-pytorch-python/SKILL.md)，本机挂载与目录清单归宿主机本地档案（见 [`accel-skill-template`](../accel-skill-template/SKILL.md)）。
 
-1. 逐节改写：结构保留，对本平台无意义的节整节删；兼容集/包名/工具名换成实际平台的。
-2. 验证命令与预期输出用**本机验证过的**；未验证标 `(未验证)`；版本行附查询日期与重查命令。
-3. 平台名只出现在内容里（工具、包名、index），skill 名称与触发词保持平台无关。
-4. 本机路径/用户名等事实不进本 skill，写宿主机层。
+## Glossary
 
-## 当前实例：MUSA on Ubuntu 22.04 x86_64
+- **Kernel/User-Space Split（内核态／用户态分离）**：内核模块与固件（`nvidia.ko`、`davinci`、`mtgpu`、`amdgpu` 及 `/dev/*` 设备节点）全机唯一；用户态 SDK（`CUDA Toolkit`、`CANN`、`MUSA Toolkit`、`ROCm`）可按项目按版本并存切换。
+- **Provisioning Hierarchy（供给优先级）**：优先 **厂商官方 OCI 容器（`Docker` / 无 root `Apptainer`）** → **集群环境模块（`Lmod`）** → **官方前缀安装器（`--prefix` / `--install-path`）或 `pixi` 用户态 sysroot** → **非 root 归档／`dpkg-deb -x` 离线解包**（仅作裸机无容器时的回退手段）。
+- **Dynamic Linker Contract（动态链接契约）**：显式控制 `LD_LIBRARY_PATH` 解析顺序（匹配版本的用户态驱动 API 桩库 → SDK 运行时/DNN/通信库 → `OpenMPI`/`MKL`/`libstdc++` 等底层运行库），禁止向 Python `site-packages` 随意拷入散装 `.so`。
 
-Scope: `portable`. Use this for an arbitrary compatible Ubuntu 22.04 host;
-current-server facts belong in the host-layer skill (local
-`<host>-environment` / `system-profile` style factbook).
+## 1. 只读预检与兼容元组核对
 
-Use this skill for a new or existing Ubuntu 22.04 x86_64 host. Do not assume paths, package versions, GPU models, or driver state from another machine.
-
-## Operating principles
-
-1. Separate the kernel driver from the user-space SDK.
-2. Treat Toolkit, user-space `libmusa`, muDNN, MCCL, torch, and torch_musa as one compatibility set.
-3. Prefer a versioned user-space prefix so changing SDKs does not rewrite the host.
-4. Never upgrade or reload the kernel driver while GPU jobs are running.
-5. Validate dynamic linking before running a model.
-6. A successful `musaInfo` query does not prove that a torch_musa wheel is compatible.
-
-## Architecture
-
-The kernel side normally contains:
-
-- `mtgpu` kernel module.
-- GPU firmware.
-- Device nodes and management integration.
-- Exactly one active kernel driver version.
-
-The selectable user-space side contains:
-
-- `libmusa.so.1`, analogous to the CUDA driver API library.
-- MUSA Toolkit and `libmusart.so`.
-- muBLAS, muFFT, muSPARSE, muSOLVER, and related math libraries.
-- muDNN.
-- MCCL.
-- Compiler and tools such as `mcc`, `musaInfo`, and `musa_version_query`.
-- Python, torch, and torch_musa.
-
-Multiple user-space versions can coexist. The kernel module does not coexist in the same way.
-
-## Inspect before changing anything
-
-Run read-only checks first:
+动手前执行只读检查，确认内核驱动健康且无正在运行的计算作业受扰：
 
 ```bash
-lsb_release -a
-uname -a
-lscpu
-lspci -nn
-mthreads-gmi
-lsmod | awk '$1 == "mtgpu" {print}'
-dkms status
+uname -a && cat /etc/os-release
+lspci -nn | grep -iE 'nvidia|3d|display|accelerator|musa|huawei|amd'
+lsmod | grep -E 'nvidia|davinci|mtgpu|amdgpu|metax'
 ```
 
-Record:
+1. **严守驱动变更窗口**：有计算任务或容器占用设备时，绝不升级、卸载或 `modprobe -r` 重载内核模块。SMI 工具（`nvidia-smi`/`npu-smi`/`mthreads-gmi`/`rocm-smi`）正常仅证明内核驱动与管理库可用，不代表用户态 SDK 或 PyTorch wheel ABI 匹配。
+2. **锁定兼容元组**：对照 [`kb-accel-sdk`](../../kb/kb-accel-sdk/SKILL.md) 与厂商发行说明，一次锁定 `(GPU 型号/架构, 内核驱动, 用户态驱动桩库, SDK/Toolkit, DNN 库, 型号匹配的集合通信库, Python ABI, torch/后端包)`。
 
-- Ubuntu point release and kernel.
-- CPU architecture.
-- GPU model and count.
-- Kernel driver package/version.
-- Existing `/usr/local/musa*`, `/opt/MUSA*`, PATH, and LD_LIBRARY_PATH.
-- Active GPU processes and containers.
+## 2. 按隔离杠杆选择供给机制
 
-Do not infer a complete Toolkit install from `mthreads-gmi` alone.
+| 供给方式 | 适用场景 | 关键执行要点 |
+| --- | --- | --- |
+| **OCI 容器（`Docker` / `Apptainer`）** | 云主机、支持无 root `Apptainer` 的 HPC 集群（首选） | 直接拉取 NGC、`quay.io/ascend/cann`、ROCm 或厂商镜像；透传设备节点（`--gpus all`、`apptainer exec --nv/--rocm` 或 `--bind /dev/davinci*`），宿主机只需内核驱动。 |
+| **Environment Modules（`Lmod`）** | 已部署集中式工具链的共享裸机集群 | 通过 `module avail` / `module load` 声明式切换 `PATH` 与 `LD_LIBRARY_PATH`，避免手工拼接路径。 |
+| **官方 `--prefix` + `pixi`** | 无容器权限但官方安装器支持自定义用户目录 | 用 `--prefix`/`--install-path` 装入 `$HOME/opt/<vendor>/<version>`；缺 `OpenMPI`/`MKL`/新版 `libstdc++` 时用 `pixi` 在用户态提供 C/C++ 运行库。 |
+| **非 root 包解包（`dpkg-deb -x`）** | 仅提供 `.deb`/`.rpm` 且无 root、无容器的裸机回退 | 先校验仓库 GPG 签名与包哈希，剔除内核驱动/DKMS 包后解包至临时目录，再迁入版本化用户态前缀（MUSA 完整流程见 [musa.md](references/musa.md)）。 |
 
-## Choose a compatibility set
+## 3. 环境变量契约与动态库闭包审计
 
-Consult the current official release notes and torch_musa release page. Record a matrix with these columns before installing:
-
-```text
-GPU model
-compute capability
-kernel driver
-user-space libmusa
-Toolkit
-muDNN
-MCCL target architecture
-Python ABI
-torch
-torch_musa
-```
-
-Rules:
-
-- `torch` and `torch_musa` versions must match exactly.
-- A wheel tagged `musa5.2.0` expects the MUSA 5.2 user-space stack.
-- Use `mccl-s5000` for S5000, not the S4000 build.
-- Python wheel tags such as `cp310` and `cp312` must match the interpreter.
-- Do not let a normal PyPI torch wheel replace the MUSA torch wheel.
-
-Official references:
-
-- `https://docs.mthreads.com/musa-sdk/musa-sdk-doc-online/install_guide`
-- `https://developer.mthreads.com/sdk/download/musa`
-- `https://github.com/MooreThreads/torch_musa`
-- `https://dl.mthreads.com/repo/api/pypi/pypi/simple/torch-musa/`
-
-## Versioned user-space layout
-
-Use a writable root chosen for that host:
+将用户态栈激活固化为显式 `env.sh` 或 `Lmod` modulefile，不把关键 SDK 变量藏进 Conda activate 隐式钩子：
 
 ```bash
-export MUSA_ROOT="${MUSA_ROOT:-$HOME/opt/musa}"
-export MUSA_VERSION=5.2.0
-export MUSA_HOME="$MUSA_ROOT/$MUSA_VERSION"
-export MUSA_DRIVER_LIB_DIR="$MUSA_ROOT/runtime-deps/$MUSA_VERSION/lib"
+export SDK_HOME="$VENDOR_ROOT/$SDK_VERSION"
+export PATH="$SDK_HOME/bin${PATH:+:$PATH}"
+export LD_LIBRARY_PATH="$DRIVER_STUB_LIB:$SDK_HOME/lib64:$SDK_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ```
 
-A useful layout is:
+- **可见卡隔离**：按平台设置专有设备可见变量（`CUDA_VISIBLE_DEVICES`、`ASCEND_RT_VISIBLE_DEVICES`、`MUSA_VISIBLE_DEVICES`、`HIP_VISIBLE_DEVICES`），非 CUDA 原生后端不依赖 `CUDA_VISIBLE_DEVICES` 限卡。
+- **附加子栈显式加载**：存在独立推理加速子包时（如昇腾 `vllm-ascend` 依赖 NNAL 的 `libatb.so`），运行前须同时加载主 SDK 与子栈 `set_env.sh`。
+- **`ldd` 全链路排障**：用 `python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))'` 定位虚拟环境目录，对 SDK 核心库、`torch/lib/*.so` 及厂商后端 `.so` 执行 `ldd ... | awk '/not found/'`。
 
-```text
-$MUSA_ROOT/
-├── 4.3.5/
-├── 5.1.0/
-├── 5.2.0/
-├── runtime-deps/
-│   ├── 4.3.5/lib/
-│   ├── 5.1.0/lib/
-│   └── 5.2.0/lib/
-└── downloads/
-```
+| 高频动态链接与运行时症状 | 根因定位 | 标准处置 |
+| --- | --- | --- |
+| `cannot open shared object file`（如 `libmpi.so.40`、`libatb.so`） | 缺少底层 C/C++ 运行库或未加载厂商子栈环境脚本 | 用 `pixi`／系统包补齐运行库或加载对应 `set_env.sh`，并对新库二次跑 `ldd` |
+| `undefined symbol`（DNN 库、数学库或 `iJIT_NotifyEvent`） | `LD_LIBRARY_PATH` 跨版本混载，或 MKL/OpenMPI SONAME 相同但符号 ABI 不兼容 | 将同代驱动桩库与 SDK 目录置顶，锁定与 wheel 编译期一致的 MKL/MPI 版本 |
+| SMI 工具可见卡，但用户态查询失败或进程报无设备 | 容器未挂载全套 `/dev/*` 节点、权限组缺失或内核/用户态大版本越界 | 核查设备节点权限（`video`/`render`/`HwHiAiUser`）、容器 `--device` 透传与驱动兼容下限 |
+| 扩展报 `compiled using NumPy 1.x cannot be run in NumPy 2.x` | 厂商预编译 C++ 扩展针对 NumPy 1.x ABI 构建 | 在项目环境显式约束 `numpy<2`（如 `numpy==1.26.4`） |
 
-Do not assume the vendor installer supports this layout. Inspect `install.sh -h` first. If it accepts `--prefix`, use it. Otherwise extract DEBs or archives into a staging root and move only the user-space tree.
+## 4. 系统验证阶梯（Done when）
 
-## Download and integrity
-
-Prefer the official offline SDK bundle or official Ubuntu repository.
-
-For repository-based installation:
-
-1. Download the Moore Threads repository configuration DEB without installing it.
-2. Extract its source-list entry and keyring with `dpkg-deb -x`.
-3. Use an isolated APT state/cache directory under the chosen MUSA root.
-4. Verify `Release.gpg` with the extracted keyring.
-5. Verify package hashes through APT or against the signed `Packages` index.
-
-For MUSA 5.2, the relevant package families include:
-
-```text
-musa-toolkit-5-2
-musa-musart-5-2
-libmudnn3-musa-5-2
-mccl-s5000
-libmthreads-compute
-```
-
-Do not request `mthreads-driver` or `mthreads-dkms` for a user-space-only install.
-
-Download dependency closure with APT in download-only mode, then extract each DEB:
+按风险从低到高逐级放行，回滚只需切换容器标签、`Lmod` 模块或版本化前缀目录，不污染宿主机系统包数据库。L3 单卡通用验证片段：
 
 ```bash
-dpkg-deb -x package.deb "$STAGING_ROOT"
-```
-
-Packages commonly place the Toolkit under:
-
-```text
-$STAGING_ROOT/usr/local/musa-X.Y
-```
-
-Move that directory to the selected `$MUSA_HOME`. Keep `libmusa.so.1` from `libmthreads-compute` in the matching versioned runtime directory.
-
-## Manual environment configuration
-
-Environment variables are the portable interface. Scripts and modules are optional wrappers around these settings:
-
-```bash
-export MUSA_HOME="$MUSA_ROOT/$MUSA_VERSION"
-export MUSA_INSTALL_PATH="$MUSA_HOME"
-export PATH="$MUSA_HOME/bin${PATH:+:$PATH}"
-export LD_LIBRARY_PATH="$MUSA_DRIVER_LIB_DIR:$MUSA_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-```
-
-Ordering matters:
-
-1. Matching user-space `libmusa.so.1` directory.
-2. Matching Toolkit/muDNN/MCCL library directory.
-3. Existing inherited library paths.
-
-Set visible GPUs separately:
-
-```bash
-export MUSA_VISIBLE_DEVICES="${MUSA_VISIBLE_DEVICES:?set the allocated device list}"
-```
-
-`CUDA_VISIBLE_DEVICES` is not a portable substitute for native MUSA code.
-
-For shared HPC systems, Environment Modules can set the same variables. For project-local workflows, an explicit `envs.sh` can set them. Do not hide critical MUSA variables only inside Conda activation hooks.
-
-## MPI, MKL, and Python dependencies
-
-Some MUSA torch wheels directly require:
-
-```text
-libmpi.so.40
-libmkl_intel_lp64.so.2
-libmkl_gnu_thread.so.2
-libmkl_core.so.2
-```
-
-Check the wheel rather than assuming:
-
-```bash
-ldd /path/to/torch/lib/libtorch_global_deps.so
-ldd /path/to/torch_musa/lib/libmusa_python.so.*
-```
-
-OpenMPI and MKL may be installed in the Conda environment, a versioned local runtime directory, or the system. Keep their library directories explicit in `LD_LIBRARY_PATH` when they are not registered with the system loader.
-
-If torch reports that an extension compiled against NumPy 1.x cannot run with NumPy 2.x, use a compatible `numpy<2` version or rebuild the extension. Python 3.12 commonly uses `numpy==1.26.4` for this compatibility case.
-
-## Install Python packages
-
-Create a clean Python environment with a supported ABI. Install the matching MUSA torch and torch_musa wheels from the official Moore Threads index. Keep application dependencies separate from the accelerator stack.
-
-After installation, record:
-
-```bash
-python -V
-python -m pip show torch torch_musa
-python -m pip check
-```
-
-Do not install unmodified CUDA dependency files containing `nvidia-*`, CUDA Triton, bitsandbytes, BitBLAS, NCCL, or CUDA-only custom extensions into a MUSA environment.
-
-## Validation ladder
-
-Validate from lowest to highest risk.
-
-Toolkit and driver API:
-
-```bash
-which mcc musaInfo musa_version_query mccl_version
-musa_version_query
-musaInfo
-mccl_version
-mcc --version
-```
-
-Dynamic libraries:
-
-```bash
-ldd /path/to/libmusa_python.so | awk '/not found/ {print}'
-ldd /path/to/libtorch_global_deps.so | awk '/not found/ {print}'
-```
-
-Single-device torch:
-
-```bash
-python - <<'PY'
+python3 - <<'PY'
 import torch
-import torch_musa
-
-print(torch.__version__)
-print(torch_musa.__version__)
-print(torch.musa.is_available())
-print(torch.musa.device_count())
-x = torch.randn(64, 64, device="musa", dtype=torch.bfloat16)
-y = x @ x
-torch.musa.synchronize()
-print(y.shape, y.dtype)
+if hasattr(torch, "accelerator"):  # PyTorch 2.6+
+    assert torch.accelerator.is_available(), "Accelerator runtime unavailable"
+    dev, sync = torch.device(torch.accelerator.current_accelerator().type, 0), torch.accelerator.synchronize
+else:  # PyTorch 2.4–2.5 vendor forks
+    mod = next((k for k in ("npu", "musa", "cuda") if hasattr(torch, k) and getattr(torch, k).is_available()), None)
+    assert mod is not None, "Accelerator runtime unavailable"
+    dev, sync = torch.device(mod, 0), getattr(torch, mod).synchronize
+x = torch.randn(128, 128, device=dev, dtype=torch.bfloat16)
+with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16):
+    y = x @ x
+sync()
+print("L3 ok:", dev, torch.__version__, y.shape, y.dtype)
 PY
 ```
 
-Then validate, in order:
+- [ ] **L1 工具链就绪**：厂商编译器、版本查询工具与通信库版本命令返回预期版本行。
+- [ ] **L2 动态链接干净**：`ldd` 扫描 SDK 运行库、`torch/lib/libtorch_global_deps.so` 及厂商后端扩展库，零 `not found`、零跨版本混载。
+- [ ] **L3 单卡算子与同步**：最小 Python 脚本完成张量分配、`bfloat16`/`float16` 矩阵乘、`torch.amp.autocast` 及设备 `synchronize()`。
+- [ ] **L4–L6 通信与短负载**：空闲设备上通过单进程集合通信初始化（L4）、双进程 `torchrun` `all_reduce`（L5）及真实应用短冒烟（L6）。
 
-1. One-process MCCL.
-2. Two-process `torchrun` MCCL all-reduce.
-3. Short application workload.
-4. All-device communication.
-5. Long-running training stability.
+## Rejected framings
 
-## Failure patterns
-
-`libmpi.so.40` missing:
-
-- Install/extract an OpenMPI 4.1 runtime or the version required by the wheel.
-- Check secondary dependencies of `libmpi.so.40` with `ldd`.
-
-MKL libraries missing:
-
-- Install/extract the MKL runtime libraries required by `libtorch_global_deps.so`.
-- Do not solve only the first missing library and stop checking.
-- If torch import then fails on `iJIT_NotifyEvent`, the selected MKL is ABI-incompatible with the wheel. Pin a compatible older MKL row and record it; do not assume the newest MKL with matching SONAMEs is compatible.
-
-`undefined symbol` from muBLAS, muDNN, or torch_musa:
-
-- A mismatched `libmusa`, Toolkit, or wheel is being loaded.
-- Inspect `LD_LIBRARY_PATH` order and `ldd` output.
-- Do not copy a random `.so` into the Python package.
-
-`musaInfo` works but torch import fails:
-
-- Toolkit queries prove only the C/C++ user stack.
-- Verify torch, torch_musa, Python ABI, MPI, MKL, and NumPy separately.
-
-No devices or kernel errors:
-
-- Stop user-space debugging and inspect kernel driver, firmware, IOMMU/VT-d requirements, device nodes, and hardware support.
-- Schedule driver changes only after draining GPU jobs.
-
-## Completion criteria
-
-An environment is complete only when:
-
-- Versions and installation source are documented.
-- `PATH` and `LD_LIBRARY_PATH` are explicit and reproducible.
-- `ldd` reports no missing libraries.
-- Single-device compute succeeds.
-- Required MCCL topology succeeds.
-- The real application completes a short smoke workload.
-- Rollback consists of selecting another prefix or deleting the local directory, not repairing the host package database.
+- **凭 SMI 命令正常就跳过 `ldd` 直接跑大模型**：`nvidia-smi`、`npu-smi` 或 `mthreads-gmi` 只覆盖内核驱动与管理接口，无法发现 DNN 库缺件、`libmpi`/`libmkl` 符号不兼容或用户态 `libmusa`/`acl` 版本错位。
+- **把散装 `.so` 拷进 `site-packages` 掩盖报错**：手工塞库会破坏版本升级与排障可复现性，所有共享库均应通过版本化目录与 `LD_LIBRARY_PATH`／`Lmod`／容器层声明。
+- **在 `SKILL.md` 内就地覆写单平台安装流水**：跨平台方法论保持不变，具体厂商包名与命令归入 `references/<vendor>.md`（如 [musa.md](references/musa.md)），单台机器路径归入宿主机本地档案。

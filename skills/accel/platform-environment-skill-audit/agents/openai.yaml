@@ -1,0 +1,5 @@
+interface:
+  display_name: "Platform Environment Skill Audit"
+  short_description: "Audit accelerator skills and cluster docs for leaked secrets, hostnames, and personal paths"
+policy:
+  allow_implicit_invocation: false

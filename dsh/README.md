@@ -83,7 +83,7 @@ Magic Context 使用自己的 DSH 语料库，`memory: {}` 启用记忆车道；
 
 ## 原生功能与可选扩展
 
-专用 `verification_review`、`consolidation_review` 与 `unslop_review` 分别用于独立功能复核、整理审查和增量去冗余审查，通过各自 `tool-*.config.agentOptions` 固定审查模型与 `reasoningEffort`，不改父会话或其它子代理；具体字段见[功能 Verification 与整理审查](../README.md#功能-verification-与整理审查)。外层 `config.provider: spawn` 是委派后端，内层 `agentOptions.provider` 才是 LLM provider。其它入口选择同一 preset 不会自动继承这组固定值。
+专用 `verification_review`、`consolidation_review` 与 `unslop_review` 分别用于独立功能复核、整理审查和增量去冗余审查，通过各自 `tool-*.config.agentOptions` 固定审查模型与 `reasoningEffort`，不改父会话或其它子代理；具体字段见[质量防线与独立审查角色](../skills/README.md#六质量防线与独立审查角色)。外层 `config.provider: spawn` 是委派后端，内层 `agentOptions.provider` 才是 LLM provider。其它入口选择同一 preset 不会自动继承这组固定值。
 
 `verification-reviewer` 与 `unslop-reviewer` 的 policy 只开放读取、搜索和当前平台的 `bash`／`pwsh`，不把另一平台的未注册工具写进 allow 列表。DSH 子会话继承 `workspace-write` 时无法同时强制“仓库只读、临时目录可写”；仓库禁写与隔离目录约束由提示词执行，不冒充沙箱保证。
 

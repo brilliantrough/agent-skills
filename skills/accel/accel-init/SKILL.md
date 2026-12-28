@@ -1,105 +1,77 @@
 ---
 name: accel-init
-description: 深度学习算力平台初始化主入口：探测（或由用户直说）加速器平台与现状，搭 Python 双栈底座（miniconda+uv+清华源），按平台调研 wheel 矩阵/fork/生态兼容，出方案、执行、走验证阶梯，最后交棒 accel-skill-template 落盘。Use when setting up a fresh compute server for deep learning（CUDA/MUSA/Ascend/ROCm 等驱动、SDK、PyTorch、triton、transformers 生态），when asked 初始化算力环境/装平台栈/新服务器配置深度学习环境，or when a platform stack needs repair and re-validation. 只做 Python 环境不涉平台时直接按常规流程；落盘模板细节看 accel-skill-template。
+description: "深度学习算力节点初始化编排器：探测硬件与容器/调度器环境，选定 OCI 容器、Lmod 或用户态隔离方案并执行 L1-L6 验证阶梯。Use when provisioning or repairing a deep learning server (CUDA/Ascend/MUSA/ROCm/MACA)."
 ---
 
-# accel-init：算力平台初始化编排
+# Accelerator Server Provisioning (`accel-init`)
 
-线性六阶段，每阶段产出明确再进下一阶段；任何一步实况与预期不符，停下对齐而不是硬走。
+算力节点初始化的核心不是无条件重装双套包管理器或裸机解包，而是在**最轻量的可用隔离层内锁定唯一一组版本兼容元组（`Kernel Driver ↔ User-Space SDK ↔ PyTorch Backend ↔ Compiler/Collective Runtime`）**，并用渐进式验证阶梯（L1–L6）逐层证伪。
 
-## 阶段 0：确定平台与现状
+单层细则按阶段委派：生态矩阵查 [`kb-accel-sdk`](../../kb/kb-accel-sdk/SKILL.md)，系统与用户态运行时走 [`accel-platform-install`](../accel-platform-install/SKILL.md)，Python 依赖图绑定走 [`accel-pytorch-python`](../accel-pytorch-python/SKILL.md)，模型与数据集存储走 [`model-datasets`](../model-datasets/SKILL.md)，可迁移适配与本机档案分离走 [`accel-skill-template`](../accel-skill-template/SKILL.md)。
 
-先探测，用户已直说平台时也抽查验证：
+## Glossary
 
-```bash
-# 厂商 smi 工具（命中任一即强信号）
-nvidia-smi -L 2>/dev/null; mthreads-gmi 2>/dev/null; npu-smi info 2>/dev/null; rocm-smi --showproductname 2>/dev/null
-lspci | grep -iE 'nvidia|display|3d|accelerator|processor.*musa|huawei|amd/ati'   # vendor ID 交叉确认
-ls /dev/nvidia* /dev/davinci* /dev/musa* 2>/dev/null
-# 驱动/SDK/运行时现状
-lsmod | grep -E 'nvidia|mthreads|davinci|amdgpu'; ls /usr/local/ | grep -iE 'cuda|musa|ascend|rocm|CANN'
-```
+- **Compatibility Tuple（版本兼容元组）**：必须协同匹配的内核驱动、用户态 SDK、Python ABI、`torch` 与厂商后端包、集合通信库（`NCCL`/`HCCL`/`MCCL`/`RCCL`）及平台编译器分支（`triton`/`tilelang`）。
+- **Provisioning Tier（供给隔离层级）**：按隔离杠杆从高到低依次为 **厂商 OCI 容器（`Docker` / 无 root HPC `Apptainer`）** → **集群环境模块（`Lmod`）** → **独立 `uv`（`uv python install` + `uv venv`）或 `pixi`** → **版本化用户态 SDK 前缀目录**。
+- **Validation Ladder（验证阶梯 L1–L6）**：从 CLI 工具链（L1）、`ldd` 动态链接（L2）、单卡低精度算子与同步（L3）、单进程通信初始化（L4）、双卡 `torchrun` `all_reduce`（L5）到真实短负载冒烟（L6）的有序门禁。
 
-对照 [platforms.md](platforms.md) 的注册表：平台、检测命令、官方入口、已知生态结论。
-探测不清或多种加速器并存 → 问用户，不猜。
+## 1. 只读环境与边界探测（Probe）
 
-**环境边界三查**（同样影响后续所有阶段）：
+即使已知目标硬件型号，也先通过只读命令核实内核态、容器/集群边界与网络可达性：
 
 ```bash
-uname -m                      # aarch64（昇腾等）wheel 生态窄，部分包无预编译只能源编
-ls /.dockerenv 2>/dev/null; grep -qE 'docker|kubepods' /proc/1/cgroup 2>/dev/null && echo 容器内
-# 容器内 lspci 不可靠，以 /dev 结点 + smi 为准；官方容器路线（nvidia-container/厂商镜像）作为选项提给用户
-curl -sm3 -o /dev/null -w '%{http_code}\n' https://pypi.tuna.tsinghua.edu.cn/simple/ https://hf-mirror.com/ 2>/dev/null
+nvidia-smi -L 2>/dev/null; npu-smi info 2>/dev/null; mthreads-gmi 2>/dev/null; rocm-smi --showproductname 2>/dev/null
+lspci | grep -iE 'nvidia|display|3d|accelerator|musa|huawei|amd/ati'
+ls /dev/nvidia* /dev/davinci* /dev/musa* /dev/kfd /dev/mxcd 2>/dev/null
+uname -m && df -h
+ls /.dockerenv 2>/dev/null; grep -qE 'docker|kubepods|apptainer' /proc/1/cgroup 2>/dev/null && echo "container"
+command -v apptainer docker module uv pixi conda 2>/dev/null
 ```
 
-网络探测不可达（科研服务器常态）→ 源配置全部改走可达路径：访谈时问内网镜像/离线包/代理，不要照抄清华源与 hf-mirror。
+- 对照 [`kb-accel-sdk`](../../kb/kb-accel-sdk/SKILL.md) 识别平台型号与软件栈状态（驱动+SDK 齐备 / 仅内核驱动 / 无驱动裸机）。
+- 容器内 `lspci` 可能受限，以 `/dev/*` 设备节点与厂商 SMI 输出为准；`aarch64` 节点需重点核查预编译 wheel 的 ABI 覆盖范围。
+- 实测镜像源与代理连通性（如 PyPI、镜像站或内网制品库）；科研内网不可达时切勿照搬公网镜像配置。
 
-**现状分级**（决定后面阶段的范围）：驱动+SDK 全有 / 只有驱动 / 裸机。共享集群通常是第一种。
+## 2. 最小决策对齐（Alignment）
 
-## 阶段 1：访谈（只问影响行为的）
+仅向用户确认会改变供给方案的未知项：
 
-- root/sudo 有无 → 决定驱动层装不装（无 root 且无驱动 → 停，交回用户找管理员）。
-- 装到哪层：最小 torch 栈，还是 +transformers/vllm/分布式。
-- 项目对 Python 版本有无要求（决定 wheel 矩阵选哪一列 ABI）。
-- 独占还是共享机 → 命名规范、缓存位置、测试卡位（别人占用的卡不测）。
-- SDK/版本有无指定（无指定则调研后给推荐行让用户拍板）。
-- 外网不可达时：内网镜像地址、离线包在哪、代理怎么用（三选一至少有一样）。
+- **权限与隔离偏好**：是否有 `sudo`/root（无驱动且无 root 时立即停止并交管理员安装驱动），是否优先采用 `Docker`/`Apptainer` 容器或集群 `Lmod`。
+- **目标负载深度与 ABI**：仅需基础 `torch` 训练/评测栈，还是包含 `transformers`、`vllm`/`sglang` 及多卡分布式；项目是否锁定特定 Python 版本。
+- **共享机资源约束**：大容量数据盘路径、缓存目录归属、空闲测试卡编号（绝不在他人作业占用的设备上跑验证）及离线包/内网源/代理入口。
 
-## 阶段 2：Python 双栈底座（与平台无关，先搭）
+## 3. 选择供给层级与存储基座（Provisioning & Storage）
 
-约定：**miniconda 与 uv 都装好，用户爱用哪个用哪个**；三处默认源配清华：
+按环境现状选择最简供给方式，保留机器既有的私密源与可用环境：
 
-- miniconda 安装到 `{{用户认可的目录}}`（共享机放大容量盘；安装包走清华镜像 `https://mirrors.tuna.tsinghua.edu.cn/anaconda/miniconda/`）。
-- uv：官方安装脚本或 pip 装，任一可用方式（无外网时 `pip install uv` 也可从内网/镜像源拿到）。
-- 缓存放大盘：pip/uv/HF 缓存目录指向大容量盘（软链或配置），别塞爆 /home 小盘。
-- 源配置三处：pip（`pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple`）、conda（`~/.condarc` 清华 channels）、uv（`UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple`，写进 `~/.config/uv/uv.toml` 或 shell 配置）。
-- apt 源**只提醒不改**：告知清华/中科大镜像地址与手动换法，是否换由用户决定（发行版格式差异大，改错会搞坏 apt）。
-- 底座事实全部记入宿主机层（阶段 5 固化）。
+1. **厂商官方 OCI 容器（首选）**：云主机用 `Docker`，无 root 共享超算用 `Apptainer`（`apptainer pull docker://...`），直接获得预对齐的用户态 SDK、通信库与推理引擎。
+2. **集群环境模块 + `uv`**：共享裸机已维护 `Lmod`（`module avail`）时，加载对应 SDK 模块并用 `uv python install <ver> && uv venv` 构建隔离虚拟环境。
+3. **`uv` 单栈或 `pixi`**：纯 Python 与预编译 wheel 栈直接用 `uv` 管理；缺少无 root 系统级 C/C++ 运行库（如 `OpenMPI`、`MKL`、`libstdc++`）时选用 `pixi`（conda-forge 用户态 sysroot），无需强装完整 Miniconda 双栈。
+4. **大容量缓存与模型存储**：将 `UV_CACHE_DIR`、`PIP_CACHE_DIR`、`HF_HUB_CACHE` 指向大容量盘（配置或软链），防止写满 `/home` 配额；按 [`model-datasets`](../model-datasets/SKILL.md) 配置 `/data` 存储目录与 `hf`/`modelscope` 下载工具。
 
-已有 conda/uv/pip 配置的，逐项查实况后只补缺，不覆盖既有配置（尤其已有私密/内网源时保留本机值）。
+## 4. 锁定版本兼容元组与执行验证阶梯（Execute & Ladder）
 
-**数据底座**（算力服务器必做，与平台无关）：按 [model-datasets](../model-datasets/SKILL.md) 落地：
-- `/data` 大盘准备（按现状选直接用／软链／初始化 LVM+fstab；涉及分区或格式化前先向用户确认盘为空）与 `/data/models|datasets|hub` 目录；
-- 用 `uv tool` 装 `hf`／`modelscope` CLI，配置镜像环境变量（`HF_ENDPOINT=hf-mirror`、`HF_HOME`、`HF_HUB_DISABLE_XET=1`）与 `dl` 脚本，下个 tiny 模型试通后清理。
+1. **先查厂商一手矩阵再查软件源**：从 [`kb-accel-sdk`](../../kb/kb-accel-sdk/SKILL.md)、厂商文档中心及后端 GitHub 仓库查清 `OS ↔ Driver ↔ SDK ↔ torch ↔ triton/vllm` 兼容表，再实查厂商索引的可用 wheel 与 ABI 标签，给出 1–2 行具体版本供用户确认。
+2. **分层安装**：用户态 SDK 与环境变量契约按 [`accel-platform-install`](../accel-platform-install/SKILL.md) 执行；Python 依赖按 [`accel-pytorch-python`](../accel-pytorch-python/SKILL.md) 用 `uv` 分裂视野索引（Split-Horizon Index Pinning）声明式锁定。大体积镜像拉取、SDK 下载与源码编译放入后台异步执行。
+3. **逐级通过 L1–L6 验证阶梯**：
+   - **L1 工具链与版本**：厂商编译器、SMI 与 SDK 版本查询正常。
+   - **L2 动态链接闭包**：`ldd` 检查用户态 SDK 与 `torch` 后端 `.so` 无 `not found`。
+   - **L3 单卡计算与混合精度**：设备可见，`bfloat16`/`float16` 矩阵乘、`torch.amp.autocast` 与 `synchronize()` 正常。
+   - **L4–L6 通信与真实负载**：单进程集合通信初始化（L4）→ 空闲双卡 `torchrun` `all_reduce`（L5）→ 短真实模型/算子冒烟（L6）。任一层失败即回到兼容元组核查，不盲目重装。
 
-## 阶段 3：平台调研
+- [ ] `df -h` 确认缓存与环境目标卷余量充足，且未篡改宿主机既有私有源或系统 APT 配置。
+- [ ] 版本兼容元组已通过实查厂商软件源或官方容器镜像确认，Python 环境无公共 CUDA 包误覆盖厂商后端包。
+- [ ] L1–L6（或用户授权的目标层级）全部通过并保留脱敏命令输出与版本号。
 
-**先查厂商官方文档与下载中心，再查公共镜像源。** 平台专用 wheel（torch 后端包、平台版 triton、厂商通信库）在 PyPI/清华源不存在或版本错误——公共源搜不到只证明“不在公共源”，不证明平台不支持；厂商文档怎么写就怎么装。用宿主可用的 web 搜索工具（本项目规范：tavily/firecrawl，不用内置弱搜索）。
+## 5. 知识分层归档（Distillation）
 
-检索路径（依次）：
-1. 厂商官网 → 文档中心/下载中心 → 安装指南：找 pip index-url、离线 SDK 包、驱动固件下载、版本兼容矩阵。
-2. 厂商 GitHub org（如 MooreThreads、Ascend、ROCm）→ torch 后端仓库 README：版本匹配行、生态支持声明（哪些库上游原生、哪些厂商 fork）。
-3. 检索式参考：`{{厂商}} {{SDK名}} 安装指南 pip 源`、`{{厂商}} pytorch wheel index-url`、`site:{{官方域}}`。
-4. 查到 index-url 后须实查核实：`python -m pip index versions torch --index-url <厂商源>`——文档可能落后，以实查为准并记录日期。
+验证阶梯通过后，按 [`accel-skill-template`](../accel-skill-template/SKILL.md) 将产出拆入两处独立边界：
 
-逐项查证清单（对照 platforms.md 注册表，含各平台官方入口）：
+- **宿主机本地档案（永不入公共仓）**：将本机挂载点、容器/模块路径、已验证环境名与硬件清单写入 `.agents/host-profile.md` 或本机专用环境档案。
+- **跨机可迁移厂商参考（经审计入仓）**：若本次验证沉淀了新平台或新版本行的通用规律，更新 [`kb-accel-sdk`](../../kb/kb-accel-sdk/SKILL.md) 或 `accel-*/references/<vendor>.md`，并在提交前运行 [`platform-environment-skill-audit`](../platform-environment-skill-audit/SKILL.md) 扫描脱敏。
 
-1. **兼容集**：OS ↔ 驱动 ↔ SDK ↔ 工具链版本约束（官方矩阵）。
-2. **wheel 矩阵**：厂商 pip index 上 `torch / torch 后端包 / torchvision / torchaudio / triton(平台版) / tilelang 类` 的可用版本行 × Python ABI；`python -m pip index versions <pkg> --index-url <厂商源>` 实查。
-3. **生态兼容**：transformers/accelerate/vllm 等是上游原生支持、厂商 fork（分支+版本）还是不支持——逐库记录证据链接。
-4. **防串要点**：公共 CUDA wheel 哪些包会顶掉平台 torch（torch/torchvision/triton/flash-attn/bitsandbytes/nvidia-*）。
-5. 现状检查：已装 SDK 的版本、用户态目录、LD_LIBRARY_PATH 约定。
+## Rejected framings
 
-产出：候选方案（通常 1–2 个版本行）+ 步骤清单 + 风险点，给用户拍板。
-
-## 阶段 4：执行与验证阶梯
-
-- 用户态优先；root 操作（驱动、内核模块、系统包）逐条列出并取得明确确认再动。
-- **动手前磁盘预检**：`df -h` 目标盘（torch 栈 + SDK + 缓存动辄几十 GB）；不够先清理或换盘，再开装。
-- **长下载/长编译后台化**：大 wheel、SDK 离线包、源码编译放后台运行，用宿主完成通知或 `later` 续接；唤醒后先读日志与退出状态。宿主不能续接时给出日志位置和预计耗时，不 sleep／轮询，不把已启动当完成。
-- 验证阶梯逐级走，每级通过再上一级：
-  L1 工具链/版本查询 → L2 ldd 无缺库 → L3 单设备可见+小 matmul+autocast+synchronize → L4 单进程通信库 → L5 双进程 torchrun all-reduce → L6 短真实 workload。
-- 任何一级失败：回阶段 3 重查兼容集，不重复硬装。
-- 全程记录：确切版本、命令、路径、输出摘要（脱 PID/作业名）——阶段 5 固化要用。
-
-## 阶段 5：固化交棒
-
-按 [accel-skill-template](../accel-skill-template/SKILL.md) 固化验证过的知识：
-平台三层是**固定通用名**三件套（accel-platform-install / accel-pytorch-python / accel-pytorch-code-porting，已随套装装在本机）——**就地改写正文**为当前平台（每件头部有「如何特化」指引），不新建平台名 skill；宿主机事实进 host 层（本机命名，永不入安装名单）。
-改写后的三件套即本机该平台的执行依据；内容对其他机器普适时，跑 `platform-environment-skill-audit` 脱敏后回流仓库更新分发版（旧实例进 git 历史；已装机器不追新版）。
-
-## 边界
-
-- 本 skill 不写代码、不移植项目——那是 `<platform>-pytorch-code-porting` 的事。
-- CPU-only 工作站配 Python 底座：阶段 2 单独适用，其余阶段跳过。
-- 每台机器的平台栈事实只在宿主机层，平台通用知识只在平台三层，两层不混。
+- **无条件在每台服务器重装 Miniconda + `uv` 双栈或手搓 `dpkg-deb -x` 解包**：当厂商官方 OCI 容器（`Docker`/`Apptainer`）、集群 `Lmod` 或 `uv python install` / `pixi` 可用时，硬铺裸机双栈只会增加动态库冲突与维护负担。
+- **在公共 PyPI 搜不到包就断定硬件不支持**：国产与非 CUDA 平台的 `torch` 后端、定制 `triton` 与通信算子通常只发在厂商专属索引或容器镜像中。
+- **就地改写 `accel-*/SKILL.md` 记录单机状态**：把本机路径或单一平台实例覆写进跨平台方法论文件，既阻断套件升级又容易在提交时造成主机指纹泄露。

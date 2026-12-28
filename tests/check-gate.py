@@ -243,7 +243,7 @@ def main():
             "skills/base/trust-pyramid/references/project-setup.md",
             "skills/base/multi-agent/SKILL.md",
             "skills/base/multi-agent/references/guide.md",
-            "skills/base/deepseek-efficiency/SKILL.md",
+            "skills/base/steady-do/SKILL.md",
             "skills/base/unslop-changes/SKILL.md",
             "skills/base/unslop-changes/references/reviewer.md",
             "skills/base/codebase-taste/SKILL.md",
@@ -253,8 +253,8 @@ def main():
             "skills/base/verification-setup/references/domain-probes.md",
             "skills/base/goal-run/SKILL.md",
             "skills/base/goal-explore/SKILL.md",
-            "skills/research/pi05-nero-state-rtc/SKILL.md",
-            "skills/research/pi05-nero-state-rtc/references/open-loop.md",
+            "skills/kb/pi05-nero-state-rtc/SKILL.md",
+            "skills/kb/pi05-nero-state-rtc/references/open-loop.md",
         ]
         for name in required:
             if name != "scripts/check.sh":

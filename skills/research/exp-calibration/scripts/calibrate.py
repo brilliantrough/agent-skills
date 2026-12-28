@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Zero-dependency experimental surrogate calibration CLI.
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["scipy>=1.11"]
+# ///
+"""Experimental surrogate & implementation equivalence calibration CLI (backed by scipy.stats).
 
 Supports three calibration workflows:
-  impl    - Implementation decoupling & TOST equivalence (Branch A)
-  proxy   - Evaluation proxy fidelity, CRN & Green/Gray thresholds (Branch B)
-  horizon - Training horizon / model scale curve-crossing audit (Branch C)
+  impl    - Implementation decoupling, non-inferiority & TOST equivalence (Branch A)
+  proxy   - Multi-fidelity evaluation surrogate, CRN & resolution thresholds (Branch B)
+  horizon - Training horizon / model scale learning-curve rank-reversal audit (Branch C)
 """
 from __future__ import annotations
 
@@ -16,7 +20,10 @@ import math
 import pathlib
 import statistics
 import sys
+import warnings
 from typing import Any
+
+from scipy import stats as scipy_stats
 
 
 def die(msg: str, code: int = 2) -> None:
@@ -92,77 +99,8 @@ def load_rows(path_str: str, required_cols: tuple[str, ...]) -> list[dict[str, A
 
 
 # ---------------------------------------------------------------------------
-# Exact Student-t quantile & rank correlation helpers (stdlib only)
+# Student-t distribution & rank correlation wrappers (scipy.stats)
 # ---------------------------------------------------------------------------
-
-def _betacf(a: float, b: float, x: float) -> float:
-    """Modified Lentz continued fraction for regularized incomplete beta."""
-    maxit = 200
-    eps = 3.0e-14
-    fpmin = 1.0e-300
-    qab = a + b
-    qap = a + 1.0
-    qam = a - 1.0
-    c = 1.0
-    d = 1.0 - qab * x / qap
-    if abs(d) < fpmin:
-        d = fpmin
-    d = 1.0 / d
-    h = d
-    for m in range(1, maxit + 1):
-        m2 = 2 * m
-        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
-        d = 1.0 + aa * d
-        if abs(d) < fpmin:
-            d = fpmin
-        c = 1.0 + aa / c
-        if abs(c) < fpmin:
-            c = fpmin
-        d = 1.0 / d
-        h *= d * c
-        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
-        d = 1.0 + aa * d
-        if abs(d) < fpmin:
-            d = fpmin
-        c = 1.0 + aa / c
-        if abs(c) < fpmin:
-            c = fpmin
-        d = 1.0 / d
-        delta = d * c
-        h *= delta
-        if abs(delta - 1.0) < eps:
-            break
-    return h
-
-
-def betainc(a: float, b: float, x: float) -> float:
-    """Regularized incomplete beta function I_x(a, b)."""
-    if x <= 0.0:
-        return 0.0
-    if x >= 1.0:
-        return 1.0
-    if x > (a + 1.0) / (a + b + 2.0):
-        return 1.0 - betainc(b, a, 1.0 - x)
-    log_bt = (
-        math.lgamma(a + b)
-        - math.lgamma(a)
-        - math.lgamma(b)
-        + a * math.log(x)
-        + b * math.log1p(-x)
-    )
-    bt = math.exp(log_bt)
-    return bt * _betacf(a, b, x) / a
-
-
-def t_upper_tail(t_val: float, df: float) -> float:
-    """P(T > t_val) for Student-t with df degrees of freedom (t_val >= 0)."""
-    if t_val <= 0.0:
-        return 0.5
-    if df > 1.0e6:
-        return 1.0 - statistics.NormalDist().cdf(t_val)
-    x = df / (df + t_val * t_val)
-    return 0.5 * betainc(0.5 * df, 0.5, x)
-
 
 def t_crit(df: float, p_one_tail: float) -> float:
     """Critical value t such that P(T > t) = p_one_tail for 0 < p < 0.5."""
@@ -170,86 +108,27 @@ def t_crit(df: float, p_one_tail: float) -> float:
         die(f"degrees of freedom must be positive, got {df}")
     if not (0.0 < p_one_tail < 0.5):
         die(f"p_one_tail must be in (0, 0.5), got {p_one_tail}")
-    if df > 1.0e6:
-        return statistics.NormalDist().inv_cdf(1.0 - p_one_tail)
-    lo = 0.0
-    hi = 2.0
-    while t_upper_tail(hi, df) > p_one_tail:
-        hi *= 2.0
-        if hi > 1.0e9:
-            break
-    for _ in range(90):
-        mid = 0.5 * (lo + hi)
-        if t_upper_tail(mid, df) > p_one_tail:
-            lo = mid
-        else:
-            hi = mid
-    return 0.5 * (lo + hi)
+    return float(scipy_stats.t.ppf(1.0 - p_one_tail, df))
 
 
 def kendall_tau_b(xs: list[float], ys: list[float]) -> float | None:
     """Kendall's tau-b rank correlation with tie correction."""
-    n = len(xs)
-    if n < 2:
+    if len(xs) < 2:
         return None
-    concordant = 0
-    discordant = 0
-    for i in range(n):
-        for j in range(i + 1, n):
-            dx = xs[i] - xs[j]
-            dy = ys[i] - ys[j]
-            prod = dx * dy
-            if prod > 0.0:
-                concordant += 1
-            elif prod < 0.0:
-                discordant += 1
-
-    def tie_pairs(vals: list[float]) -> int:
-        counts: dict[float, int] = {}
-        for v in vals:
-            counts[v] = counts.get(v, 0) + 1
-        return sum(c * (c - 1) // 2 for c in counts.values() if c > 1)
-
-    n0 = n * (n - 1) // 2
-    n1 = tie_pairs(xs)
-    n2 = tie_pairs(ys)
-    denom_sq = (n0 - n1) * (n0 - n2)
-    if denom_sq <= 0:
-        return None
-    return (concordant - discordant) / math.sqrt(denom_sq)
-
-
-def _avg_ranks(vals: list[float]) -> list[float]:
-    n = len(vals)
-    order = sorted(range(n), key=lambda idx: vals[idx])
-    ranks = [0.0] * n
-    i = 0
-    while i < n:
-        j = i
-        while j + 1 < n and vals[order[j + 1]] == vals[order[i]]:
-            j += 1
-        avg_r = 0.5 * (i + j) + 1.0
-        for k in range(i, j + 1):
-            ranks[order[k]] = avg_r
-        i = j + 1
-    return ranks
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        stat = float(scipy_stats.kendalltau(xs, ys, variant="b").statistic)
+    return stat if math.isfinite(stat) else None
 
 
 def spearman_rho(xs: list[float], ys: list[float]) -> float | None:
     """Spearman rank correlation with average-rank tie handling."""
-    n = len(xs)
-    if n < 2:
+    if len(xs) < 2:
         return None
-    rx = _avg_ranks(xs)
-    ry = _avg_ranks(ys)
-    mx = statistics.mean(rx)
-    my = statistics.mean(ry)
-    sxx = sum((a - mx) ** 2 for a in rx)
-    syy = sum((b - my) ** 2 for b in ry)
-    if sxx <= 0.0 or syy <= 0.0:
-        return None
-    sxy = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
-    return sxy / math.sqrt(sxx * syy)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        stat = float(scipy_stats.spearmanr(xs, ys).statistic)
+    return stat if math.isfinite(stat) else None
 
 
 def top_k_names(scores: dict[str, float], k: int, direction: str) -> set[str]:
@@ -729,10 +608,12 @@ def run_proxy(args: argparse.Namespace) -> dict[str, Any]:
             warnings.append("single replicate (R=1); cannot separate sampling variance from differential bias")
 
         sigma_diff: float | None = None
+        df_mde = 0
         var_reduction: float | None = None
         paired_used = False
         if sigma_n is not None:
             unpaired_sigma_diff = math.sqrt(2.0) * sigma_n
+            df_mde = df_within
             if args.paired_replicates:
                 ss_pair = 0.0
                 df_pair = 0
@@ -744,6 +625,7 @@ def run_proxy(args: argparse.Namespace) -> dict[str, Any]:
                         df_pair += len(common) - 1
                 if df_pair > 0:
                     paired_used = True
+                    df_mde = df_pair
                     sigma_diff = math.sqrt(ss_pair / df_pair) * fpc
                     if sigma_diff > 0.0:
                         var_reduction = (unpaired_sigma_diff / sigma_diff) ** 2
@@ -783,7 +665,8 @@ def run_proxy(args: argparse.Namespace) -> dict[str, Any]:
             if (args.target_delta is not None and effect_scale_median is not None and effect_scale_median > 0.0)
             else None
         )
-        mde_95_proxy = (1.96 * sigma_diff) if sigma_diff is not None else None
+        t_95 = t_crit(float(df_mde), 0.025) if (sigma_diff is not None and df_mde > 0) else None
+        mde_95_proxy = (t_95 * sigma_diff) if (sigma_diff is not None and t_95 is not None) else None
         mde_95_gold = (
             mde_95_proxy / effect_scale_median
             if (mde_95_proxy is not None and effect_scale_median is not None and effect_scale_median > 0.0)
@@ -808,7 +691,7 @@ def run_proxy(args: argparse.Namespace) -> dict[str, Any]:
                             ss_t += (len(vals) - 1) * statistics.variance(vals)
                             df_t += len(vals) - 1
                     sig_t = (math.sqrt(ss_t / df_t) * fpc) if df_t > 0 else None
-                    mde_t = (1.96 * math.sqrt(2.0) * sig_t) if sig_t is not None else None
+                    mde_t = (t_crit(float(df_t), 0.025) * math.sqrt(2.0) * sig_t) if (sig_t is not None and df_t > 0) else None
                     if sig_t is not None and sig_t > 0.0:
                         tier_sigmas.append((t_name, sig_t))
                     per_tier.append({
@@ -854,8 +737,8 @@ def run_proxy(args: argparse.Namespace) -> dict[str, Any]:
             mean_flips = 0
             draw_flips = 0
             draw_total = 0
-            has_mde = sigma_diff is not None and sigma_diff > 0.0
-            mde_cut = (1.96 * sigma_diff) if has_mde else 0.0
+            has_mde = sigma_diff is not None and sigma_diff > 0.0 and t_95 is not None
+            mde_cut = (t_95 * sigma_diff) if has_mde else 0.0
             mean_detects = 0
             draw_detects = 0
 

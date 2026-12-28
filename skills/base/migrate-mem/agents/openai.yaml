@@ -1,5 +1,5 @@
 interface:
   display_name: "Migrate Memory"
-  short_description: "Initialize or repair StrictDoc project memory"
+  short_description: "Initialize or repair Markdown / StrictDoc project memory"
 policy:
   allow_implicit_invocation: false

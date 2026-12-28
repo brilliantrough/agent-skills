@@ -1,149 +1,51 @@
 ---
 name: editable-vector-slides
-description: 将自包含的 SVG 科研流程图、架构图转换为保留真实文字的矢量 PDF，以及原生可编辑的 PowerPoint PPTX。Use when asked to convert SVG/PDF figures to editable PDF/PPTX, preserve editable text and vector shapes, or avoid a slide that is only a screenshot. Includes a tested SVG→PDF→text-template→native DrawingML workflow; the PPTX helper targets flattened path-based SVGs, not arbitrary SVG artwork.
-compatibility: Python 3 with lxml, python-pptx, Pillow, fontTools; Chrome/Chromium, LibreOffice, MuPDF mutool and Poppler pdfimages/pdftoppm. Linux workflow tested; Microsoft PowerPoint opening remains a separate check.
+description: 将自包含的 SVG 科研流程图、架构图转换为保留真实文字的矢量 PDF 以及原生可编辑的 PowerPoint PPTX。Use when asked to convert existing SVG/PDF figures to editable PDF/PPTX, preserve editable text and vector shapes, or avoid screenshot-only slides. 新建流程图/幻灯片优先直接用 drawio / ppt-master 生成原生对象。
+compatibility: Python 3 with lxml, python-pptx, Pillow, fontTools; rsvg-convert / Inkscape or Chrome/Chromium, LibreOffice, MuPDF mutool and Poppler pdfimages/pdftoppm.
 ---
 
 # Editable Vector Slides
 
-把图变成幻灯片里可编辑的对象。默认中文交付，清楚说明哪些对象可编辑、哪些效果仍是图片。
+把已有的静态矢量图（SVG）重建为幻灯片里**原生可编辑的文本框与 DrawingML 几何路径（`<a:custGeom>`）**，拒绝整张位图贴片。
 
-## 先判断目标
+**源头防手搓准则**：如果流程图或架构图由你从零新建，直接调用 **`drawio`** 或 **`ppt-master`** 原生生成可编辑形状；仅当用户提供了外部导出的现成 SVG 需要转入 PDF / PowerPoint 编辑时，才运行本逆向重建管线。
 
-- **只要 PDF**：SVG → Chrome 打印。核验真实文字、矢量路径、页面尺寸；到此为止，不生成 PPTX。
-- **要可编辑 PPTX，且有 SVG**：优先从 SVG 恢复原生几何，从 PDF 导入文字；整页图片不算交付。
-- **只有 PDF**：可尝试 LibreOffice 导入文字和图形，但渐变/裁剪可能受损。没有 SVG 就不能使用本 skill 的几何重建脚本；先检查结果，再决定是否需要用户提供源 SVG。
-- **只需外观，不需逐元素编辑**：可嵌入 SVG + PNG fallback，交付时说明这是嵌入图。PowerPoint 的“转换为形状”可作为备选，各版本支持情况需实测。
+## 1. 按交付目标选最短路径
 
-先找原始 PPTX；若已有能满足需求的源文件，不做有损往返。
+| 目标产物 | 选用模式 | 核心处理链与边界 |
+| --- | --- | --- |
+| **仅需矢量 PDF（含可检索真文字）** | `--format pdf` | 优先走 `rsvg-convert -f pdf`（`librsvg`）无损直转，缺省回退无头 Chrome 打印，经 `mutool` 校验文字流与物理尺寸 |
+| **原生可编辑 PPTX + 矢量 PDF** | `--format both`（默认） | 若原 SVG 含 `<rect>`/`<circle>` 或 `<use>` 克隆，先经 **`inkscape`**（保留 `<text>`；纯无字图形可用 **`usvg`**）展开为标准路径，再合成 LibreOffice 文本框与原生 DrawingML 曲线 |
+| **仅做无损展示，无需逐节点改图** | 直接嵌入 SVG | PowerPoint 原生支持插入 `.svg`（可手动右键“转换为形状”），无需跑重建脚本 |
 
-## 安装（一次性，任意机器）
+## 2. 环境准备与执行
 
-脚本路径相对本 `SKILL.md` 所在目录解析为绝对路径，不相对项目 cwd。把下面示例里的目录换成你实际加载到的 `SKILL.md` 所在目录（常见：`~/.agents/skills/` 或 `~/.pi/agent/skills/`，符号链接会被 `readlink -f` 解开）。
+脚本路径统一从实际加载的 `SKILL.md` 解析，输出目录必须为**尚未存在的新路径**（防止覆盖用户原稿）：
 
 ```bash
 SKILL_DIR="$(dirname "$(readlink -f ~/.agents/skills/editable-vector-slides/SKILL.md)")"
+
+# 1. 首次检查/安装 Python 依赖（python-pptx, Pillow, fonttools, lxml）并运行 check.py 冒烟自检
 bash "$SKILL_DIR/scripts/install.sh"
-```
 
-`install.sh` 做三件事，幂等可重跑：
-
-1. `pip install python-pptx Pillow fonttools lxml`（失败时依次回退 `--user`、`--break-system-packages`；仍失败提示建 venv 并用 `PYTHON=<venv python>` 重跑）。
-2. 检查系统工具并打印各发行版安装提示：Chrome/Chromium 其一、`mutool`（mupdf-tools）、`pdfimages`/`pdftoppm`（poppler-utils）、LibreOffice。**它只检查，不安装系统包**：LibreOffice/Inkscape 不重装，全局环境变量不改。
-3. 跑 `check.py` 冒烟测试。
-
-输出 `SETUP OK` 才能执行转换；仅 PDF 模式只需 Chrome + mutool。缺字体（尤其 Times New Roman）时先装字体：`fc-match` 要看实际命中的字体名，它在命中替代字体时同样返回成功。
-
-## 执行
-
-```bash
-SKILL_DIR="$(dirname "$(readlink -f ~/.agents/skills/editable-vector-slides/SKILL.md)")"
-
-# PDF + 原生可编辑 PPTX（默认）。输出目录必须不存在，防止覆盖用户文件；源 SVG 不动。
+# 2. 若外部 SVG 含基本图元或克隆（且装有 inkscape；纯无字图形可用 usvg），加 --normalize 展开
 python3 "$SKILL_DIR/scripts/convert.py" /absolute/input.svg \
   --format both --output-dir /absolute/new-output-dir
-
-# 只生成 PDF；不需要 python-pptx/LibreOffice/Poppler。
-python3 "$SKILL_DIR/scripts/convert.py" /absolute/input.svg \
-  --format pdf --output-dir /absolute/new-pdf-dir
 ```
 
-Chrome 沙箱默认开启；在本机隔离环境不可用时，只对可信输入显式加 `--no-sandbox`。脚本拒绝 DTD、脚本、事件属性和外部资源，但挡不住任意恶意 SVG，输入先做信任判断。
+（在受限容器内 Chrome 沙箱不可用时，仅对受信任 SVG 显式追加 `--no-sandbox`。）
 
-默认 `both`；`pptx` 也保留中间 PDF 作为参考。脚本最长单条外部命令 180 秒，全部前台运行，不启动常驻 UNO listener；超时/中断只终止本次命令的独立进程组，不匹配或杀死用户其它会话。
+## 3. 几何重建管线边界与已知取舍
 
-### 产物
+`scripts/native.py` 直接消费单页扁平路径 SVG（明确 `width`/`height`、原点 `0 0` `viewBox`、`M/L/H/V/C/S/Z` 单轮廓 `<path>`、`userSpaceOnUse` 线性渐变与单路径高斯模糊阴影）。对于 Illustrator / Figma / Matplotlib / Draw.io 导出的常规复杂 SVG：
 
-```text
-new-output-dir/
-├── input.pdf
-├── input.pptx        # 仅 PPTX/both 模式
-├── reference.png     # 原 PDF 渲染
-├── preview.png       # PPTX → LibreOffice → PDF → PNG
-├── report.json       # 尺寸、对象数、检查结果、限制
-└── work/             # 临时 XML、文字模板、提取图片、commands.log
-```
+- **前置归一化（Wrap 成熟矢量引擎）**：开启 `--normalize` 时，`convert.py` 优先调用 **`inkscape`** 仅将几何图元（`rect`/`circle`/`ellipse`/`line`/`polyline`/`polygon`）转路径并解开克隆以完整保留 `<text>`，并在归一化后强校验原始文本字符集零丢失；**`usvg`** 会将 `<text>` 转曲为不可编辑轮廓，仅用于纯无字几何 SVG（含 `<text>` 且无 `inkscape` 时脚本直接报错阻断，绝不静默丢字）。复杂组级 `transform` 或圆弧仍建议在源编辑器展开。
+- **图层遮挡（Z-Order）限制**：重建管线先提取 PDF 全部可编辑文本框，再将其统一置于矢量几何层上方；**依赖图形遮盖部分文字的设计需人工复调层级**。
+- **阴影与渐变保真**：高斯模糊阴影从 PDF `RGB + SMask` 蒙版无损合成透明 PNG 并叠加组 `opacity`；渐变保留色标与角度，极端偏移端点以预览图为准。
 
-只有完成验证后才将文件交付或复制到用户指定位置。失败时保留 `work/commands.log` 诊断。ZIP 能打开但零页或空白的文件按失败处理。
+## 4. 视觉与结构双验收（Done when）
 
-## 原生 PPTX 辅助脚本的输入范围
+每次转换输出 `input.pdf`、`input.pptx`、`reference.png`（原图渲染）、`preview.png`（PPTX 二次重渲染）与 `report.json`（路径数、文本框数、去空白字符多重集一致性校验），单完脚本后必须用 `read` 人工比对两张 PNG：
 
-**脚本只覆盖下面列出的 SVG 结构。** 预检失败时先读报错；删掉不认识的节点让它通过，等于改了图。需要扩展时按该文件实际结构做最小适配，重新验证。
-
-支持：
-- 自包含的单页 SVG，明确的 width/height 和从 `0 0` 开始的 viewBox；物理尺寸与 viewBox 等比。
-- 已展开的 `<path>`：M/L/H/V/C/S/Z（含相对命令），单轮廓；贝塞尔曲线保留为原生 DrawingML 曲线。
-- 嵌套分组、填充、描边、线帽/连接方式；`data-name` 可保留为对象名。
-- 真实 `<text>/<tspan>`：借助 Chrome PDF 和 LibreOffice 的文字导入，不自行重排复杂字体。
-- 直接定义的 `userSpaceOnUse` 线性渐变；数值 stops 从 0 到 1。保留渐变角度与色标。
-- 全页背景 rect。
-- 单独成组的单 path Gaussian-blur 阴影：提取 PDF 图像 + SMask，并合成正确透明度。按绘制次序匹配，校验数量、尺寸、滤镜边界和 opacity，不硬编码 PDF 对象号。
-
-不支持或需人工处理：
-- 几何 transform、use/symbol、非背景 rect/circle/ellipse、复合路径的洞、mask/clipPath、CSS 样式表、径向渐变、其它滤镜、嵌入图像。先在源编辑器展开/转路径，或针对实际需要扩展脚本。
-- **所有文字被放在几何上方**。文字应被其它图形遮挡的设计，必须额外重建 z-order；不适合直接使用本方案。
-- **渐变起止点偏移未精确重映射**，角度/色标保留但分布可能略变。视觉不合格时再实现端点投影；交付时不称像素一致。
-- 字体子集与 PDF 导入可能将词、上下标拆成多个文本框；LibreOffice 往返可能轻微移动文字基线（小图回归样例已观察到）。需要像素级对齐时，根据预览调整文字位置。文字可编辑，但原始 PowerPoint 段落结构不会恢复。
-- 不恢复原始组、图层、动画、母版或原作者的参数化形状语义；图形可修改填充/描边/节点。
-
-脚本会拒绝已知不支持的结构，但所有转换仍须视觉验收。
-
-## 工作原理（改脚本前读）
-
-1. **SVG → PDF**
-   - `width/height` 解析单位：无单位/px 按 96 DPI；`in/cm/mm/pt/pc` 转英寸。
-   - 临时 HTML：`@page { size: Win Hin; margin:0 }`，`img` 同尺寸。
-   - Chrome headless 打印，无页眉页脚。用独立 profile，不影响现有浏览器会话。
-   - `mutool draw -F trace` 校验一页、MediaBox、文字和图像。
-
-2. **PDF → 文字模板**
-   - LibreOffice：PDF → ODG；读取 ZIP 内的实际节点类型来判断是否可编辑。
-   - 在 ODG ZIP 中把 mimetype/manifest 的 graphics 类型改为 presentation；将 content.xml 的 `office:drawing` 改为 `office:presentation`，保存 ODP。
-   - ODP → `pptx:Impress MS PowerPoint 2007 XML`；保留其文字框，丢弃导入的图形。
-   - `scripts/convert.py` 的 `odg_to_odp()` 可独立复用；仍须验证页数和文字。
-
-3. **SVG 几何 → DrawingML**
-   - `fontTools` 解析曲线和边界；依据页面/viewBox 比例换算为 EMU。
-   - 标准换算：1 inch = 914400 EMU；1 pt = 12700 EMU。只有 viewBox 恰为 1/100mm 时才是 `360 EMU/SVG unit`，不能把这个常数用于其它 SVG。
-   - 每条路径生成 `a:custGeom`；去掉自动主题样式，以免覆盖源 fill/stroke。
-   - 原生 `a:gradFill` 代替 LibreOffice 拆出的渐变条带。
-   - 从 PDF 恢复阴影位置、RGB、SMask、组透明度。**不能假定 SMask 对象号就是 RGB + 1，也不能漏乘组 opacity。**
-   - 加回文字，修正本方案遇到的 `TimesNewRoman` → `Times New Roman` 名称；重新编号所有 `cNvPr id`。
-
-4. **验证并交付**
-   - 见下一节；ZIP 可读只是结构检查，渲染要看图。
-
-## 验收清单
-
-自动脚本已检查：
-- 单页、SVG/PDF/幻灯片尺寸匹配，PPTX ZIP 能正常读取。
-- 原生路径数、阴影数、文字框数；输出 `report.json`，不用硬编码 1540/139/9。
-- 源文字与 PPTX 文字的**去空白字符多重集**相等。它只查字符丢失/增加；顺序和排版靠看图。
-- 阴影数量、像素尺寸、资源/绘制次序、位置和 opacity 一致。
-- PPTX 能通过 LibreOffice 重新渲染。
-
-Agent 还必须做：
-1. 用 `read` 查看 `reference.png` 与 `preview.png`；检查文字换行/上下标、箭头端点、圆角、阴影、渐变条纹、模块遮挡。
-2. 查看对象构成：必须有文本框和矢量路径；数清实际 raster 内容。
-3. 对复杂字体/遮挡/渐变明确剩余偏差；若不能看图，直说只完成结构验证。
-4. 尚未在 Microsoft PowerPoint 打开时，不宣称已做 Office 实机兼容测试。建议有同名字体的 PowerPoint 打开检查。
-5. 交付简短：清晰路径、可编辑内容、保留为图片的部分、实际验证范围。
-
-## 已踩过的坑
-
-- 某些机器的 LibreOffice 缺 `libreglo.so`：需给子进程加 `LD_LIBRARY_PATH=<program dir>`；脚本从 soffice 位置和常见安装目录自动探测（/usr/lib*/libreoffice/program、/opt、/snap），探测不到才报错。UNO 若确实要用，使用系统 python3（conda Python 不行）。
-- Draw 直接导出 PPTX 曾生成 **零页** 小文件。强行指定 Impress filter、仅改扩展名都不能证明成功。
-- SVG → ODG 常只得到一个 graphic frame + SVG/预览图片，内容没有拆成原生对象。
-- PDF 导入图形会把渐变拆成条带，丢掉裁剪，产生白缝/方块。把它当文字模板，不作最终高保真图形来源。
-- UNO 中 `while source.getCount(): target.add(source.getByIndex(0))` 并不保证源计数减少，可能无限复制。这里完全绕过跨文档 shape 搬运。
-- 不用 `pkill -f` 匹配包含在当前命令行中的字符串，会杀掉执行 shell；本方案不做全局杀进程。
-- SVG 高斯模糊在本次 Chrome PDF 中变成栅格阴影；不要扩大成“所有渲染器都必然栅格化”或“无画质损失”的断言。
-
-## 最小回归检查
-
-```bash
-python3 "$SKILL_DIR/scripts/check.py"
-# 对实际输入完成端到端转换后，仍要按验收清单看图。
-```
-
-已用 `SPAR_Editable_Pipeline.svg` 验证的参考规模：18×9 inch，1,540 原生路径、139 文字框、83 渐变填充、9 透明阴影；这些是该例子的验收结果，脚本对输入规模没有这个限制。
+- [ ] `check.py` 回归或本次 `report.json` 确认单页尺寸吻合、字符多重集零丢失，且包含原生矢量路径与可编辑文本框（非整页单张位图）。
+- [ ] 已目视比对 `reference.png` 与 `preview.png` 的换行、上下标、箭头端点、阴影透明度与文字遮挡关系，并如实披露未在原生 Microsoft PowerPoint 实机打开验证的边界。

@@ -1,20 +1,22 @@
 ---
 name: gpu-idle-watch
-description: 为 Pi、OpenCode、Codex、Claude Code 或 agy 当前会话开启、查看、信任或关闭项目级 GPU/加速器空卡监测，并基于骨架模板在项目 .agents/gpu-watch/ 初始化自定义探针。用户说「有空卡就提醒我」「帮我等卡」「盯卡」或调用 gpu_watch / gpu-idle-watch 时使用。
+description: "为当前会话配置项目级加速器空闲监测（gpu_watch）并在 .agents/gpu-watch/ 初始化自定义探针。Use when requesting idle-GPU/NPU wake-ups（空卡提醒/等卡）、checking gpu_watch status/trust, or customizing readiness probes."
 ---
 
-# GPU 空卡监测
+# Accelerator Idle Monitoring
 
-## 底座与项目分工
+**确定性批处理走作业队列，交互式决策走事件驱动空闲唤醒（Accelerator Idle Monitoring）**。命令与参数已完全确定的无人值守实验，直接提交至 **`Slurm`（`sbatch`）**、**`pueue`** 或 **`Task Spooler (ts)`** 顺序排队执行，无需挂起大模型会话；仅当加速器空闲后需要唤醒当前 Agent 会话进行现场检查、动态选型或人机协同决策时，才启用项目级 `gpu_watch` 监听 `[plugin-message]` 唤醒事件。
 
-- **先确认谁在采样**：选装 `agent-runtime` 后，服务按宿主、会话和工作目录保存任务，每轮重读项目规则并校验探针。宿主离线期间服务继续采样；原会话可用后，Pi、OpenCode V2、DSH 均用 `steer` 实时引导投递 `[plugin-message]`。服务异常时排查服务，禁止另开本地轮询。未安装时仅 Pi 和 OpenCode 有本套件的原生调度。
-- **Codex、Claude Code、agy**：使用 `agent_runtime` 的 `gpu_watch`。Codex 用线程队列，Claude Code 需启用本机消息并保存会话。agy 须在顶层会话启动监测或恢复等待后挂一次后台 `runtime_wait`；收到一条后仍需等待才重挂。没有收件工具或权限被拒时，明确报告未接收，禁止轮询冒充唤醒。
-- **规则与探针归当前项目**：监测规则、主机列表和自定义探针放在当前项目的 `.agents/gpu-watch.json` 与 `.agents/gpu-watch/`，不读取用户级共享配置或脚本；项目未定制时默认回退本机 `nvidia-smi`。
-- **探针只是无状态单次查询**：脚本只负责运行一次、向 `stdout` 输出单段 JSON 并退出。严禁在脚本内写 `while True` 轮询或调用宿主接口往会话发消息。
+## 1. 宿主调度架构与项目级隔离
 
-## 项目级声明式配置
+- **后台采样服务**：安装 `agent-runtime` 后，服务按 `(host, sessionId, projectRoot)` 持久化监测任务并周期执行已信任探针（未安装时仅 Pi 与 OpenCode 提供原生调度）。
+- **跨宿主唤醒投递**：宿主离线期间采样不中断；会话就绪后，Pi、OpenCode V2 与 DSH 经 `steer` 实时注入 `[plugin-message]`，Codex 走线程队列，Claude Code 走本机消息，`agy` 在顶层会话启动或续等时单次挂载后台 `runtime_wait`。
+- **项目目录自治**：监测配置与探针脚本固定存放在当前项目的 `<projectRoot>/.agents/gpu-watch.json` 与 `<projectRoot>/.agents/gpu-watch/`，不读取用户全局共享探针；项目未配置自定义探针时默认采样本机 NVIDIA 设备。
+- **无状态单次探针契约**：探针脚本只执行单次快照查询、向 `stdout` 打印一个 JSON 对象后立即退出；周期调度、空闲卡去重与会话唤醒均由宿主插件完成，探针内部不写 `while True` / `sleep` 循环或消息投递调用。
 
-常规 CUDA 节点和筛选条件无需写脚本，直接在 `<projectRoot>/.agents/gpu-watch.json` 配置：
+## 2. 声明式配置与同卡混部（Co-located Shared-Device Execution）
+
+标准 NVIDIA 节点无需编写脚本，直接在 `<projectRoot>/.agents/gpu-watch.json` 声明过滤条件与多环境 Profile：
 
 ```json
 {
@@ -31,44 +33,43 @@ description: 为 Pi、OpenCode、Codex、Claude Code 或 agy 当前会话开启�
 }
 ```
 
-- `gpuIndices`：只监测指定卡号（例如 `[4, 5, 6, 7]`），忽略其余卡。
-- `minFreeMiB`：单卡最小可用显存（MiB），默认 `0`。
-- `minIdleCards`：单机至少同时空出该张数才触发提醒，默认 `1`；未达标时侧栏仍显示当前空卡数。
-- `allowShared`：布尔值，默认 `false`（严格独占，要求无计算进程且满足默认 `maxUsedMiB=1024`、`maxUtilPct=5`）。设为 `true` 后允许拼低负载有进程卡，只按显式配置的 `minFreeMiB`、`maxUsedMiB`、`maxUtilPct` 筛选（须至少指定其一），适合精度评测、调试等非测速任务；若需按用户名等业务条件筛选，则写项目探针。
-- 探针查找顺序：显式 `probe` 参数 → 命中 `profile.probe` → 顶层 `probe` → `target` 匹配 `.agents/gpu-watch/probes/<名称>.{py,sh,mjs,js}` → 默认 `.agents/gpu-watch/probe.{py,sh,mjs,js}` → 内置 `nvidia-smi` 主机。
+- **独占空闲 vs 同卡混部（`allowShared`）**：默认 `allowShared: false` 执行严格独占判定（要求无活动计算进程且满足默认 `maxUsedMiB=1024`、`maxUtilPct=5`）。对于不计墙钟吞吐的功能调试或小规模精度校验，可显式设 `allowShared: true` 启用**同卡低负载混部（Co-located Shared-Device Execution）**，此时必须显式指定 `minFreeMiB`、`maxUsedMiB`、`maxUtilPct` 至少一项作为准入阈值。
+- **探针解析优先级**：显式 `probe` 参数 → 命中 `profile.probe` → 顶层 `probe` → `target` 匹配 `.agents/gpu-watch/probes/<name>.{py,sh,mjs,js}` → 默认 `.agents/gpu-watch/probe.{py,sh,mjs,js}` → 内置 `nvidia-smi` 查询。
 
-## 初始化项目探针
+## 3. 初始化自定义异构探针（NPU / PPU / MUSA / Slurm / MIG）
 
-遇到昇腾 NPU、阿里 PPU、MUSA、ROCm、Slurm、跳板机或项目自定义就绪条件时：
+针对昇腾 NPU、阿里 PPU、摩尔线程 MUSA、ROCm、跳板机集群或特定用户过滤规则：
 
-1. 先实测一次目标平台的原生查询命令（如 `nvidia-smi`、`npu-smi`、`squeue`），确认卡标识和空闲判断字段。
-2. 从 [probe-template.py](references/probe-template.py) 复制骨架到 `<projectRoot>/.agents/gpu-watch/probe.py`（多套方案放 `.agents/gpu-watch/probes/<名称>.py`），只改目标主机和采样/过滤逻辑。
-3. 默认写入仓库本地排除规则，避免把个人机器名或 SSH 别名提交进仓库：
-   `excl="$(git rev-parse --git-path info/exclude 2>/dev/null)"`（兼容 worktree），追加 `.agents/gpu-watch` 和 `.agents/gpu-watch.json`；只有用户明确要求团队共享且确认不含敏感信息时才纳入 Git。
-4. 让用户先核对探针并按下方说明授权，再用 `gpu_watch({ action: "check" })` 验证输出。命名探针须在信任、检查和启动时指定同一个目标。
-5. 启动监测：`gpu_watch({ action: "start", interval: "10m" })`。
-
-探针 `stdout` JSON 契约与运行时注入环境变量：
+1. **实测原生状态命令**：先在目标节点实跑一次 `npu-smi`、`mthreads-smi`、`rocm-smi` 或 `sinfo`/`squeue`，核实物理设备唯一 ID 与空闲指标字段。
+2. **基于官方模板裁剪**：将 [probe-template.py](references/probe-template.py) 复制到 `<projectRoot>/.agents/gpu-watch/probe.py`（多套并存时放入 `.agents/gpu-watch/probes/<name>.py`）。模板在本机已安装 `nvidia-ml-py`（`pynvml`）时自动优先走进程内 NVML API 查询，远端或未装 `pynvml` 时回退 `nvidia-smi` CSV，并内置了对 MIG / 虚拟化显卡 `N/A`、`[N/A]` 字段的安全解析保护。
+3. **隔离私有主机标识**：执行 `excl="$(git rev-parse --git-path info/exclude 2>/dev/null)"`（兼容 Git Worktree）将 `.agents/gpu-watch` 与 `.agents/gpu-watch.json` 写入本地排除列表，防止内网节点名或 SSH 别名进入公开提交。
+4. **遵循标准 JSON 输出与环境变量**：底座以 `<projectRoot>` 为工作目录启动探针，注入 `GPU_WATCH_PROJECT_DIR`、`GPU_WATCH_MIN_FREE_MIB`、`GPU_WATCH_MAX_USED_MIB`、`GPU_WATCH_MAX_UTIL_PCT`、`GPU_WATCH_MIN_IDLE_CARDS`、`GPU_WATCH_ALLOW_SHARED`、`GPU_WATCH_GPU_INDICES`。输出须包含稳定硬件 UUID 构成的 `id`（保障跨轮去重）与多机容错 `scopes` / `failedScopes`（部分节点断联时保留其余节点结果，全部失败写 `stderr` 并以非零码退出）：
 
 ```json
 {
   "summary": "npu-a 1/8空",
-  "idle": [
-    { "id": "npu-a:chip-3", "label": "npu-a NPU 3（空闲 61.0 GiB）" }
-  ],
+  "idle": [{ "id": "npu-a:chip-3", "label": "npu-a NPU 3（空闲 61.0 GiB）" }],
   "scopes": { "npu-a": [{ "id": "npu-a:chip-3", "label": "npu-a NPU 3（空闲 61.0 GiB）" }] },
   "failedScopes": ["npu-b"],
   "errors": ["npu-b: ssh timeout"]
 }
 ```
 
-- `idle`（必填）：每项须含稳定唯一的 `id`（优先硬件 UUID/卡编号，用于去重）和可读 `label`。
-- `scopes` / `failedScopes` / `errors`（多机推荐）：部分节点失败时不清空其历史去重记录；全部节点失败时写一行原因到 `stderr` 并以非零退出码退出。
-- 运行环境：底座以 `<projectRoot>` 为 `cwd` 启动探针，并透传 `GPU_WATCH_PROJECT_DIR`，以及生效的 `GPU_WATCH_MAX_USED_MIB`、`GPU_WATCH_MAX_UTIL_PCT`、`GPU_WATCH_MIN_FREE_MIB`、`GPU_WATCH_MIN_IDLE_CARDS`、`GPU_WATCH_ALLOW_SHARED`、`GPU_WATCH_GPU_INDICES`。
+## 4. 信任授权、会话控制与生命周期闭环
 
-## 常用动作与信任边界
+- **SHA-256 指纹用户显式信任**：运行时对所有自定义探针强制校验 SHA-256 指纹，首次新建、修改探针源码或切换目标后交由用户审阅并亲自授权：
+  - Pi / OpenCode：用户在输入框执行 `/gpu-watch trust [目标或脚本]`；
+  - 其他宿主：用户在项目根目录执行 `node "${XDG_DATA_HOME:-$HOME/.local/share}/agent-skills/agent-runtime/lib/cli.mjs" trust [目标或脚本]`；
+  - 授权后先用 `gpu_watch({ action: "check" })` 验证单次采样，再用 `gpu_watch({ action: "start", interval: "10m" })` 开启监测。
+- **唤醒复检与及时关停**：收到 `[plugin-message]` 唤醒后，先实时复查目标卡当前确实仍处于空闲态并显式绑定 `*_VISIBLE_DEVICES` 再启动授权任务；所有待运行任务均已提交后，主动调用 `gpu_watch({ action: "stop" })`（或 `/gpu-watch off`）注销后台监测。
 
-- **常用工具调用**：`gpu_watch({ action: "start", interval: "10m" })`、`gpu_watch({ action: "start", target: "local,node-a" })`、`gpu_watch({ action: "check" })`、`gpu_watch({ action: "status" })`、`gpu_watch({ action: "stop" })`。
-- **Pi / OpenCode 输入框直控**：`/gpu-watch on [target] [interval]`、`/gpu-watch on probe <脚本>`、`/gpu-watch trust [目标或脚本]`、`/gpu-watch status`、`/gpu-watch now`、`/gpu-watch off`。
-- **信任由用户确认**：共享服务对显式和隐式探针都检查 SHA-256 指纹。首次使用、脚本改动或换目标后，让用户核对并运行 `/gpu-watch trust [目标或脚本]`；另三端在项目目录由用户运行 `node "${XDG_DATA_HOME:-$HOME/.local/share}/agent-skills/agent-runtime/lib/cli.mjs" trust [目标或脚本]`。禁止绕过校验或代替用户授权。自定义条件写进当前项目的配置或探针，不改宿主适配器。
-- **运行纪律**：开启后写明目标、间隔与状态（含是否内存态）；收到 `[plugin-message]` 唤醒先复查实时卡况，再按已授权计划推进；等待任务全部完成后主动调用 `gpu_watch({ action: "stop" })` 并说明。
+- [ ] 已评估批处理队列（`Slurm` / `pueue` / `ts`）是否够用；确需交互式会话唤醒才启用 `gpu_watch`。
+- [ ] 自定义探针已写入本地 `.git/info/exclude`、经用户显式 `trust` 授权并通过 `action: "check"` 实测。
+- [ ] 监测启动后已告知用户目标范围与采样间隔（`agy` 已单次挂起 `runtime_wait`），任务完成后已调用 `stop` 关停。
+
+## Rejected framings
+
+- **拿 `gpu_watch` 替代确定性作业队列**：参数固定的批量实验在深夜空闲时还需要先唤醒 LLM 会话再发 shell 命令，既增加故障点又浪费上下文；固定批跑直接进 `Slurm` / `pueue` / `Task Spooler`。
+- **在探针脚本里写 `while True: time.sleep(...)` 或在 Shell 里轮询 `nvidia-smi`**：探针必须是秒级退出的无状态单次查询，轮询调度统一归宿主 `agent-runtime`。
+- **开启同卡混部（`allowShared: true`）跑性能基准测速**：同卡其他进程的显存带宽争用与功耗限频会严重污染墙钟与微基准，性能调优与评测估时必须使用独占空闲设备。
+- **用 `float(val)` 硬解 `nvidia-smi` CSV 输出，或代用户执行 `trust` 绕过指纹校验**：MIG 与虚拟化 GPU 常返回 `[N/A]` 导致直接转浮点数崩溃；探针代码属于可执行本地脚本，信任授权必须由用户本人确认。

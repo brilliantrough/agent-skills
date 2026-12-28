@@ -1,34 +1,23 @@
-# 可选领域能力：kernel-knowledge
+# 独立领域库衔接边界：`kernel-knowledge`
 
-[独立仓库](https://git.nju.edu.cn/iscl/kernel-knowledge)。需要相应仓库访问权限；本套件不假定它对所有用户公开，不复制其知识正文，不自动安装或接管更新。
+`kernel-knowledge` 是面向底层硬件架构与 DSL 算子工程的[独立仓库](https://git.nju.edu.cn/iscl/kernel-knowledge)（需对应访问权限）。本套件仅通过 `kernel-worker` 维护任务契约与资源隔离接口，不复制其算子教程正文，不自动代装或接管其版本更新。
 
-## 什么时候交接
+## 1. 职责切分
 
-| 本套件负责 | 领域库负责 |
-|---|---|
-| `pytorch-perf-tuning`选热点、采集负载、接回整模 | 算子工程、硬件/DSL、计量、优化机制与证据 |
-| `kernel-worker`约定输入/数值/预算、隔离资源、接收交付 | `kernel-optimization-pipeline`与平台技能组织专业实现和验证 |
-| `distill-project-kb`识别跨项目知识价值 | 按领域入库规范维护技术事实、代码、案例与发布 |
+| 本套件（`agent-skills`）职责 | 独立领域库（`kernel-knowledge`）职责 |
+| --- | --- |
+| `pytorch-perf-tuning` 剖析应用时间线、核算单次调用预算 $\Delta / n$、执行整模接回验收 | 维护硬件微架构参数、DSL（Triton / TileLang / Ascend C）编程模式、片上流水与 SOL 计量规范 |
+| `kernel-worker` 封装冻结负载快照、数值契约、隔离工作树与独占设备配额 | 通过 `kernel-optimization-pipeline` 及目标平台子技能组织底层实现、PMU 剖析与候选迭代 |
+| `distill-project-kb` 识别具备跨项目迁移价值的实验实证 | 按领域库 `ADMISSION.md` 与发布规范维护算子案例、代码资产与技能打包 |
 
-领域库支持直接阅读，也发布六个常用技能：`kernel-optimization-pipeline`、`ascend-910b-arch`、`tilelang-ascend`、`triton-ascend`、`msprof-ascend`、`ascend-kernel-roofline`（2026-10-25；以后以其发布清单为准）。各平台是否有实测以库内记录为准。
+## 2. 定位、只读引用与安装边界
 
-## 定位与安装
+- **路径解析**：优先读取用户或项目环境已登记的 `KERNEL_KB_ROOT` 并核对仓库 revision；未登记时向用户确认，不猜测服务器私人目录，也不将本机绝对路径写回可迁移 Skill 正文。
+- **按需直读无需全量安装**：仓库可读时直接检索其 `INDEX.md`、`skills/kernel-optimization-pipeline/SKILL.md` 及对应硬件平台技能（如昇腾 910B 架构、Triton-Ascend、TileLang-Ascend、msprof 与 Roofline 技能，具体清单以该库当前发布为准）。确需安装副本时由用户按该库 `INSTALL.md` 运行 `tools/install_skills.py --dry-run` 核对差异后部署。
+- **独立更新通道**：不将 `kernel-knowledge` 写入本套件的 `skills-external.sh` 锁表，也不通过 `npx skills` 混装同名目录。
+- **优雅降级**：目标机器无此领域库时，清晰标注能力边界，利用项目既有参考实现、官方编译器文档与标准微基准（`triton.testing.do_bench`）在契约内完成有界开发；缺失必需专用剖析工具时如实返回阻塞。
+- **可选引擎协作**：使用领域库导读的 Atrex / KLineage 等自动算子演化工具前，须实测当前环境后端与 Evaluator 就绪，并遵守单一候选写入者原则。
 
-- 复用用户已登记的`KERNEL_KB_ROOT`，核对仓库及revision；未登记时询问或由用户提供，不猜服务器路径。机器路径进入项目/host记忆，不回写可迁移正文。
-- 先读该库`README.md`、`INSTALL.md`；由需要者按上游说明克隆与安装。可以直接读`INDEX.md`及目标skill，不必为了查一条知识安装全部包。
-- 发布入口为`tools/install_skills.py`；先用`--dry-run`比较，已有同名内容先确认归属并回流本地修改。单装一个包可能缺相邻技能资产，按实际依赖选择。
-- 安装器备份替换文件，但不自动删除源端已撤回的旧文件；删除/改名遵循上游`CONTRIBUTING.md`。本地经验需另行合并回上游。
-- 不把此库登记进本套件`skills-external.sh`。该脚本会更新锁表内符合条件的其他第三方，不能将“未代装”误认为“绝不代更新”；不要擅自另用npx登记同一批技能。
+## 3. 经验回流单一真理源
 
-## 使用与降级
-
-- 从`INDEX.md`找到当前维护入口；通用流程在`skills/kernel-optimization-pipeline/SKILL.md`，按任务读取工程基础、计量及目标平台内容。
-- brief记录已核对的来源/版本、支持范围、数值和计量契约。eager/plain、dummy、graph与端到端分别报告；本次是否通过以本次实测为准。
-- 未安装但仓库可读：直接引用仓库。仓库不可用：说明能力缺口，可用项目现有正确参考、计时器及官方资料完成有界任务；依赖专用工具/证据而缺失时返回阻塞，不臆造内容或自动部署平台。
-- Atrex/KLineage是可选方法资源；按领域库导读及实际版本使用。完整Atrex引擎只有在后端、evaluator和预算均就绪时才可启动，不与外层worker竞争写入。
-
-## 回流与维护源
-
-- 项目内保留实验过程和原始工件；成熟领域经验回`KERNEL_KB_ROOT`。写前读取其`AGENTS.md`、`ADMISSION.md`与当前知识维护流程，再按其发布规则更新安装副本。
-- 主体只修交接方法、触发与一般判断；专业规则在领域库更正，主体摘要/引用同步复核。已有领域选材与验收无需再走一遍通用制库流程。
-- 领域库`sources/local-skills/`是来源快照，维护源只有主体技能；安装副本随来源刷新。保留历史证据，当前推荐以主体技能为准。
+- 实验原始日志与临时快照留在当前业务项目；经实测验证的底层算子技巧、硬件踩坑与 PMU 计量方法，在阅读 `KERNEL_KB_ROOT` 下的 `AGENTS.md` 与 `ADMISSION.md` 后直接回流至该领域库主体技能（`sources/local-skills/` 仅作历史快照），本套件只同步更新高层交接契约。

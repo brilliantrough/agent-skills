@@ -1316,7 +1316,9 @@ def check_multi_agent_auto_trigger():
         assert bus_name not in brief, f"Host-specific {bus_name} belongs in the host mapping, not the portable brief"
     assert "Two substantial independent branches are a reason to use this skill" in skill
     assert "Default to one Agent when no branch qualifies" in skill
-    assert "`quick-do` keeps implementation in one session" in skill
+    assert "fast-path edits keep implementation in one session" in skill
+    assert "`steady-do` fast-path) keep implementation in one session" in tail
+    assert not (ROOT / "skills/base/quick-do").exists() and not (ROOT / "skills/base/deepseek-efficiency").exists()
     assert "standard-quality `verification-reviewer` is independent review" in skill
     assert "Read the complete [task decomposition and optional worktree guide](references/guide.md) before launching workers" in skill
     assert "Development changes default to standard quality" in tail
@@ -1330,8 +1332,7 @@ def check_multi_agent_auto_trigger():
     # 换实现与绕过禁令必须同时有明确指引；部署到两端的完整正文在下方核对。
     assert "try a permitted alternative" in tail and "never retry it through another route" in tail
     assert "In the final answer, disclose" in tail and "even if reported earlier" in tail
-    quick = (ROOT / "skills/base/quick-do/SKILL.md").read_text(encoding="utf-8")
-    assert all("New features in either tier need a minimal executable regression" in s for s in (quick, steady))
+    assert "New features in either tier need a minimal executable regression" in steady and "Fast-Path (bounded single-session change)" in steady
 
     # 用户在原会话点名执行时，从可发现的 skill 进入执行段，而不是被送去新会话。
     plan = (ROOT / "skills/base/plan-brief/SKILL.md").read_text(encoding="utf-8")
@@ -1341,7 +1342,9 @@ def check_multi_agent_auto_trigger():
     goal_run = (ROOT / "skills/base/goal-run/SKILL.md").read_text(encoding="utf-8")
     check_autonomous_workflow_contracts()
     assert "../goal-explore/SKILL.md" in goal_run
-    for research_skill in ("exp-workflow", "exp-campaign", "pytorch-perf-tuning"):
+    for retired_exp in ("exp-discuss", "exp-probe", "exp-batch", "exp-campaign"):
+        assert not (ROOT / f"skills/research/{retired_exp}").exists(), retired_exp
+    for research_skill in ("exp-workflow", "pytorch-perf-tuning"):
         text = (ROOT / f"skills/research/{research_skill}/SKILL.md").read_text(encoding="utf-8")
         assert "`goal-explore`" in text, research_skill
     assert "delete-by-default" in tail and "diagnostic guards" in tail
@@ -1361,14 +1364,15 @@ def check_multi_agent_auto_trigger():
     perf_train = (ROOT / "skills/research/pytorch-perf-tuning/references/training.md").read_text(encoding="utf-8")
     assert "GradScaler" in perf_skill and "GradScaler" in perf_train
     # 基线与交付都指向同一份领域清单，避免只在收尾列出未执行的建议。
-    perf_axes = "references/checklist.md#1-优化方向与收口证据"
-    opening, closing = perf_skill.split("## 6. 验收、回看与停止", 1)
-    entry = opening.partition("\n## 0.")[0]
+    perf_axes = "references/checklist.md#1-六维瓶颈诊断与准出证据"
+    opening, closing = perf_skill.split("## Phase 5: 端到端验收与迭代重判", 1)
+    entry = opening.partition("\n## Phase 1:")[0]
     assert perf_axes in entry and perf_axes in closing.partition("\n## ")[0]
-    assert "`trust-pyramid`" in entry and "前向一致但反向错" in entry and "整步没有净收益" in entry
-    assert "## 1. 优化方向与收口证据" in (ROOT / "skills/research/pytorch-perf-tuning/references/checklist.md").read_text(encoding="utf-8")
+    assert "`trust-pyramid`" in closing and "前向一致但反向梯度错误" in closing and "整步无净收益" in closing
+    perf_checklist = (ROOT / "skills/research/pytorch-perf-tuning/references/checklist.md").read_text(encoding="utf-8")
+    assert "## 1. 六维瓶颈诊断与准出证据" in perf_checklist and "triton.testing.do_bench" in perf_checklist
     exec_chain = (ROOT / "skills/research/pytorch-perf-tuning/references/execution-chain.md").read_text(encoding="utf-8")
-    assert "保留消费前有限值／正确性守卫" not in exec_chain and "只报错不修复的热路径体检" in exec_chain
+    assert "保留消费前有限值／正确性守卫" not in exec_chain and "只抛异常不自愈的热路径" in exec_chain and "Perfetto Trace Processor" in exec_chain
     writing = (ROOT / "skills/base/writing-skill/SKILL.md").read_text(encoding="utf-8")
     assert "意图与发行措辞分离" in writing and "Semantic Anchors" in writing and "disable-model-invocation" in writing and "No-op" in writing and "../prior-art/SKILL.md" in writing
     codebase_taste = (ROOT / "skills/base/codebase-taste/SKILL.md").read_text(encoding="utf-8")
@@ -1376,12 +1380,36 @@ def check_multi_agent_auto_trigger():
     prior_art = (ROOT / "skills/base/prior-art/SKILL.md").read_text(encoding="utf-8")
     for up in ("codebase-design", "pr", "prototype", "wizard"):
         assert (ROOT / f"skills/base/{up}/SKILL.md").is_file(), up
-    for manual in ("codebase-taste", "consolidator", "migrate-mem"):
-        m_text = (ROOT / f"skills/base/{manual}/SKILL.md").read_text(encoding="utf-8")
-        m_yaml = (ROOT / f"skills/base/{manual}/agents/openai.yaml").read_text(encoding="utf-8")
-        assert "disable-model-invocation: true" in m_text and "allow_implicit_invocation: false" in m_yaml, manual
+    for manual_rel in (
+        "base/codebase-taste",
+        "base/consolidator",
+        "base/migrate-mem",
+        "accel/accel-skill-template",
+        "accel/platform-environment-skill-audit",
+    ):
+        m_text = (ROOT / f"skills/{manual_rel}/SKILL.md").read_text(encoding="utf-8")
+        m_yaml = (ROOT / f"skills/{manual_rel}/agents/openai.yaml").read_text(encoding="utf-8")
+        assert "disable-model-invocation: true" in m_text and "allow_implicit_invocation: false" in m_yaml, manual_rel
     assert all(k in prior_art for k in ("Adopt", "Wrap", "Build", "tavily_search"))
-    assert all(k in tail for k in ("anti-hand-rolling", "Load `prior-art`", "Adopt / Wrap / Build", "Deep Modules", "Parse, Don't Validate", "Tidy First"))
+    assert all(k in tail for k in ("anti-hand-rolling", "Load `prior-art`", "Adopt / Wrap / Build", "Deep Modules", "Parse, Don't Validate", "Tidy First", "Professional register and canonical terminology"))
+    readable = (ROOT / "skills/base/readable-docs/SKILL.md").read_text(encoding="utf-8")
+    assert "Canonical Terminology & Professional Register" in readable and "苍白" in readable and "塑造下游项目 Agent 表现" in writing
+    root_readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert len(root_readme.splitlines()) <= 200, len(root_readme.splitlines())
+    assert all(
+        k in root_readme
+        for k in (
+            "setup.sh",
+            "goal-run",
+            "goal-explore",
+            "orca-plan-execute",
+            "t3-plan-execute",
+            "skills/README.md",
+            "guides/setup-and-hosts.md",
+            "pi/README.md",
+            "opencode/README.md",
+        )
+    )
     assert all(k in codebase_taste for k in ("Screaming Architecture", "Deletion Test", "Strangler Fig", "../codebase-design/SKILL.md", "../tdd/SKILL.md"))
     assert "Architectural Fitness Functions" in trust_skill and "上下文压力不对称" in trust_skill and "Parse, Don't Validate" in recipes and "Chesterton's Fence" in recipes
     assert "../prior-art/SKILL.md" in steady and "Tidy First" in steady
@@ -1400,16 +1428,17 @@ def check_multi_agent_auto_trigger():
     assert "必须独立实跑至少 1 条当前改动核心真实路径" in ver_rev
     assert "验收阈值是否被替换或放宽" in ver_rev and "未授权副作用" in ver_rev
     exp_wf = (ROOT / "skills/research/exp-workflow/SKILL.md").read_text(encoding="utf-8")
-    assert "优化够用即停" not in exp_wf and "已确认的纯诊断守卫" in exp_wf
+    assert "优化够用即停" not in exp_wf and "已确认的纯诊断同步阻塞" in exp_wf
+    assert "自主补齐最小参数透传" in exp_wf and "紧邻下一阶段的启动边界" in exp_wf
+    assert all(k in exp_wf for k in ("Hydra", "Optuna", "Sub-MDE Indifference Zone"))
     exp_cal = (ROOT / "skills/research/exp-calibration/SKILL.md").read_text(encoding="utf-8")
     assert "定胜负级" in exp_cal and "淘汰级／筛选级出现了待定胜负的候选时" not in exp_cal
+    assert "scipy.stats" in exp_cal and "TOST Equivalence" in exp_cal
     assert "等待够用就停" not in perf_train
     ver_skill = (ROOT / "skills/base/verification/SKILL.md").read_text(encoding="utf-8")
     assert "必须落盘为既有入口内的可执行回归" in ver_skill
-    exp_batch = (ROOT / "skills/research/exp-batch/SKILL.md").read_text(encoding="utf-8")
-    exp_camp = (ROOT / "skills/research/exp-campaign/SKILL.md").read_text(encoding="utf-8")
-    assert "Add non-breaking reversible helper options autonomously" in exp_batch
-    assert "launcher prompt for Stage 1" in exp_camp
+    assert (ROOT / "skills/kb/pi05-nero-state-rtc/SKILL.md").is_file()
+    assert not (ROOT / "skills/research/pi05-nero-state-rtc").exists()
     execution = plan.partition("\n## Execute an agreed plan\n")[2].partition("\n## ")[0]
     assert "../steady-do/SKILL.md" in execution and "../multi-agent/SKILL.md" in execution
 
@@ -3186,6 +3215,117 @@ exit 2
     print("Billion Context 模块：默认 N、CLI 安装幂等、Claude 原生集成按宿主选择、Codex launcher、Magic Context 宿主保护、失败传播")
 
 
+def check_skill_script_contracts():
+    """agent-reach 凭据安全解析与 editable-vector-slides PDF/归一化防失真回归。"""
+    install_sh = ROOT / "skills/base/agent-reach-install/scripts/install.sh"
+    convert_py = ROOT / "skills/base/editable-vector-slides/scripts/convert.py"
+    with tempfile.TemporaryDirectory(prefix="skill-scripts-") as d:
+        tmp = pathlib.Path(d)
+        bindir = tmp / "bin"
+        bindir.mkdir()
+        stub_ar = bindir / "agent-reach"
+        stub_ar.write_text("#!/usr/bin/env bash\nprintf 'agent-reach 0.0-test\\n'\n", encoding="utf-8")
+        stub_ar.chmod(0o755)
+        home = tmp / "home"
+        secret = home / ".config/agent-reach/x-cookies.env"
+        secret.parent.mkdir(parents=True)
+        cfg = home / ".agent-reach/config.yaml"
+        pwned = tmp / "pwned"
+        base_env = {
+            "HOME": str(home),
+            "PATH": f"{bindir}:/usr/bin:/bin",
+            "AGENT_REACH_CDP_PORT": "1",
+        }
+
+        # 1) 单缺 X_CT0：必须跳过且不得把 X_AUTH_TOKEN 串写进 twitter_ct0
+        secret.write_text("X_AUTH_TOKEN=only_token_no_ct0\n", encoding="utf-8")
+        res = subprocess.run([BASH, str(install_sh)], env=base_env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=20)
+        assert res.returncode == 0 and not cfg.exists(), res.stdout + res.stderr
+
+        # 2) 命令替换字符不执行，且环境变量优先于 .env、缺失项从 .env 补齐
+        inj_tok = f"$(touch {pwned})_tok: #1"
+        secret.write_text(f"X_AUTH_TOKEN='{inj_tok}'\nX_CT0=\"ct0_from_file\"\n", encoding="utf-8")
+        res = subprocess.run([BASH, str(install_sh)], env=base_env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=20)
+        assert res.returncode == 0 and not pwned.exists() and cfg.is_file(), res.stdout + res.stderr
+        cfg_text = cfg.read_text(encoding="utf-8")
+        assert "ct0_from_file" in cfg_text and "touch" in cfg_text, cfg_text
+        cfg.unlink()
+        res_env = subprocess.run([BASH, str(install_sh)],
+                                 env=base_env | {"X_AUTH_TOKEN": "tok_from_env"},
+                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+        assert res_env.returncode == 0 and cfg.is_file(), res_env.stdout + res_env.stderr
+        env_text = cfg.read_text(encoding="utf-8")
+        assert "tok_from_env" in env_text and "ct0_from_file" in env_text and "touch" not in env_text, env_text
+
+        # 3) editable-vector-slides：拒绝外链/脚本，拒绝无工具或 usvg 转曲丢字的 --normalize
+        bad_svg = tmp / "bad.svg"
+        bad_svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><script>alert(1)</script></svg>', encoding="utf-8")
+        bad_res = subprocess.run([PY3, str(convert_py), str(bad_svg), "--format", "pdf", "--output-dir", str(tmp / "out-bad")],
+                                 capture_output=True, text=True, timeout=20)
+        assert bad_res.returncode != 0 and "Active SVG content" in bad_res.stderr, bad_res.stderr
+
+        txt_svg = tmp / "text.svg"
+        txt_svg.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="190px" height="100px" viewBox="0 0 190 100">'
+            '<path d="M 10 10 L 180 10 L 180 90 L 10 90 Z" fill="#eeeeee"/>'
+            '<text x="20" y="55" font-size="14">Editable Title</text></svg>',
+            encoding="utf-8",
+        )
+        fake_tools = tmp / "svg-tools"
+        fake_tools.mkdir()
+        fake_usvg = fake_tools / "usvg"
+        fake_usvg.write_text(
+            '#!/usr/bin/env bash\n'
+            'cat <<\'SVG\' > "$2"\n'
+            '<svg xmlns="http://www.w3.org/2000/svg" width="190" height="100" viewBox="0 0 190 100">'
+            '<path d="M 10 10 L 180 10 Z"/></svg>\nSVG\n',
+            encoding="utf-8",
+        )
+        fake_usvg.chmod(0o755)
+        no_norm = subprocess.run(
+            [PY3, str(convert_py), str(txt_svg), "--normalize", "--format", "pdf", "--output-dir", str(tmp / "out-no-tool")],
+            env={"PATH": str(bindir)}, capture_output=True, text=True, timeout=20,
+        )
+        assert no_norm.returncode != 0 and "--normalize requires inkscape" in no_norm.stderr, no_norm.stderr
+        usvg_text = subprocess.run(
+            [PY3, str(convert_py), str(txt_svg), "--normalize", "--format", "pdf", "--output-dir", str(tmp / "out-usvg-txt")],
+            env={"PATH": f"{fake_tools}:/usr/bin:/bin"}, capture_output=True, text=True, timeout=20,
+        )
+        assert usvg_text.returncode != 0 and "outlines <text>" in usvg_text.stderr, usvg_text.stderr
+
+        # 4) 若本机装有 rsvg-convert 与 pdfinfo/pdftotext，实测 190x100px SVG → 142.5x75.0pt PDF 且文字保留
+        rsvg_bin = shutil.which("rsvg-convert")
+        pdfinfo_bin = shutil.which("pdfinfo")
+        pdftotext_bin = shutil.which("pdftotext")
+        if rsvg_bin and pdfinfo_bin and pdftotext_bin:
+            fake_mutool = fake_tools / "mutool"
+            fake_mutool.write_text(
+                f"#!{PY3}\n"
+                "import re, subprocess, sys, xml.sax.saxutils as sax\n"
+                "out_xml, pdf = sys.argv[5], sys.argv[6]\n"
+                f"info = subprocess.check_output([{pdfinfo_bin!r}, pdf], text=True)\n"
+                "m = re.search(r'Page size:\\s*([0-9.]+)\\s*x\\s*([0-9.]+)', info)\n"
+                "w, h = m.group(1), m.group(2)\n"
+                f"txt = subprocess.check_output([{pdftotext_bin!r}, pdf, '-'], text=True).strip()\n"
+                "spans = f'<fill_text>{sax.escape(txt)}</fill_text>' if txt else ''\n"
+                "open(out_xml, 'w', encoding='utf-8').write(f'<document><page mediabox=\"0 0 {w} {h}\">{spans}</page></document>')\n",
+                encoding="utf-8",
+            )
+            fake_mutool.chmod(0o755)
+            out_pdf_dir = tmp / "out-rsvg-pdf"
+            ok_pdf = subprocess.run(
+                [PY3, str(convert_py), str(txt_svg), "--format", "pdf", "--output-dir", str(out_pdf_dir)],
+                env=os.environ | {"PATH": f"{fake_tools}:{os.environ.get('PATH', '')}"},
+                capture_output=True, text=True, timeout=30,
+            )
+            assert ok_pdf.returncode == 0, ok_pdf.stdout + ok_pdf.stderr
+            rep = json.loads((out_pdf_dir / "report.json").read_text(encoding="utf-8"))
+            assert rep["pdf_text_spans"] >= 1 and (out_pdf_dir / "text.pdf").is_file(), rep
+    print("Skill 脚本契约：agent-reach 安全 .env 解析与优先级、editable-vector-slides rsvg 尺寸与归一化护栏均通过")
+
+
 def main():
     check_no_late_questions()
     if os.name == "nt":
@@ -3225,6 +3365,7 @@ def main():
     check_mem_worker_restore()
     check_playwright_cli_module()
     check_billion_context_module()
+    check_skill_script_contracts()
     print("PASS: setup 前置选择回归")
 
 

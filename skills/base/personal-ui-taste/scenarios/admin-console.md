@@ -43,7 +43,7 @@
 - 线条强度从弱到强：表格行分隔线 → 输入框与筛选框描边 → 键盘焦点环。焦点环细而清楚，不盖过正在选择的内容。
 - 颜色语义：普通模型标签中性灰，分组标签灰蓝；绿、琥珀只给成功和警告；并发占用条接近饱和时转琥珀。
 - 表格：浅表头、细行线、轻微行 hover；管理、日志、用量三处样式一致。
-- 明亮模式（锌灰方向）：画布 `#fcfcfc`、面板白、行线墨 8%、控件边 `#e4e4e7` 与 `#d4d4d8`、正文 `#18181b`、强调 `#1b4ed8`；弱文字和状态色按实际底色校准到 4.5:1 以上。
+- 明亮模式配色统一遵循 T26 现代开源模板明亮柔和配方（纯白零冷偏底盘 + 柔炭黑 `#18181b` + 高明度柔和彩色语义态，弱文字与状态色按实际合成底色校准到 4.5:1 以上；早期本例曾试用的锌灰冷底 `#fcfcfc`/`#e4e4e7` 已于 v5.4.1 淘汰，新项目不再复用）。
 
 改明亮模式时，标签、行线、输入框、焦点环和状态色要一起重看，不能只把深色值调亮。
 
@@ -97,16 +97,16 @@
 - 改动共享样式后检查所有消费页（管理、日志、用量、监控、登录）。
 - 独立复核用真实浏览器走一遍上述路径。自动化检查通过不等于审美认可，最终以用户目验为准。
 
-## 10. 各家口径对照
+## 10. 现行外部原语口径对照
 
-外部 skill 的口径和本例做法并列，改版时据此分清哪些值有出处、哪些是本例选的。各家口径按 2026-12-03 对应上游 SKILL.md 原文核对。
+现行 `core` 外部设计原语与本场景做法并列，改版时据此分清哪些值有上游依据、哪些是个人范围选择：
 
-| 主题 | 各家口径（出处） | 本例做法 |
+| 主题 | 现行外部原语口径 | 本场景做法 |
 | --- | --- | --- |
-| 小字 | `impeccable` 检测器：功能文字低于 11px 报警（0.1px 容差），超过 20 字的直出文字低于 12px 另查；`interface-design`：说明文字可用 11px | 标签 11px、模型标签 11.5px、菜单项 12px |
-| 分隔线 | `unslop`：发丝线取文字色 6–10%；`interface-design`：暗色边线 6–12%；[T3 Code 实测](../references/measured/t3-code.md)：分隔线比控件边淡一档 | 行线 `--divider`、控件边 `--line-strong`，顺序相同 |
-| 圆角 | `unslop`：小控件 4–6、按钮输入 8–10、卡片 12–16；`interface-design`：外圆角 = 内圆角 + 间距 | 标签与筛选两端全圆、菜单 13px 面板；胶囊是本例选择 |
-| 控件高度 | `interface-design`：Precision 样例按钮 32px，命中建议 44×44、最低 40；44×44 指命中区，不是视觉高度 | 渠道行内按钮 30px，命中区未单独测量 |
-| 动效 | Emil：按压 100–160ms、下拉 150–250ms、ease-out；`unslop`：菜单 160–220ms | 下拉展开 120ms，比表里的下拉区间短 |
-| 数字 | `impeccable`（内容受益时）、`unslop`、`interface-design`、Vercel `web-design-guidelines` 都建议等宽数字特性 | 数据类文字开 `tabular-nums` |
-| 字体 | `impeccable` 的 `overused-font` 检测对品牌 Inter 可豁免；`interface-design` 的 Warmth 样例用 Inter；Vercel 样例用 Geist | Inter 作界面文字、Geist 作数据文字；分工是本例选择 |
+| 小字 | `impeccable`：功能文字低于 11px 报警（0.1px 容差），超过 20 字的直出文字低于 12px 另查；`interface-design`：说明文字可用 11px | 标签 11px、模型标签 11.5px、菜单项 12px |
+| 分隔线 | `interface-design`：暗色发丝边线取文字色 6–12%；[T3 Code 实测](../references/measured/t3-code.md)：表格分隔线比输入框控件描边淡一档 | 行线 `--divider`、控件边 `--line-strong`，强弱顺序一致 |
+| 圆角 | `interface-design`：同心嵌套满足 `外圆角 = 内圆角 + 内边距`（按钮输入常取 8–10px、面板 12–16px） | 标签与筛选框用全圆胶囊（T21 范围例外）、展开菜单用 12–13px 圆角面板 |
+| 控件高度 | `interface-design`：Precision 高密度按钮视觉高 32px，粗指针命中区 ≥40–44px | 行内紧凑操作按钮 30–32px，保持清晰可点边距 |
+| 动效 | `emil-design-eng`：按压 100–160ms、下拉弹层 150–250ms `ease-out` | 按 T27 `0.7×` 节奏取 120ms 淡入微缩放，`prefers-reduced-motion` 下瞬开 |
+| 数字 | `impeccable`、`interface-design`、`web-design-guidelines` 均要求表格与计量列启用等宽数字特性 | 数据列与模型用量统一开启 `font-variant-numeric: tabular-nums` |
+| 字体 | `impeccable` 对品牌/工具级 Inter 豁免；`interface-design` 用 Inter；Vercel `web-design-guidelines` 样例用 Geist | Inter 作界面标题与导航、Geist Sans 作数据与模型标识 |

@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from xml.etree import ElementTree
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills/research/pytorch-perf-tuning/assets/ascend_trace_report.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/kb/kb-accel-sdk/assets/ascend_trace_report.py"
 PLOT = SCRIPT.with_name("ascend_trace_plot.py")
 BASE = 1_795_986_387_009_280_935
 END = BASE + 200_000_000

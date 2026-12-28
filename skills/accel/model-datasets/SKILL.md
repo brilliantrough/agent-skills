@@ -1,182 +1,83 @@
 ---
 name: model-datasets
-description: 模型与数据集的统一下载、落盘与加载约定：平台（HF / ModelScope）只是下载手段，本地一律 /data/models/<org>__<name>、/data/datasets/<org>__<name>，只用绝对路径喂给 transformers / datasets。含新机器的 /data 磁盘准备规则（无 /data 时初始化或软链）。Use when downloading or organizing models/datasets, deciding where to store them, using hf / modelscope CLI, or loading with from_pretrained / load_dataset. 触发词：模型放哪、数据集放哪、下载模型、from_pretrained 路径、/data、hf、modelscope、大文件放哪。
+description: "大模型权重与数据集存储架构、双源拉取（Hugging Face / ModelScope scripts/dl）与离线加载规范。Use when downloading, organizing (/data/models, HF_HUB_CACHE), or loading models and datasets on compute servers."
 ---
 
-# 模型 / 数据集统一存放与加载约定
+# Model & Dataset Artifact Storage (`model-datasets`)
 
-## 一句话
+模型权重与数据集管理的核心决策是**先选定存储布局契约（跨双源一致的扁平实体目录 vs. 多版本去重的内容寻址缓存），再把传输通道（Hugging Face、镜像站、ModelScope、`hf_transfer`）降级为可互换的拉取适配器**，使训练与评测代码彻底脱离运行时外网解析。
 
-下载平台是手段，文件本身才是本质。所有模型和数据集，无论来自 HF 还是 ModelScope，都落成同一个形状：
+统一双源扁平下载脚本位于同目录 [scripts/dl](scripts/dl)（可软链或复制到 `~/.local/bin/dl`）。
 
-```
-/data/models/<org>__<name>/      模型实体
-/data/datasets/<org>__<name>/    数据集实体
-```
+## Glossary
 
-目录里直接是文件本体（`config.json`、`*.safetensors`、tokenizer… 或数据集数据文件），**没有** `snapshots/`、commit-hash 这类中间层。加载**只用绝对路径**，不搞 id 索引、不区分平台。
+- **Flat Local Directory（扁平实体目录）**：用 `--local-dir /data/{models,datasets}/<org>__<name>` 将 `config.json`、`*.safetensors` 或原始数据文件直接置于可读目录根部，无 `snapshots/<sha>` 中间层，跨 Hugging Face 与 ModelScope 目录形态完全一致。
+- **Content-Addressed Artifact Cache（内容寻址构件缓存）**：保留 `HF_HUB_CACHE` 原生 `blobs/` + `snapshots/<commit-sha>` 软链结构，配合显式 `revision="<commit-sha>"` 与运行期 `HF_HUB_OFFLINE=1`，实现同一仓库多分支/多检查点间的分块级去重。
+- **Arrow Pre-Tokenized Dataset（Arrow 内存映射数据集）**：经 `Dataset.save_to_disk()` 序列化后的本地 Arrow 目录，训练期通过 `datasets.load_from_disk()` 零拷贝 `mmap` 读取，有别于读取原始仓库文件的 `datasets.load_dataset()`。
 
-## 命名规则
+## 1. 存储布局架构取舍：扁平目录 vs 内容寻址缓存
 
-目录名 = `repo_id` 里的 `/` 换成 `__`：
+模型与数据集必须存放在大容量数据卷（约定根路径 `/data`；若宿主机大盘挂载在其他路径如 `/mnt/storage`，在 `/data` 不存在时建立软链指向该卷，切勿写入系统根盘或 `/home` 小配额目录）：
 
-| repo_id | 目录 |
-|---|---|
-| `meta-llama/Llama-3.1-8B-Instruct` | `/data/models/meta-llama__Llama-3.1-8B-Instruct` |
-| `ZhipuAI/GLM-4.7-Flash` | `/data/models/ZhipuAI__GLM-4.7-Flash` |
-| `HuggingFaceH4/ultrachat_200k` | `/data/datasets/HuggingFaceH4__ultrachat_200k` |
+| 维度 | Flat Local Directory（`/data/models/<org>__<name>`） | Content-Addressed Cache（`HF_HUB_CACHE` + `revision=`） |
+| --- | --- | --- |
+| **适用主场景** | 课题组单主线基座模型共享、HF 与 ModelScope 双源混用、人工直读配置与权重 | 同一仓库多 `revision`/多步检查点对比、严格锁定上游 commit SHA 审计 |
+| **磁盘与版本特性** | 目录直观无哈希嵌套；多版本并存需另起目录名（`--name`）且不跨版本去重 | `blobs/` 内容寻址自动跨分支共享未变分片，天然防原地覆写污染 |
+| **离线加载方式** | 只传绝对路径 `from_pretrained("/data/models/<org>__<name>")` | 设 `HF_HUB_OFFLINE=1`，调用 `from_pretrained(repo_id, revision="<sha>")` |
 
-org 名在两个平台偶尔有细微差别（如 `ZhipuAI` vs `zai-org`）无所谓，只要看名字能认出是谁家的哪个模型即可。id 名字不重要，**能用绝对路径加载才是目的**。
+## 2. CLI 工具链与传输协议配置
 
-## 安装工具（uv）
+用 `uv tool` 在隔离环境中安装双源 CLI（可执行文件自动暴露于 `~/.local/bin`）：
 
-用 `uv` 装这两个 CLI（隔离环境，可执行文件 shim 到 `~/.local/bin`，确保它在 PATH 里）。
-
-```sh
-# 1) uv 本身（没有才装）
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# 国内加速：给 uv 配清华 PyPI 源
-mkdir -p ~/.config/uv
-printf 'index-url = "https://pypi.tuna.tsinghua.edu.cn/simple"\n' > ~/.config/uv/uv.toml
-
-# 2) HF CLI（提供 hf 命令）
-uv tool install huggingface_hub        # 老版本写 huggingface_hub[cli]
-
-# 3) ModelScope CLI —— 包名是 modelscope-hub，不是 modelscope！
-uv tool install modelscope-hub
-# 注意：uv tool install modelscope 会报 "No executables are provided"，
-#       因为新版把 CLI 拆到了 modelscope-hub 这个包，装它的同时会带上 modelscope 库。
+```bash
+uv tool install huggingface_hub
+uv tool install modelscope-hub   # CLI 可执行文件拆分在 modelscope-hub 包中，而非裸 modelscope
+hf --version && modelscope --help
 ```
 
-装完验证：`hf --version`、`modelscope --help`。可用命令：`hf`、`modelscope`、`ms`。
-升级：`uv tool upgrade --all`。
+按宿主机实际网络边界配置传输环境变量：
 
-## 下载
+- **存储根与缓存分离**：设 `HF_HOME=/data/hub/hf`（即 `HF_HUB_CACHE=/data/hub/hf/hub`）、`MODELSCOPE_CACHE=/data/hub/ms`。`/data/hub` 为可清理下载缓存，扁平模式下的 `/data/models` 与 `/data/datasets` 为持久构件目录。
+- **Xet 协议按端点条件开关**：直连官方 `https://huggingface.co` 时保持 Xet 默认开启以享受块级高吞吐传输；仅当 `HF_ENDPOINT` 指向 `https://hf-mirror.com` 等不支持 Xet 鉴权反代的镜像站时，才设置 `HF_HUB_DISABLE_XET=1` 回退标准 HTTP（避免 `401 Unauthorized`）。[scripts/dl](scripts/dl) 已内置该条件判断。
+- **高带宽直连加速（`hf_transfer`）**：在千兆/万兆直连或兼容对象存储网关上，可执行 `uv tool install --with hf_transfer huggingface_hub` 并导出 `HF_HUB_ENABLE_HF_TRANSFER=1` 跑满带宽（遇到内网代理断流时关闭以恢复断点容错）。
 
-统一用 `dl` 工具（源码见文末，放到 `~/.local/bin/dl` 且 `chmod +x`）：
+## 3. 下载与确定性加载
 
-```sh
-dl <hf|ms> <repo_id> [--type model|dataset] [--name NAME]
+### 扁平实体目录模式（使用 [scripts/dl](scripts/dl)）
 
+将 `repo_id` 中的 `/` 映射为 `__`（如 `ZhipuAI/GLM-4.7-Flash` → `/data/models/ZhipuAI__GLM-4.7-Flash`）：
+
+```bash
+install -Dm755 skills/accel/model-datasets/scripts/dl ~/.local/bin/dl
 dl hf meta-llama/Llama-3.1-8B-Instruct
-dl ms ZhipuAI/GLM-4.7-Flash
+dl ms ZhipuAI/GLM-4.7-Flash --revision master
 dl hf HuggingFaceH4/ultrachat_200k --type dataset
 ```
 
-等价原始命令（`dl` 只是拼好路径 + 强制 `--local-dir`）：
-
-```sh
-hf download <repo_id> --repo-type model|dataset --local-dir /data/models/<org>__<name>
-modelscope download --repo-type model|dataset <repo_id> --local-dir /data/models/<org>__<name>
-```
-
-平台选择只看哪个平台有这个仓：国产模型先在 ModelScope 试，没有的走 `hf`（国内配镜像）。落盘结果完全一样。
-
-## 加载
+### Python 加载契约（区分原始数据集与预处理 Arrow 目录）
 
 ```python
+from datasets import load_dataset, load_from_disk
 from transformers import AutoModelForCausalLM, AutoTokenizer
-AutoModelForCausalLM.from_pretrained("/data/models/ZhipuAI__GLM-4.7-Flash")
-AutoTokenizer.from_pretrained("/data/models/ZhipuAI__GLM-4.7-Flash")
 
-from datasets import load_dataset
-load_dataset("/data/datasets/<org>__<name>")
+model_dir = "/data/models/ZhipuAI__GLM-4.7-Flash"
+tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
+model = AutoModelForCausalLM.from_pretrained(model_dir, local_files_only=True)
+
+# 原始下载的数据集目录（Parquet/JSONL/Arrow 脚本仓）用 load_dataset：
+raw_ds = load_dataset("/data/datasets/HuggingFaceH4__ultrachat_200k")
+# 经 dataset.save_to_disk() 产出的预处理 Arrow 目录必须用 load_from_disk：
+tokenized_ds = load_from_disk("/data/datasets/ultrachat_200k__tokenized_4k")
 ```
 
-ModelScope 下下来的是标准 HF 格式（config.json + safetensors + tokenizer），所以两种来源的绝对路径写法通用。
+## 4. 验收准出条件（Done when）
 
-## 环境变量
+- [ ] `df -h /data` 确认指向高容量数据卷而非系统根分区，且 `/data/models`、`/data/datasets`、`/data/hub` 权限正确。
+- [ ] `dl hf hf-internal-testing/tiny-random-gpt2` 实测拉取成功、能以 `local_files_only=True` 离线读取 `config.json`，并在冒烟后清理测试目录。
+- [ ] `HF_HUB_DISABLE_XET=1` 仅在使用不支持 Xet 的镜像端点时生效，直连官方源未无故禁用 Xet。
 
-```sh
-export HF_ENDPOINT=https://hf-mirror.com   # HF 走镜像（国内）
-export HF_HOME=/data/hub/hf                # HF 工具缓存
-export MODELSCOPE_CACHE=/data/hub/ms       # ModelScope 缓存/中转
-export HF_HUB_DISABLE_XET=1                # 必须：HF 2.0 的 Xet 协议经镜像会 401，禁用走普通 HTTP
-```
+## Rejected framings
 
-写进 `~/.bashrc` / `~/.zshrc`。`/data/hub` 只是工具缓存，可随时清；`/data/models`、`/data/datasets` 是实体，别乱删。
-
-## 新机器上准备 /data（按现状决策）
-
-原则：**模型/数据集是共享的不可变文件，必须放在大盘上**，不要放根盘、`~`、`~/.cache`。用户习惯统一用 `/data`。
-
-| 现状 | 做法 |
-|---|---|
-| `/data` 已存在且就是大盘 | 直接用 |
-| 没有 `/data`，但已有挂载好的大盘目录（如 `/datahdd`、`/datanfs`） | `ln -s /datahdd /data`（`/data` 不存在时才能建软链；若 `/data` 已是个空目录，先 `rmdir` 再链） |
-| 没有 `/data`，但有未初始化磁盘 | 初始化并挂载为 `/data`：分区/格式化（有 LVM 优先 LVM，便于以后扩容）→ 写入 `/etc/fstab`（用 UUID + `nofail`）→ `mount -a` |
-| 有多个盘可用 | 可组 LVM 卷合成一个大 `/data`；模型数据集共享不可变，合并成一个卷最省心 |
-| 不确定 | 先 `lsblk -f`、`df -h` 看清有没有大盘、挂在哪儿，再决定；具体情况具体分析 |
-
-初始化磁盘会让原有数据丢失，动手前先确认盘是空的。初始化完记得建 `/data/models`、`/data/datasets`、`/data/hub`。
-
-## 验证清单
-
-```sh
-ls /data/models /data/datasets         # 目录在
-df -h /data                            # 指向大盘，且不是根盘
-dl hf hf-internal-testing/tiny-random-gpt2   # 下个小模型试通
-python -c "import json;print(json.load(open('/data/models/hf-internal-testing__tiny-random-gpt2/config.json'))['model_type'])"
-rm -rf /data/models/hf-internal-testing__tiny-random-gpt2   # 清掉测试
-```
-
-## 附录：`dl` 脚本（自包含，直接复制）
-
-```bash
-#!/usr/bin/env bash
-# dl - 统一的模型/数据集下载（HF / ModelScope 只是下载手段，落盘组织完全一致）
-#   dl <hf|ms> <repo_id> [--type model|dataset] [--name NAME]
-# 目录：/data/models/<org>__<name>  或  /data/datasets/<org>__<name>
-set -euo pipefail
-export PATH="$HOME/.local/bin:$PATH"
-ROOT=/data
-export HF_HOME="${HF_HOME:-$ROOT/hub/hf}"
-export MODELSCOPE_CACHE="${MODELSCOPE_CACHE:-$ROOT/hub/ms}"
-export HF_HUB_DISABLE_XET=1   # HF 2.0 的 Xet 经 hf-mirror 会 401，禁用改走普通 HTTP
-
-usage() {
-  cat >&2 <<'EOF'
-用法:
-  dl <hf|ms> <repo_id> [--type model|dataset] [--name NAME]
-说明:
-  --type   默认 model；dataset 落到 /data/datasets/<org>__<name>
-  --name   自定义目录名，默认 repo_id 的 "/" 换成 "__"
-示例:
-  dl hf meta-llama/Llama-3.1-8B-Instruct
-  dl ms ZhipuAI/GLM-4.7-Flash
-  dl hf HuggingFaceH4/ultrachat_200k --type dataset
-EOF
-  exit 1
-}
-die() { echo "错误: $*" >&2; exit 1; }
-
-[ $# -ge 2 ] || usage
-src="$1"; repo="$2"; shift 2
-[ "$src" = hf ] || [ "$src" = ms ] || die "平台只能是 hf 或 ms"
-type=model; name=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --type) type="$2"; shift 2;;
-    --name) name="$2"; shift 2;;
-    *) die "未知参数: $1";;
-  esac
-done
-[ "$type" = model ] || [ "$type" = dataset ] || die "--type 只能是 model 或 dataset"
-[ -n "$name" ] || name="${repo//\//__}"
-if [ "$type" = dataset ]; then dest="$ROOT/datasets/$name"; else dest="$ROOT/models/$name"; fi
-mkdir -p "$dest"
-
-if [ "$src" = hf ]; then
-  echo ">> hf  $repo -> $dest"
-  hf download "$repo" --repo-type "$type" --local-dir "$dest"
-else
-  echo ">> ms  $repo -> $dest"
-  modelscope download --repo-type "$type" "$repo" --local-dir "$dest"
-fi
-
-echo "完成: $dest"
-echo "加载: from_pretrained(\"$dest\")"
-```
-
-依赖两个 CLI：`hf`、`modelscope`（安装见上文「安装工具（uv）」），都在 `~/.local/bin`。
+- **无论是否走镜像站都全局硬写 `HF_HUB_DISABLE_XET=1`**：直连 Hugging Face 官方源时禁用 Xet 会平白损失块级并发与去重带宽。
+- **把预处理 `save_to_disk()` 产物传给 `load_dataset()`（或反之）**：两者目录元数据格式（`dataset_info.json` + `state.json` vs 原始数据分片）互不兼容。
+- **在训练脚本里直接写裸 `repo_id` 依赖计算节点实时联网拉取**：无 `local_files_only=True` / `HF_HUB_OFFLINE=1` 与 `revision` 锁定时，多机作业极易因节点断网、限流或上游静默更新权重而失败。

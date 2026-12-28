@@ -6,7 +6,7 @@
 
 - **现代原语（T25）**：负责组件语义、可访问性与状态完整度（`Vite + React + TS + Tailwind v4 + shadcn/ui`）。
 - **同源模板 / Block**：负责 App Shell、侧栏、顶栏、`⌘K` 命令搜索、筛选工具栏与表单比例，避免从零手搓页面骨架。
-- **本 skill**：负责核心业务画布（如 S03/S04）、紧凑后台细节（T20–T24）、外观面板（T26）与桌面 `1920×1080` 实图挑刺（[checklist.md](checklist.md)）。
+- **本 skill**：负责核心业务画布（如 S03/S04）、紧凑后台细节（T20–T24）、外观面板（T26）与桌面 `1920×1080` 实图视觉质量审计（[checklist.md](checklist.md)）。
 - **桌面工具 / 后台初始化配方（对齐 T3 Code 质感）**：新建 Vite + React 项目运行 `npx shadcn create` 时，优先选 **`base-mira`**（最紧凑、专为高密度桌面专业工具设计，底层 `@base-ui/react`，`rsc: false`）或 **`base-nova`**（紧凑 SaaS），替代偏宽松的经典默认；精密表单、输入框组、菜单与组合块优先从 **`@coss`（`coss.com/ui`、`github.com/cosscom/ui`）** 与 **`blocks.so`（`github.com/ephraimduncan/blocks`，MIT）** 拉取，主题色板直接从 **`TweakCN`（`tweakcn.com`）** 选用柔和淡彩或极简黑白。
 
 ## 2. 三档取用策略（L1 优先）
@@ -39,16 +39,16 @@
 
 多页仪表盘、管理后台与工作台默认在顶栏或侧栏底部提供轻量外观开关（状态持久化到 `localStorage`），包含四项控制：
 
-1. **多主题预设**：直接采用现代开源模板 / TweakCN 成熟色板，以**干净中性基底 + 柔和淡彩单强调色主题为主**（如淡蓝/Ocean、淡橙/Ember、淡红/Rose），并列 1 套极简黑白可选（不再以早期“锌灰”作默认）。亮色模式默认守住“明亮柔和”基线（纯白零冷偏底盘 + 柔炭黑避开纯黑 `#000`），图表（堆叠柱/折线）、uptime 灯带与高亮块用高明度柔和彩色，浅底状态文字与图标取更深一阶墨色保 ≥4.5:1，严禁沿用 Studio Admin 默认灰黑图表。
+1. **多主题预设**：直接采用现代开源模板 / TweakCN 成熟色板，以**干净中性基底 + 柔和淡彩单强调色主题为主**（如淡蓝/Ocean、淡橙/Ember、淡红/Rose），并列 1 套极简黑白可选（不再以早期“锌灰”作默认）。亮色模式默认守住“明亮柔和”基线（纯白零冷偏底盘 + 柔炭黑避开纯黑 `#000`），图表（堆叠柱/折线）、uptime 灯带与高亮块用高明度柔和彩色，浅底状态文字与图标取更深一阶墨色保 ≥4.5:1，不沿用 Studio Admin 默认灰黑图表。
 2. **明暗双模式**：基于单一语义 token 切换。
 3. **侧栏形态**：折叠切换，以及 `Inset` / `Floating` 风格切换。
 4. **内容宽度**：居中限宽与全宽铺满切换，适配 `1920×1080` 工位宽屏表格与窄窗分屏。
 
 无侧栏的独立登录页、单页工具或静态报告按需保留主题预设与明暗开关，不硬塞侧栏或宽度控件。
 
-## 5. 裁剪与去模板味红线（必查）
+## 5. 裁剪与去模板味边界（必查）
 
 - **L2 首轮瘦身**：基于 `shadcn-admin`、`shadcndashboard` 等 Starter 起步时，第一轮必须删光无关演示页、假 KPI 卡、占位菜单、模拟数据和多余依赖，不留死代码。
 - **图表统一口径**：S01/S03 复杂交互与多系列科研曲线一律换为 `ECharts`，不得保留模板自带 Recharts 替代。
-- **明确排除老旧实现栈**：AdminLTE、Gentelella、Adminator 等 Bootstrap / jQuery 时代模板只可看布局灵感，**严禁引入现代实现栈**；也不得为了套 Studio Admin、Kiranism、Tremor 等 Next.js 模板而在无 SSR/SEO 需求时破坏 T25 的 Vite SPA 默认。
-- **收尾核验**：交付前必须在桌面 `1920×1080` 下通过 [checklist.md](checklist.md) 的「换题测试」，检查中文长名称、真实数据密度与窄窗分屏无横向溢出。
+- **明确排除老旧实现栈**：AdminLTE、Gentelella、Adminator 等 Bootstrap / jQuery 时代模板只可看布局灵感，**禁止引入现代实现栈**；也不得为了套 Studio Admin、Kiranism、Tremor 等 Next.js 模板而在无 SSR/SEO 需求时破坏 T25 的 Vite SPA 默认。
+- **收尾核验**：交付前必须在桌面 `1920×1080` 下通过 [checklist.md](checklist.md) 的领域特异性检验与去品牌盲测，检查中文长名称、真实数据密度与窄窗分屏无横向溢出。
