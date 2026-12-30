@@ -1665,6 +1665,7 @@ def check_multi_agent_auto_trigger():
     assert "fast-path edits keep implementation in one session" in skill
     assert "`steady-do` fast-path) keep implementation in one session" in tail
     assert not (ROOT / "skills/base/quick-do").exists() and not (ROOT / "skills/base/deepseek-efficiency").exists()
+    assert not (ROOT / "skills/base/orca-plan-execute").exists() and not (ROOT / "skills/base/t3-plan-execute").exists()
     assert "standard-quality `verification-reviewer` is independent review" in skill
     assert "Read the complete [task decomposition and optional worktree guide](references/guide.md) before launching workers" in skill
     assert "Development changes default to standard quality" in tail
@@ -1748,8 +1749,7 @@ def check_multi_agent_auto_trigger():
             "setup.sh",
             "goal-run",
             "goal-explore",
-            "orca-plan-execute",
-            "t3-plan-execute",
+            "plan-execute",
             "skills/README.md",
             "guides/setup-and-hosts.md",
             "pi/README.md",
@@ -1782,7 +1782,7 @@ def check_multi_agent_auto_trigger():
     assert "scipy.stats" in exp_cal and "TOST Equivalence" in exp_cal
     assert "等待够用就停" not in perf_train
     ver_skill = (ROOT / "skills/base/verification/SKILL.md").read_text(encoding="utf-8")
-    assert "必须落盘为既有入口内的可执行回归" in ver_skill
+    assert "必须沉淀为既有入口内的可执行回归" in ver_skill
     assert (ROOT / "skills/kb/pi05-nero-state-rtc/SKILL.md").is_file()
     assert not (ROOT / "skills/research/pi05-nero-state-rtc").exists()
     execution = plan.partition("\n## Execute an agreed plan\n")[2].partition("\n## ")[0]

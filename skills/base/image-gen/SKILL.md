@@ -1,6 +1,6 @@
 ---
 name: image-gen
-description: "image_gen 六端生图与参考图编辑说明：覆盖参数（size/quality/background/model）、英文 prompt 规范、落盘路径、六宿主返回差异与报错含义。Use when generating or editing images, posters, icons, or illustrations via image_gen."
+description: "image_gen 六端生图与参考图编辑说明：覆盖参数（size/quality/background/model）、英文 prompt 规范、输出路径、六宿主返回差异与报错含义。Use when generating or editing images, posters, icons, or illustrations via image_gen."
 ---
 
 # image-gen
@@ -35,7 +35,7 @@ prompt 一律用英文写，**包括要出现在图上的文字**：这些 gpt-i
 
 - 图上的标注默认也用英文（`text "Data Ingestion" in the top box`）
 - 用户明确要中文标注时才在 prompt 里写中文字面量，并接受更高的出错率
-- 只有传给模型的 `prompt` 是英文；给用户看的回复、落盘文件名解释仍是中文
+- 只有传给模型的 `prompt` 是英文；给用户看的回复、输出文件名解释仍是中文
 - prompt 里写清：主体、布局、必须出现的文字（用引号给原文）、风格与配色；不要把聊天内容整段粘进去
 
 ## 3. 参考图编辑
@@ -57,9 +57,9 @@ prompt 一律用英文写，**包括要出现在图上的文字**：这些 gpt-i
 | `background` | `transparent` / `opaque` | 透明底用于图标、贴图 |
 | `model` | 字符串 | 默认：文生图 `gpt-image-2.5-flare`，有参考图时 `gpt-image-2.5-sunburst` |
 
-## 5. 返回与落盘
+## 5. 返回与保存
 
-返回三项：落盘路径、一行 `模型 · 尺寸 · 画质 · 格式 · 体积` 摘要、图片本身（宿主是否把它交给模型见第 6 节）。
+返回三项：保存路径、一行 `模型 · 尺寸 · 画质 · 格式 · 体积` 摘要、图片本身（宿主是否把它交给模型见第 6 节）。
 
 - 目录：`output_dir`，默认项目 cwd 下的 `images/`，不存在则创建
 - 文件名：ISO 时间戳 + prompt 前 40 字，扩展名取渠道返回的 `output_format`

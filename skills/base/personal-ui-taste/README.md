@@ -10,7 +10,7 @@ v5.5（2026-12-05）：扩充 `references/templates.md` 为桌面场景开源框
 
 v5.4（2026-12-05）：新增 `references/templates.md`，确立 L1（`npx shadcn@latest add` 按需拉块优先）→ L2（复杂多页 `satnaing/shadcn-admin` 同栈裁剪起步）→ L3（Studio Admin / Zenith 只取模式与参照，禁入 Bootstrap/jQuery 老模板）三档同源模板策略与六类场景映射；多页后台标配 T26 外观面板（主题预设、明暗、侧栏 `Inset`/`Floating` 与折叠、内容宽度）；T29 明确桌面工位 `1920×1080` 为绝对主视角（非移动项目不做手机专项与移动端逐屏截图）。v5.4.1 补充校准：消除“无彩色”误解、淘汰早期“锌灰”默认口径，多主题预设改以现代开源模板/TweakCN 柔和淡彩单强调色为主（淡蓝、淡橙/暖橘、淡红/玫瑰）并列极简黑白。
 
-v5.3（2026-12-04）：确立现代 UI 原语底座优先与单一语义 token 多主题切换（极简锌灰 / 轻材质 / 暖石）；设立陈旧裸 HTML 主动升级闸门与审美主体性覆盖条款；更新 T16（允许纯炭黑/纯蓝扁平主按钮）与 `0.7×` 动效节奏，清理老灰蒙蒙 `#f7f8fa` 兜底色值；v5.3.1 补充 `1920×1080` 桌面默认验收视口与按需就地轻量浏览器取用；v5.3.2 明确默认 `Vite + React + TS + shadcn/ui + ECharts + TanStack Query` 纯客户端 SPA 栈（无 SEO 需求不上 Next.js/SSR）。
+v5.3（2026-12-04）：确立现代 UI 原语底座优先与单一语义 token 多主题切换（极简锌灰 / 轻材质 / 暖石）；设立陈旧裸 HTML 主动升级闸门与审美主体性覆盖条款；更新 T16（允许纯炭黑/纯蓝扁平主按钮）与 `0.7×` 动效节奏，清理老灰蒙蒙 `#f7f8fa` 回退色值；v5.3.1 补充 `1920×1080` 桌面默认验收视口与按需就地轻量浏览器取用；v5.3.2 明确默认 `Vite + React + TS + shadcn/ui + ECharts + TanStack Query` 纯客户端 SPA 栈（无 SEO 需求不上 Next.js/SSR）。
 
 v5.2（2026-12-03）：删除旧 `themes/` 与 `assets/ui-lab/` 模板资产（反感清单并入 `preferences.md`），外部设计依赖拆分为 `core`（6 个默认）+ `full`（+4 个扩展）+ `skip`；`SKILL.md` 为十步流程，配套 `router.md`、`overrides.md`、`checklist.md`、`project-design-file.md` 与 S05「紧凑管理后台」。
 

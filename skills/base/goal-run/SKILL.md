@@ -37,10 +37,10 @@ description: "前置高密度对齐（3-5 路只读发散勘察 + 统一访谈�
 
 按 [`plan-brief`](../plan-brief/SKILL.md) 写入 `docs/plans/YYYY-MM-DD-<slug>.md`，固定四项核心契约：① 绑定可执行命令的**可判定出口谓词**；② **自治授权与三轮止损表**；③ **里程碑 DAG**（**`M0` 固定为最小垂直切片＋评测基座红灯/基线校准**，`M1…Mn` 契约驱动实现，`M_final` 为 Unslop＋全量谓词复验＋独立复核）；④ **并发写集与协调表**。
 
-- **Orca 跨模型方案互审（处于 Orca 受管环境 `ORCA_CLI_COMMAND` 非空且具会话/终端句柄时默认执行）**：提交 Hard Gate 前，按 [`orca-plan-execute`](../orca-plan-execute/SKILL.md) 向本机 `opencode`／`pi` 派发 **1 轮只读**跨模型方案互审（spec 写明“无阻塞性缺陷即放行；本步只读，不授权写代码或建 worktree”），等唤醒后吸收阻塞项原位定稿。
+- **跨模型方案互审（处于 Orca 受管环境 `ORCA_CLI_COMMAND` 非空且具会话/终端句柄时默认执行）**：提交 Hard Gate 前，按 [`plan-execute`](../plan-execute/SKILL.md)（见 [references/orca.md](../plan-execute/references/orca.md)）向本机 `opencode`／`pi` 派发 **1 轮只读**跨模型方案互审（spec 写明“无阻塞性缺陷即放行；本步只读，不授权写代码或建 worktree”），等唤醒后吸收阻塞项原位定稿。
 - **两阶段启动门禁**：认可方案不等于启动。输出计划路径与填好路径的启动命令后停下等待：
-  - **Orca 双核**：获授权后按 [`orca-plan-execute`](../orca-plan-execute/SKILL.md) 派 `opencode`／`pi` 执行（多阶段经授权可用 `--worktree new-child` 全过再合并），回传后主会话做异构结构与观感终审。
-  - **Pi（本仓扩展）**：附 `/goal goal-run 按 <计划路径> 启动阶段 3`；**原生 `/goal` 宿主**（OpenCode V2 / Codex / Claude / Antigravity）附原生 `/goal` 启动词；**T3 Code** 可选主会话直跑或按 [`t3-plan-execute`](../t3-plan-execute/SKILL.md) 委派 OpenCode (GPT)；无 `/goal` 宿主在用户回复“启动”后本会话直跑。
+  - **规划与执行分离（`plan-execute`）**：获授权后按 [`plan-execute`](../plan-execute/SKILL.md) 委派执行——Orca 环境派 `opencode`／`pi`（多阶段经授权可用 `--worktree new-child` 全过再合并），T3 Code 可经 `delegate_task` 委派 OpenCode (GPT)，单宿主环境亦可用原生可恢复 Subagent；回传后主会话完成结构与观感终审。
+  - **Pi（本仓扩展）**：附 `/goal goal-run 按 <计划路径> 启动阶段 3`；**原生 `/goal` 宿主**（OpenCode V2 / Codex / Claude / Antigravity）附原生 `/goal` 启动词；无 `/goal` 宿主在用户回复“启动”后本会话直跑。
   - 收到指向已确认计划的启动指令后，重读计划直接从 `M0` 或首个未验里程碑推进，不重做访谈。
 
 ## 阶段 3：全速无人值守执行与收口门禁

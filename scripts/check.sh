@@ -274,6 +274,10 @@ import os, re
 DESC_MAX, BODY_MAX, ITEM_MAX = 400, 24000, 400
 # 上游原文技能保持原样，不套用本地 description / 条目长度约束
 UPSTREAM = {"grilling", "domain-modeling", "tdd", "diagnosing-bugs", "code-review", "teach", "codebase-design", "pr", "wizard", "prototype"}
+# 自身正文列举反例词表的文件免扫明文作坊黑话
+JARGON_META_SKILLS = {"readable-docs", "writing-skill"}
+JARGON_META_FILES = {os.path.normpath("skills/ppt/nju-ppt/references/style-contract.md")}
+BANNED_JARGON = re.compile(r"落盘|兜底|抓手|摸底")
 skills = {}
 for g in sorted(os.listdir("skills")):
     gp = os.path.join("skills", g)
@@ -336,6 +340,16 @@ for name, (group, d) in skills.items():
         if not any(os.path.basename(p) in t for q, t in corpus.items() if q != p):
             bad.append(f"{p}: 仓库里没有任何文件提到它；在 SKILL.md 写明何时读，或删除")
     for p, t in texts.items():
+        if name not in UPSTREAM and name not in JARGON_META_SKILLS and os.path.normpath(p) not in JARGON_META_FILES:
+            fenced = False
+            for i, line in enumerate(t.split("\n"), 1):
+                if line.lstrip().startswith(("```", "~~~")):
+                    fenced = not fenced
+                    continue
+                if not fenced:
+                    jm = BANNED_JARGON.search(line)
+                    if jm:
+                        bad.append(f"{p}:{i}: 含明文禁用作坊黑话 {jm.group(0)!r}；按 readable-docs 改为精确技术动作与标准术语")
         for ref in set(re.findall(r"`((?:exp|kb|accel)-[a-z0-9]+(?:-[a-z0-9]+)*)`", t)):
             if ref not in skills:
                 bad.append(f"{p}: 提到技能 `{ref}`，但 skills/ 下没有；改成现有技能名，或去掉反引号说明它是外部能力")
@@ -347,7 +361,7 @@ if [ -n "$lint_out" ]; then
   err "skill lint:
 $lint_out"
 else
-  info "frontmatter、description/主体体量、条目长度、README 索引、reference 可达、技能互引检查完成"
+  info "frontmatter、description/主体体量、条目长度、README 索引、reference 可达、作坊黑话禁词与技能互引检查完成"
 fi
 
 # StrictDoc memory is optional; check only the two memory directories, not deliverables.

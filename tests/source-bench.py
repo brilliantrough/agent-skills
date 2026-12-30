@@ -74,7 +74,7 @@ def make_source(tmp):
         (repo / "skills/base" / skill).mkdir()
         (repo / "skills/base" / skill / "SKILL.md").write_text(f"{skill}\n", encoding="utf-8")
     for skill in (
-        "load-mem", "steady-do", "unslop-changes", "codebase-taste", "t3-plan-execute", "orca-plan-execute",
+        "load-mem", "steady-do", "unslop-changes", "codebase-taste", "plan-execute",
         "verification-setup", "trust-pyramid", "goal-run", "goal-explore", "multi-agent",
     ):
         shutil.copytree(ROOT / "skills/base" / skill, repo / "skills/base" / skill)
@@ -186,8 +186,10 @@ def entry_asset_closure():
         "skills/base/unslop-changes/SKILL.md",
         "skills/base/unslop-changes/references/reviewer.md",
         "skills/base/codebase-taste/SKILL.md",
-        "skills/base/t3-plan-execute/SKILL.md",
-        "skills/base/orca-plan-execute/SKILL.md",
+        "skills/base/plan-execute/SKILL.md",
+        "skills/base/plan-execute/references/orca.md",
+        "skills/base/plan-execute/references/native-subagent.md",
+        "skills/base/plan-execute/references/t3.md",
         "skills/base/verification-setup/SKILL.md",
         "skills/base/verification-setup/references/domain-probes.md",
         "skills/base/goal-run/SKILL.md",
@@ -604,7 +606,7 @@ def main():
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "codeload" not in proc.stdout and "tarball" not in proc.stdout, proc.stdout
         assert (sync_home / ".agents/skills/demo/SKILL.md").read_text() == "demo skill\n"
-        skills = ("load-mem", "steady-do", "unslop-changes", "codebase-taste", "t3-plan-execute", "orca-plan-execute",
+        skills = ("load-mem", "steady-do", "unslop-changes", "codebase-taste", "plan-execute",
                   "verification-setup", "trust-pyramid", "goal-run", "goal-explore", "multi-agent")
         for skill in skills:
             assert (sync_home / f".agents/skills/{skill}/SKILL.md").read_bytes() == (ROOT / f"skills/base/{skill}/SKILL.md").read_bytes()
@@ -642,20 +644,89 @@ def main():
         assert "does not authorize taking that next step" in recall
         assert "Keep the brief in the conversation" in recall
         assert "do not archive the brief itself by default" in recall
-        t3_skill = (sync_home / ".agents/skills/t3-plan-execute/SKILL.md").read_text(encoding="utf-8")
-        t3_header = t3_skill.split("---", 2)[1]
-        assert "disable-model-invocation" not in t3_header
-        for token in ("providerInstanceId", "codex-newapi/gpt-6.3-astra", "verification-reviewer",
-                      "EnableWriteTools", "invoke_subagent", "t3_thread_send", "轻量档", "goal-run", "3-5"):
-            assert token in t3_skill, token
-        orca_skill = (sync_home / ".agents/skills/orca-plan-execute/SKILL.md").read_text(encoding="utf-8")
-        orca_header = orca_skill.split("---", 2)[1]
-        assert "disable-model-invocation" not in orca_header
-        for token in ("角色不可反用", "只读审方案", "无阻塞即放行", "无阻塞性 bug 即放行", "--worktree new-child",
-                      "verification-reviewer", "ORCA_CLI_COMMAND", "ORCA_AGENT_SESSION_ID", "ORCA_TERMINAL_HANDLE",
-                      "skills get orchestration", "worker-start", "--spec-file -", "--agent opencode", "--agent pi",
-                      "结束本回合等待 Orca 唤醒", "定稿与只读互审均不等于授权写代码"):
-            assert token in orca_skill, token
+        pe_skill = (sync_home / ".agents/skills/plan-execute/SKILL.md").read_text(encoding="utf-8")
+        pe_header = pe_skill.split("---", 2)[1]
+        assert "disable-model-invocation" not in pe_header
+        assert "Use ONLY when" in pe_header and "steady-do" in pe_header
+        for token in (
+            "Context Isolation",
+            "Stateful Executor Reuse",
+            "常驻执行体",
+            "轮换新执行体",
+            "双通道上报与规划者治理分诊",
+            "Management by Exception",
+            "非平凡排障轨迹",
+            "治理与演进信号",
+            "规划者治理分诊",
+            "只读审方案",
+            "无阻塞即放行",
+            "无阻塞性 bug 即放行",
+            "定稿与只读互审均不等于授权写代码",
+            "unslop-reviewer",
+            "verification-reviewer",
+            "显式轻量档",
+            "references/orca.md",
+            "references/native-subagent.md",
+            "references/t3.md",
+        ):
+            assert token in pe_skill, token
+        pe_orca = (sync_home / ".agents/skills/plan-execute/references/orca.md").read_text(encoding="utf-8")
+        assert pe_orca == (ROOT / "skills/base/plan-execute/references/orca.md").read_text(encoding="utf-8")
+        for token in (
+            "角色不可反用",
+            "ORCA_CLI_COMMAND",
+            "ORCA_AGENT_SESSION_ID",
+            "ORCA_TERMINAL_HANDLE",
+            "skills get orchestration",
+            "--reference references/placement-and-remote.md",
+            "worker-start",
+            "--keep-open",
+            "orchestration send",
+            "orchestration ask",
+            "orchestration reply",
+            "task-update --note",
+            "5 槽位",
+            "dispatch:<dispatch_id>",
+            "--interrupt",
+            "--worktree new-child",
+            "--spec-file -",
+            "--agent opencode",
+            "--agent pi",
+            "结束本回合等待 Orca 唤醒",
+        ):
+            assert token in pe_orca, token
+        pe_native = (sync_home / ".agents/skills/plan-execute/references/native-subagent.md").read_text(encoding="utf-8")
+        assert pe_native == (ROOT / "skills/base/plan-execute/references/native-subagent.md").read_text(encoding="utf-8")
+        for token in (
+            "send_message",
+            "sessionID",
+            'action: "resume"',
+            "SendMessage",
+            "send_input",
+            "agent_send",
+            'to: ".."',
+            "提前返回阻塞",
+            "5 槽位",
+            "嵌套深度受限",
+        ):
+            assert token in pe_native, token
+        pe_t3 = (sync_home / ".agents/skills/plan-execute/references/t3.md").read_text(encoding="utf-8")
+        assert pe_t3 == (ROOT / "skills/base/plan-execute/references/t3.md").read_text(encoding="utf-8")
+        for token in (
+            "providerInstanceId",
+            "codex-newapi/gpt-6.3-astra",
+            "verification-reviewer",
+            "EnableWriteTools",
+            "invoke_subagent",
+            "t3_thread_send",
+            "轻量档",
+            "goal-run",
+            "3-5",
+            "5 槽位",
+        ):
+            assert token in pe_t3, token
+        assert not (ROOT / "skills/base/orca-plan-execute").exists(), "orca-plan-execute 已并入 plan-execute，不应恢复独立目录"
+        assert not (ROOT / "skills/base/t3-plan-execute").exists(), "t3-plan-execute 已并入 plan-execute，不应恢复独立目录"
         vs_skill = (sync_home / ".agents/skills/verification-setup/SKILL.md").read_text(encoding="utf-8")
         vs_probes = (sync_home / ".agents/skills/verification-setup/references/domain-probes.md").read_text(encoding="utf-8")
         assert vs_probes == (ROOT / "skills/base/verification-setup/references/domain-probes.md").read_text(encoding="utf-8")
@@ -666,7 +737,7 @@ def main():
         gr_skill = (sync_home / ".agents/skills/goal-run/SKILL.md").read_text(encoding="utf-8")
         gr_header = gr_skill.split("---", 2)[1]
         assert "disable-model-invocation" not in gr_header
-        for token in ("只读发散探索", "verification-setup", "可判定出口谓词", "禁止中途停下请示", "3 轮", "/goal", "orca-plan-execute", "跨模型方案互审", "本步只读，不授权写代码或建 worktree", "t3-plan-execute", "最小垂直切片", "守卫改动与风险清单"):
+        for token in ("只读发散探索", "verification-setup", "可判定出口谓词", "禁止中途停下请示", "3 轮", "/goal", "plan-execute", "跨模型方案互审", "本步只读，不授权写代码或建 worktree", "最小垂直切片", "守卫改动与风险清单"):
             assert token in gr_skill, token
         ge_skill = (sync_home / ".agents/skills/goal-explore/SKILL.md").read_text(encoding="utf-8")
         ge_header = ge_skill.split("---", 2)[1]
@@ -689,7 +760,7 @@ def main():
             "守卫／校验改动与风险清单",
             "unslop-changes",
             "verification-reviewer",
-            "orca-plan-execute",
+            "plan-execute",
             "跨模型蓝图互审",
             "只读互审不争抢独占硬件，也不授权改动代码",
         ):
@@ -715,7 +786,7 @@ def main():
         assert "不进入日常开发自动流程" in ct_skill and "只读提案" in ct_skill and "consolidator" in ct_skill
         # 老机器原地更新：使用独立 HOME 验证已退役的受管 base/research 技能与镜像链接被备份移出，他源副本保留
         retire_home = tmp / "retire-home"
-        retired_base = ("project-rules-setup", "deepseek-efficiency", "quick-do")
+        retired_base = ("project-rules-setup", "deepseek-efficiency", "quick-do", "orca-plan-execute", "t3-plan-execute")
         retired_res = ("exp-discuss", "exp-probe", "exp-batch", "exp-campaign")
         for rname in retired_base + retired_res:
             old_live = retire_home / ".agents/skills" / rname
@@ -926,8 +997,10 @@ def main():
         touched = [p for p in (".pi", ".codex", ".config/opencode", ".dsh") if (common_home / p).exists()]
         assert not touched and not (common_home / ".local/share/agent-skills/dsh/home").exists(), touched
         assert not (common_home / ".gemini/config/skills.json").exists()
-        assert (common_home / ".gemini/config/skills/t3-plan-execute/SKILL.md").is_file()
-        assert (common_home / ".gemini/config/skills/orca-plan-execute/SKILL.md").is_file()
+        assert (common_home / ".gemini/config/skills/plan-execute/SKILL.md").is_file()
+        assert (common_home / ".gemini/config/skills/plan-execute/references/orca.md").is_file()
+        assert (common_home / ".gemini/config/skills/plan-execute/references/native-subagent.md").is_file()
+        assert (common_home / ".gemini/config/skills/plan-execute/references/t3.md").is_file()
         assert (common_home / ".gemini/config/skills/verification-setup/SKILL.md").is_file()
         assert (common_home / ".gemini/config/skills/goal-run/SKILL.md").is_file()
         assert (common_home / ".gemini/config/skills/goal-explore/SKILL.md").is_file()

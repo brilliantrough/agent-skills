@@ -19,7 +19,7 @@
 | 查行为 | `web-design-guidelines` | 同左 | 同左 |
 | 设计走查与视觉精修 | `impeccable`：critique → polish → typeset / layout / colorize（若本机另装 `unslop` 可配合轻打磨） | `impeccable`、`design-taste-frontend`（`full`）的 gate | `huashu-design`（`full`）逐屏精修 |
 | 动效 | `emil-design-eng` 定取舍，`animate` 写，`review-animations`（`full`）审 | 同左 | 同左 |
-| 落盘 | 项目设计文件 | 同左 | 同左 |
+| 持久化 | 项目设计文件 | 同左 | 同左 |
 | 质量升格与复核 | 同类 UI 错两次按 [trust-pyramid](../../trust-pyramid/SKILL.md) 升格；标准档交 [verification](../../verification/SKILL.md) 独立核对 Playwright 断言证据与 `1920×1080` 实图 | 同左 | 定稿进工程实现后同左 |
 
 阅读类页面（文档、说明）：静态文档站优先 `VitePress` / `Fumadocs`（见 [templates.md](templates.md)）；单页报告定方向用 `frontend-design`，其余阶段同操作台列。

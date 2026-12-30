@@ -296,7 +296,7 @@ retire_managed_skill() { # $1=组 $2=旧目录名
 
 case " $SYNC_GROUPS " in
   *" base "*)
-    for _old_base in project-rules-setup deepseek-efficiency quick-do; do
+    for _old_base in project-rules-setup deepseek-efficiency quick-do orca-plan-execute t3-plan-execute; do
       retire_managed_skill base "$_old_base"
     done
     ;;

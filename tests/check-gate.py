@@ -247,8 +247,10 @@ def main():
             "skills/base/unslop-changes/SKILL.md",
             "skills/base/unslop-changes/references/reviewer.md",
             "skills/base/codebase-taste/SKILL.md",
-            "skills/base/t3-plan-execute/SKILL.md",
-            "skills/base/orca-plan-execute/SKILL.md",
+            "skills/base/plan-execute/SKILL.md",
+            "skills/base/plan-execute/references/orca.md",
+            "skills/base/plan-execute/references/native-subagent.md",
+            "skills/base/plan-execute/references/t3.md",
             "skills/base/verification-setup/SKILL.md",
             "skills/base/verification-setup/references/domain-probes.md",
             "skills/base/goal-run/SKILL.md",
@@ -319,7 +321,29 @@ def main():
         assert result.returncode != 0 and "索引读取失败" in result.stdout, result.stdout
         assert not (tmp / "caller-index-must-stay-absent").exists(), "夹具污染了调用者指定的 Git 索引"
 
-    print("PASS: preflight SKIP、静默 noop、退役回退、资产／取源闭包及 Git 隔离均被门禁捕获")
+        # Skill lint 正反例回归：自维护 skill 命中作坊黑话必须变红，改用标准术语与反例元文档通过。
+        lint_match = re.search(r'^lint_out=\$\(python3 - <<\'PY\'\n(.*?)\nPY\n\)', source, re.M | re.S)
+        assert lint_match, "生产 check.sh 中找不到第 7 节 skill lint"
+        jargon_root = tmp / "jargon-repo"
+        (jargon_root / "skills").mkdir(parents=True)
+        (jargon_root / "skills/README.md").write_text("| `demo` | ok |\n| `readable-docs` | ok |\n", encoding="utf-8")
+        (jargon_root / "skills/base/readable-docs").mkdir(parents=True)
+        (jargon_root / "skills/base/readable-docs/SKILL.md").write_text(
+            "---\nname: readable-docs\ndescription: meta\n---\n反例：落盘、兜底、抓手、摸底。\n",
+            encoding="utf-8",
+        )
+        demo_md = jargon_root / "skills/base/demo/SKILL.md"
+        demo_md.parent.mkdir(parents=True)
+        demo_md.write_text("---\nname: demo\ndescription: demo\n---\n结果直接落盘。\n", encoding="utf-8")
+        red = subprocess.run([sys.executable, "-c", lint_match.group(1)], cwd=jargon_root, env=fixture_env,
+                             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60, check=False)
+        assert red.returncode == 0 and "含明文禁用作坊黑话 '落盘'" in red.stdout, red.stdout
+        demo_md.write_text("---\nname: demo\ndescription: demo\n---\n结果持久化至配置文件。\n", encoding="utf-8")
+        green = subprocess.run([sys.executable, "-c", lint_match.group(1)], cwd=jargon_root, env=fixture_env,
+                               text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60, check=False)
+        assert green.returncode == 0 and green.stdout.strip() == "", green.stdout
+
+    print("PASS: preflight SKIP、静默 noop、退役回退、资产／取源闭包、黑话禁词及 Git 隔离均被门禁捕获")
 
 
 if __name__ == "__main__":

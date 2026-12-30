@@ -2,13 +2,13 @@
 
 [返回根 README](../README.md) · [安装与多宿主配置](../guides/setup-and-hosts.md) · [Pi 宿主配置](../pi/README.md) · [OpenCode V2 分发](../opencode/README.md)
 
-## Skills（本仓 56 个）
+## Skills（本仓 55 个）
 
-仓库按 `skills/{base,research,accel,kb,ppt}/` 五个目录分组管理，五组共 56 个，默认 base 38 个；`research`（7 个）、`accel`（7 个）、`kb`（3 个）与 `ppt`（1 个）在统一入口 `setup.sh` 中按需勾选。目录分组直接决定同步策略：
+仓库按 `skills/{base,research,accel,kb,ppt}/` 五个目录分组管理，五组共 55 个，默认 base 37 个；`research`（7 个）、`accel`（7 个）、`kb`（3 个）与 `ppt`（1 个）在统一入口 `setup.sh` 中按需勾选。目录分组直接决定同步策略：
 
 | 组别 | 数量 | 同步与漂移保护策略 | 职责边界 |
 | --- | ---: | --- | --- |
-| `base` | 38 | 默认必装，随仓库刷新；本地未回流改动先整目录备份至 `~/.local/share/agent-skills/.backups/` | 通用工作流编排、先例选型、工程质量防线、项目记忆、技术写作与前端视觉规范 |
+| `base` | 37 | 默认必装，随仓库刷新；本地未回流改动先整目录备份至 `~/.local/share/agent-skills/.backups/` | 通用工作流编排、先例选型、工程质量防线、项目记忆、技术写作与前端视觉规范 |
 | `research` | 7 | 可选安装；选中后随仓库刷新，本地漂移先备份 | 科研实验设计（DOE）、多保真统计标定、PyTorch 性能剖析、基准耗时外推与空卡监测 |
 | `accel` | 7 | 可选安装；选中后随仓库刷新，本地漂移先备份 | 跨厂商算力栈不变方法论 + 多厂商 `references/<vendor>.md` 并存；单机状态隔离至 `.agents/host-profile.md` |
 | `kb` | 3 | 可选安装；随仓库覆盖刷新（不备份） | 跨课题算力 SDK／8-bit 量化公共知识库与课题组实验室共享实战配方台账 |
@@ -18,9 +18,9 @@
 
 ---
 
-## 一、基础组（`base`，38 个）
+## 一、基础组（`base`，37 个）
 
-### 1. 工作流编排、并行协同与工程质量（自维护 15 个）
+### 1. 工作流编排、并行协同与工程质量（自维护 14 个）
 
 标注 `显式（User-invoked）` 的重型低频 Skill 设置了 `disable-model-invocation: true`（及 Codex `allow_implicit_invocation: false`），零常驻上下文开销，仅在用户点名时加载；其余原语支持显式调用与按任务意图自动挂载。
 
@@ -28,8 +28,7 @@
 | --- | --- | --- |
 | [`goal-run`](base/goal-run/SKILL.md) | 显式主力 / 自动发现 | 前置高密度规约对齐 → `M0` 可执行评测/验证基座先行 → 无人值守推进全部开发或实验里程碑直至验收通过 |
 | [`goal-explore`](base/goal-explore/SKILL.md) | 显式主力 / 自动发现 | 终极指标与领域方法论已知、真实瓶颈待实验揭示时的自治寻优：决策树校准 → `M0` 测量标尺对齐 → 单假设 `Keep / Revert / Prune` 循环收敛 |
-| [`orca-plan-execute`](base/orca-plan-execute/SKILL.md) | 显式主力 / 自动发现 | Orca 受管工作区跨模型双核协作：主会话起草 → 异构只读审方案（无阻塞缺陷即放行）→ 授权后委派 `opencode`/`pi` 落地与功能复核 → 主会话终审结构与观感 |
-| [`t3-plan-execute`](base/t3-plan-execute/SKILL.md) | 显式主力 / 自动发现 | T3 Code（Antigravity 主会话）双核协作：Gemini 对齐架构与代码/视觉品味，授权后委派 OpenCode（默认 GPT）实施并执行独立功能复核 |
+| [`plan-execute`](base/plan-execute/SKILL.md) | 显式主力 / 自动发现 | 宿主无关的规划与执行分离协作：日常中小迭代复用常驻可写执行体，大工程走 1 轮只读审方案＋委派落地＋主会话反审闭环；推荐 Orca 跨模型互补，同时兼容单宿主原生可恢复 Subagent 与 T3 Code（细则见 `references/{orca,native-subagent,t3}.md`） |
 | [`plan-brief`](base/plan-brief/SKILL.md) | 按需显式 / 自动发现 | 大型架构演进、长程移植与跨会话交接计划书：显式标注战争迷雾（Fog of War）、锁定共享接口契约并以最小垂直切片起步 |
 | [`steady-do`](base/steady-do/SKILL.md) | 自动发现 | 常规开发主入口：按影响半径分流单会话局部直通（Fast-Path）与跨模块开发（Standard Flow，衔接 `prior-art`、`grilling` 与 Tidy First），支持事件唤醒续跑 |
 | [`multi-agent`](base/multi-agent/SKILL.md) | 自动发现 | 原生子代理并发分解：只读发散勘察按正交信息轴并发 3–5 路；可写分片严格隔离写集，互惠耦合任务配对 2 名后台同伴直连协同（Team Mode） |

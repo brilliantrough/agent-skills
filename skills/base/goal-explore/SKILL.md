@@ -33,7 +33,7 @@ description: "经验假设驱动的无人值守探索循环：先校准紧致 M0
 
 将上述共识写入单一精悍文档 `docs/plans/YYYY-MM-DD-<slug>-explore.md`（《探索策略蓝图》），含：① 目标、预算与单枝/全局停止准则；② `M0` 观测与校准命令；③ **方法论决策树**四列表；④ Pre-authorized / Escalate-only 边界与硬件串行纪律；⑤ **前沿态势（动态更新区）**；同时初始化实验记录 `decisions.tsv`（或沿用仓库既有实验台账，列含 `round | hypothesis | change | metric_before | metric_after | correctness | status(Keep/Revert/Prune) | ref | next_branch`）。
 
-- **Orca 跨模型蓝图互审**：处于 Orca 受管环境时，按 [`orca-plan-execute`](../orca-plan-execute/SKILL.md) 向本机 `opencode`／`pi` 发起 **1 轮只读**跨模型蓝图互审（查 `M0` 信噪比、决策树盲区与边界漏洞，无阻塞即放行；只读互审不争抢独占硬件，也不授权改动代码），唤醒收敛后再交用户拍板。
+- **跨模型蓝图互审**：处于 Orca 受管环境时，按 [`plan-execute`](../plan-execute/SKILL.md)（见 [references/orca.md](../plan-execute/references/orca.md)）向本机 `opencode`／`pi` 发起 **1 轮只读**跨模型蓝图互审（查 `M0` 信噪比、决策树盲区与边界漏洞，无阻塞即放行；只读互审不争抢独占硬件，也不授权改动代码），唤醒收敛后再交用户拍板。
 - **Hard Gate（启动确认）**：认可方案不等于启动。展示蓝图路径与启动命令后等待：
   - Pi 用 `/goal goal-explore 按 docs/plans/...-explore.md 从 M0 执行`，OpenCode V2 等原生宿主用 `/goal 按 docs/plans/...-explore.md 从 M0 执行`。收到指向已确认蓝图的启动指令后，重读蓝图直接从 `M0` 或最近检查点启动。
 

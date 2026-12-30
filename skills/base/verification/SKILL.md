@@ -9,7 +9,7 @@ description: 项目驱动的独立功能复核与回归累积（Verification）�
 
 ## 1. 增量回归累积（从真实入口派生，不建平行台账）
 
-新功能（具备 CLI / API / 库 / TUI / Web 等可编程驱动表面）在主 Agent 完成 [`unslop-changes`](../unslop-changes/SKILL.md) 清理后，**必须落盘为既有入口内的可执行回归**（仅物理硬件或纯手工原生 GUI 无可编程驱动时，才用文档化实操步骤＋实测证据替代；用户显式禁改的文件绝不越界修改，缺覆盖直报缺口）：
+新功能（具备 CLI / API / 库 / TUI / Web 等可编程驱动表面）在主 Agent 完成 [`unslop-changes`](../unslop-changes/SKILL.md) 清理后，**必须沉淀为既有入口内的可执行回归**（仅物理硬件或纯手工原生 GUI 无可编程驱动时，才用文档化实操步骤＋实测证据替代；用户显式禁改的文件绝不越界修改，缺覆盖直报缺口）：
 
 1. **走真实公开接缝（Public Seam）**：复用项目既有测试框架（`pytest`、Playwright、**`bats-core` / `trycmd`** CLI 测试、**`Hypothesis` / `fast-check`** 性质测试或 **`schemathesis`** API 契约测试），单条回归只锁一个核心行为、真实入口与独立真值预期（未实跑过的条目仅算草稿，不算已登记检查）。
 2. **区分就绪探针与存活探针（Readiness vs. Liveness Probe）**：驱动服务或界面前等待真实就绪信号（端口响应、DOM 可交互、提示符出现），禁用硬编码 `sleep` 盲猜时序，跑完清理自启进程。

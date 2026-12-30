@@ -15,7 +15,7 @@ Stay strictly in **Plan, don't do** mode until the user explicitly authorizes ex
 | --- | --- | --- |
 | Draft or refine a plan | **Phases 0–3** below | Read-only investigation; end with plan path and `计划已就绪，尚未执行` |
 | "按这份计划执行" (same session) | **Execute an agreed plan** | Enters [`steady-do`](../steady-do/SKILL.md) Phase 3 (+ [`multi-agent`](../multi-agent/SKILL.md) if independent slices qualify) |
-| Cross-model plan review & execution | [`orca-plan-execute`](../orca-plan-execute/SKILL.md) or [`t3-plan-execute`](../t3-plan-execute/SKILL.md) | 1-round blocking-only plan critique before Hard Gate, then delegated execution |
+| Planner / executor separation & plan review | [`plan-execute`](../plan-execute/SKILL.md) | Standing executor reuse or 1-round blocking-only plan critique before Hard Gate, then delegated execution |
 | Separate-session handoff / audit | **Handoff & Review** below | Emits self-contained launcher prompt or audits `<slug>.report.md` against the spec |
 
 ## Phase 0: Classify the Fog of War & prior art
