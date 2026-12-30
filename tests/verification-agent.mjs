@@ -179,12 +179,15 @@ try {
   assert.equal(existsSync(claudeAgent), false, "verification skill 缺失时不得经 consolidator 目录安装角色");
   assert.equal(existsSync(claudeUnslop), false, "unslop-changes skill 缺失时不得安装 unslop-reviewer");
 
-  const codexBlock = (await read("codex-setup.sh")).match(/^if \[ "\$PLAN_REVIEWER" = 1 \]; then\n[\s\S]*?^fi$/m)[0];
+  const codexSrc = await read("codex-setup.sh");
+  const codexSyncFn = codexSrc.match(/^sync_codex_reviewers\(\) \{\n[\s\S]*?^\}$/m)[0];
+  const codexBlock = codexSrc.match(/^if \[ "\$PLAN_REVIEWER" = 1 \]; then\n[\s\S]*?^fi$/m)[0];
   const codexHarness = join(tmp, "codex-deploy.sh");
   await writeFile(codexHarness,
     "set -euo pipefail\nPLAN_REVIEWER=1\nversion=\"${CODEX_VERSION:-0.158.0}\"\nCFG=\"$WORK/codex\"\nRAW=\"$ROOT/templates\"\n" +
-    "rpath() { printf '%s' \"$1\"; }\nwarn() { printf 'WARN: %s\\n' \"$*\"; }\n" +
-    "curl() { local out= url=; for url in \"$@\"; do :; done; while [ $# -gt 0 ]; do case \"$1\" in -o) out=\"$2\"; shift 2;; *) shift;; esac; done; cp \"$url\" \"$out\"; }\n" + codexBlock);
+    "npath() { printf '%s' \"$1\"; }\nrpath() { printf '%s' \"$1\"; }\nwarn() { printf 'WARN: %s\\n' \"$*\"; }\n" +
+    "curl() { local out= url=; for url in \"$@\"; do :; done; while [ $# -gt 0 ]; do case \"$1\" in -o) out=\"$2\"; shift 2;; *) shift;; esac; done; cp \"$url\" \"$out\"; }\n" +
+    codexSyncFn + "\n" + codexBlock);
   const codexAgent = join(tmp, "codex/agents/verification-reviewer.toml");
   const codexUnslop = join(tmp, "codex/agents/unslop-reviewer.toml");
   run(codexHarness, { CODEX_VERSION: "0.1.0" });

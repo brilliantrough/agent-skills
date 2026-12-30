@@ -20,23 +20,45 @@ has_entry() {
     console.log(found ? "yes" : "no");
   ' "$kind"
 }
-case ",$selected," in
-  *,claude,*)
-    installed="$(has_entry claude claude plugin list)"
-    if [ "$installed" = yes ]; then
-      echo 'unchanged: Claude Code Ponytail'
-    else
-      market="$(has_entry marketplaces claude plugin marketplace list)"
-      [ "$market" = yes ] || claude plugin marketplace add DietrichGebert/ponytail --scope user
-      claude plugin install ponytail@ponytail --scope user -y
-    fi ;;
-esac
-case ",$selected," in
-  *,antigravity,*)
-    installed="$(has_entry plugins agy plugin list)"
-    if [ "$installed" = yes ]; then
-      echo 'unchanged: agy Ponytail'
-    else
-      agy plugin install https://github.com/DietrichGebert/ponytail
-    fi ;;
-esac
+failed=0
+run_host() {
+  local label="$1" bin="$2" fn="$3" rc=0
+  if ! command -v "$bin" >/dev/null 2>&1; then
+    echo "SKIP: $label（未检测到 $bin CLI）"
+    return 0
+  fi
+  set +e
+  ( set -euo pipefail; "$fn" )
+  rc=$?
+  set -e
+  if [ "$rc" != 0 ]; then
+    echo "ERROR: $label 安装失败（已记录，继续处理其余宿主）" >&2
+    failed=$((failed + 1))
+  fi
+}
+
+install_claude() {
+  local installed market
+  installed="$(has_entry claude claude plugin list)"
+  if [ "$installed" = yes ]; then
+    echo 'unchanged: Claude Code Ponytail'
+  else
+    market="$(has_entry marketplaces claude plugin marketplace list)"
+    [ "$market" = yes ] || claude plugin marketplace add DietrichGebert/ponytail --scope user
+    claude plugin install ponytail@ponytail --scope user -y
+  fi
+}
+
+install_agy() {
+  local installed
+  installed="$(has_entry plugins agy plugin list)"
+  if [ "$installed" = yes ]; then
+    echo 'unchanged: agy Ponytail'
+  else
+    agy plugin install https://github.com/DietrichGebert/ponytail
+  fi
+}
+
+case ",$selected," in *,claude,*) run_host 'Claude Code Ponytail' claude install_claude ;; esac
+case ",$selected," in *,antigravity,*) run_host 'agy Ponytail' agy install_agy ;; esac
+[ "$failed" -eq 0 ] || exit 1

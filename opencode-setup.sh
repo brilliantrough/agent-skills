@@ -208,7 +208,14 @@ HELP
 done
 
 # 只读取版本；不安装/升级宿主，也不触发首次运行的数据库迁移。
-command -v opencode >/dev/null 2>&1 || { echo "ERROR: 请先安装 OpenCode V2，再运行本脚本" >&2; exit 1; }
+if ! command -v opencode >/dev/null 2>&1; then
+  if [ "${AGENT_SKILLS_HOST_ONLY:-0}" = 1 ]; then
+    echo "SKIP: OpenCode（未检测到 opencode CLI，跳过宿主配置与插件安装）"
+    exit 0
+  fi
+  echo "ERROR: 请先安装 OpenCode V2，再运行本脚本" >&2
+  exit 1
+fi
 OC_VERSION="$(opencode --version)"
 if [[ "$OC_VERSION" =~ (^|[[:space:]])v?([12])\.[0-9]+\.[0-9]+ ]]; then OC_MAJOR="${BASH_REMATCH[2]}"
 else echo "ERROR: 无法识别或暂不支持的 OpenCode 版本: $OC_VERSION" >&2; exit 1; fi

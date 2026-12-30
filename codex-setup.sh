@@ -992,8 +992,107 @@ install_plugin() {
   codex plugin add "$id" || return 1
 }
 
+sync_codex_reviewers() {
+  local _reviewer_ts _role _reviewer _agent _reviewer_url _local_tpl
+  _reviewer_ts="$(date +%Y%m%d%H%M%S)"
+  for _role in consolidation-reviewer verification-reviewer unslop-reviewer; do
+    _reviewer="$(mktemp)"
+    _agent="$CFG/agents/$_role.toml"
+    _local_tpl="${SOURCE_ROOT:+$SOURCE_ROOT/templates/codex/agents/$_role.toml}"
+    case "$_role" in
+      consolidation-reviewer) _reviewer_url="$RAW/codex/agents/consolidation-reviewer.toml" ;;
+      verification-reviewer) _reviewer_url="$RAW/codex/agents/verification-reviewer.toml" ;;
+      unslop-reviewer) _reviewer_url="$RAW/codex/agents/unslop-reviewer.toml" ;;
+    esac
+    if { [ -n "$_local_tpl" ] && [ -f "$_local_tpl" ] && cp "$_local_tpl" "$_reviewer" \
+         || { [ -n "${RAW:-}" ] && curl -fsSL --connect-timeout 8 -m 60 -o "$_reviewer" "$_reviewer_url"; }; } &&
+         python3 -c 'import sys,tomllib;tomllib.load(open(sys.argv[1],"rb"))' "$(npath "$_reviewer")"; then
+      if [ -f "$_agent" ] && cmp -s "$_reviewer" "$_agent"; then
+        echo "unchanged: $_agent"
+      else
+        mkdir -p "$CFG/agents"
+        [ ! -f "$_agent" ] || cp -p "$_agent" "$_agent.bak-$_reviewer_ts"
+        mv "$_reviewer" "$(rpath "$_agent")"; echo "wrote: $_agent"
+      fi
+    else warn "审查代理 $_role 下载或解析失败，未修改原配置"; fi
+    rm -f "$_reviewer"
+  done
+}
+
 echo "== Codex 插件配置(best effort) =="
 [ "$IS_WIN" = 1 ] && echo "提示: Codex 原生 Windows 仍是 experimental(官方推荐 WSL);本脚本按 best effort 配置。"
+if [ "${AGENT_SKILLS_HOST_ONLY:-0}" = 1 ] && ! command -v codex >/dev/null 2>&1; then
+  preferences_init
+  _no_cfg="${AGENT_SKILLS_NO_CONFIG_WRITE:-0}"
+  if [ "$(preference_get CODEX_WRITE_CFG || true)" = 0 ]; then _no_cfg=1; fi
+  _do_tail="${AGENTS_TAIL:-1}"
+  if [ "$_do_tail" = 1 ]; then
+    if [ "$(preference_get CODEX_AGENTS_TAIL || true)" = 0 ]; then _do_tail=0
+    elif ! preference_get CODEX_AGENTS_TAIL >/dev/null && [ "$(preference_get SHARED_AGENTS_TAIL || true)" = 0 ]; then _do_tail=0
+    fi
+  fi
+  _do_rev=1
+  if [ "$(preference_get CODEX_REVIEWER || true)" = 0 ]; then _do_rev=0; fi
+  _do_cg=1
+  case ",$(preference_get CODEX_MODULES_KNOWN || true)," in
+    *,codegraph,*)
+      case ",$(preference_get CODEX_MODULES || true)," in
+        *,codegraph,*) ;;
+        *) _do_cg=0 ;;
+      esac ;;
+  esac
+  _cfg_note="纯配置已同步"
+  if [ "$_no_cfg" = 1 ]; then
+    _cfg_note="按配置跳过写入"
+  elif [ -z "${SOURCE_ROOT:-}" ]; then
+    warn '缺少 SOURCE_ROOT，跳过 Codex 纯配置文件同步'
+    _cfg_note="缺少源码树，未同步纯配置"
+  elif ! PLAN_PYTHON_UV=0 resolve_python3; then
+    echo '提示: 缺少可用 Python 3，跳过 Codex 纯配置文件同步'
+    _cfg_note="缺少 Python 3，未同步纯配置"
+  else
+    _toml_ready=0
+    if python3 -c 'import tomllib' 2>/dev/null; then
+      _toml_ready=1
+    else
+      _uv_py=""
+      if command -v uv >/dev/null 2>&1; then
+        _uv_py="$(uv python find '>=3.11' 2>/dev/null | tr -d '\r' || true)"
+      elif [ -x "$HOME/.local/bin/uv$BIN_EXT" ]; then
+        _uv_py="$("$HOME/.local/bin/uv$BIN_EXT" python find '>=3.11' 2>/dev/null | tr -d '\r' || true)"
+      fi
+      if [ -n "$_uv_py" ]; then
+        if [ "$IS_WIN" = 1 ] && command -v cygpath >/dev/null 2>&1; then _uv_py="$(cygpath -u "$_uv_py")"; fi
+        if "$_uv_py" -c 'import tomllib' 2>/dev/null; then
+          UV_PY="$_uv_py"; export UV_PY; python3() { "$UV_PY" "$@"; }; export -f python3
+          _toml_ready=1
+        fi
+      fi
+    fi
+    _mt="$SOURCE_ROOT/scripts/migrate-agents-tail.py"
+    if [ -f "$_mt" ]; then
+      if [ "$_do_tail" = 1 ]; then
+        CODEX_HOME="$(npath "$CFG")" python3 "$(npath "$_mt")" --sync-host codex || warn 'Codex 用户级规则块写入失败'
+      fi
+      if [ "$_toml_ready" = 1 ]; then
+        CODEX_HOME="$(npath "$CFG")" python3 "$(npath "$_mt")" --retire-context-mode codex || warn 'Codex Context Mode 退役失败'
+        CODEX_HOME="$(npath "$CFG")" AGENT_SKILLS_INCLUDE_CODEGRAPH="$_do_cg" python3 "$(npath "$_mt")" --base-mcp codex || warn 'Codex 基础 MCP 写入失败'
+      else
+        echo '提示: 当前 Python 低于 3.11（缺少 tomllib），跳过 Codex config.toml 与审查代理同步'
+        _cfg_note="仅同步规则块（缺 Python 3.11+，跳过 TOML 配置）"
+      fi
+    else
+      warn '源码树缺 scripts/migrate-agents-tail.py，无法同步 Codex 规则块与基础 MCP'
+      _cfg_note="源码树不完整，未同步规则块与基础 MCP"
+    fi
+    if [ "$_do_rev" = 1 ] && [ "$_toml_ready" = 1 ]; then
+      sync_codex_reviewers
+    fi
+  fi
+  echo "SKIP: Codex 原生插件与 hooks（未检测到 codex CLI；${_cfg_note}，安装 codex 后重跑 setup 可补齐）"
+  [ "$errors" = 0 ] || exit 1
+  exit 0
+fi
 for cmd in curl git codex; do
   command -v "$cmd" >/dev/null || { echo "ERROR: 缺少 $cmd,请先安装后重跑" >&2; exit 1; }
 done
@@ -1202,27 +1301,7 @@ m = re.search(r'(\d+)\.(\d+)\.(\d+)', sys.argv[1])
 sys.exit(not m or tuple(map(int, m.groups())) < (0, 158, 0))
 PY_REVIEWER_VERSION
   then
-    _reviewer_ts="$(date +%Y%m%d%H%M%S)"
-    for _role in consolidation-reviewer verification-reviewer unslop-reviewer; do
-      _reviewer="$(mktemp)"
-      _agent="$CFG/agents/$_role.toml"
-      case "$_role" in
-        consolidation-reviewer) _reviewer_url="$RAW/codex/agents/consolidation-reviewer.toml" ;;
-        verification-reviewer) _reviewer_url="$RAW/codex/agents/verification-reviewer.toml" ;;
-        unslop-reviewer) _reviewer_url="$RAW/codex/agents/unslop-reviewer.toml" ;;
-      esac
-      if curl -fsSL --connect-timeout 8 -m 60 -o "$_reviewer" "$_reviewer_url" &&
-           python3 -c 'import sys,tomllib;tomllib.load(open(sys.argv[1],"rb"))' "$_reviewer"; then
-        if [ -f "$_agent" ] && cmp -s "$_reviewer" "$_agent"; then
-          echo "unchanged: $_agent"
-        else
-          mkdir -p "$CFG/agents"
-          [ ! -f "$_agent" ] || cp -p "$_agent" "$_agent.bak-$_reviewer_ts"
-          mv "$_reviewer" "$(rpath "$_agent")"; echo "wrote: $_agent"
-        fi
-      else warn "审查代理 $_role 下载或解析失败，未修改原配置"; fi
-      rm -f "$_reviewer"
-    done
+    sync_codex_reviewers
   else warn '审查代理接入要求已验证的 Codex >=0.158.0；未自动升级宿主'; fi
 fi
 if [ "${AGENT_SKILLS_HOST_ONLY:-0}" = 1 ]; then
@@ -1230,7 +1309,7 @@ if [ "${AGENT_SKILLS_HOST_ONLY:-0}" = 1 ]; then
   if [ "$PLAN_AGENTS_TAIL" = 1 ]; then
     _mt="$SOURCE_ROOT/scripts/migrate-agents-tail.py"
     if [ -f "$_mt" ]; then
-      CODEX_HOME="$CFG" python3 "$_mt" --sync-host codex \
+      CODEX_HOME="$(npath "$CFG")" python3 "$(npath "$_mt")" --sync-host codex \
         || warn 'Codex 用户级规则块写入失败，项目与全局 AGENTS 均未改动'
     else
       warn '源码树缺 scripts/migrate-agents-tail.py，无法写入用户级规则块；项目与全局 AGENTS 均未改动'

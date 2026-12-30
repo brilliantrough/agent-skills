@@ -904,7 +904,7 @@ def check_retired_mcp():
         toml = '# preserve this comment\n[mcp_servers.custom]\ncommand = "kept"\n'
 
         codex_step = next(block for block in (ROOT / "codex-setup.sh").read_text().split("\n\n")
-                          if "--retire-context-mode codex" in block)
+                          if "PLAN_WRITE_CFG" in block and "--retire-context-mode codex" in block)
 
         def run(host, **extra):
             cmd = [sys.executable, ROOT / "scripts/migrate-agents-tail.py", "--retire-context-mode", host]
@@ -941,6 +941,13 @@ def check_retired_mcp():
         claude.write_text('{"mcpServers":{"context_mode":{"command":"custom"}}}')
         assert run("claude").returncode == 0 and json.loads(claude.read_text())["mcpServers"]["context_mode"] == {"command": "custom"}
         print("Codex、Claude、agy 退役：未选宿主、自装服务与 T3 独立配置保留，重跑幂等")
+
+
+def path_without(*cmds):
+    return os.pathsep.join(
+        p for p in os.environ["PATH"].split(os.pathsep)
+        if not any((pathlib.Path(p) / c).is_file() for c in cmds)
+    )
 
 
 def check_ponytail_hosts_install():
@@ -1013,34 +1020,373 @@ esac
         bad = subprocess.run(["bash", module], env=env | {"AGENT_SKILLS_SELECTED_HOSTS": "antigravity"},
                              capture_output=True, text=True, check=False)
         assert bad.returncode != 0 and log.read_text().splitlines() == ["agy plugin list --json"]
-    print("Ponytail 宿主模块：Claude/agy 安装、重复运行与宿主选择均通过")
+        # 缺失某个 CLI 时优雅 SKIP 而不阻断其余宿主；某个已装 CLI 报真实错误时隔离并继续其余宿主。
+        (state / "agy.json").unlink()
+        (state / "claude.json").write_text("{bad-json")
+        log.unlink()
+        isolated = subprocess.run(["bash", module], env=env | {"AGENT_SKILLS_SELECTED_HOSTS": "claude,antigravity"},
+                                  capture_output=True, text=True, check=False)
+        assert isolated.returncode != 0, "已装 CLI 损坏时不得报成功"
+        assert "agy plugin install https://github.com/DietrichGebert/ponytail" in log.read_text().splitlines()
+
+        no_claude_bin = home / "bin-no-claude"
+        no_claude_bin.mkdir()
+        shutil.copy2(agy, no_claude_bin / "agy")
+        (state / "agy.json").unlink()
+        log.unlink()
+        # 隔离 PATH：确保不命中系统里的 claude，仅保留基础系统工具与 agy
+        safe_path = path_without("claude")
+        skip_claude = subprocess.run(
+            ["bash", module],
+            env=env | {"PATH": f"{no_claude_bin}:{safe_path}", "AGENT_SKILLS_SELECTED_HOSTS": "claude,antigravity"},
+            capture_output=True, text=True, check=False,
+        )
+        assert skip_claude.returncode == 0, skip_claude.stdout + skip_claude.stderr
+        assert "SKIP: Claude Code Ponytail" in skip_claude.stdout
+        assert "agy plugin install https://github.com/DietrichGebert/ponytail" in log.read_text().splitlines()
+
+        safe_both = path_without("claude", "agy")
+        skip_both = subprocess.run(
+            ["bash", module],
+            env=env | {"PATH": safe_both, "AGENT_SKILLS_SELECTED_HOSTS": "claude,antigravity"},
+            capture_output=True, text=True, check=False,
+        )
+        assert skip_both.returncode == 0, skip_both.stdout + skip_both.stderr
+        assert "SKIP: Claude Code Ponytail" in skip_both.stdout and "SKIP: agy Ponytail" in skip_both.stdout
+    print("Ponytail 宿主模块：Claude/agy 安装、缺 CLI 跳过、单宿主故障隔离与重复运行均通过")
 
 
 def check_codex_codegraph_exact_name():
-    text = (ROOT / "modules/codegraph/setup.sh").read_text(encoding="utf-8")
-    match = re.search(r'  codex\)\n(.*?)\n    ;;', text, re.S)
-    assert match is not None
+    import tomllib
     with tempfile.TemporaryDirectory(prefix="setup-codex-codegraph-") as d:
         tmp = pathlib.Path(d)
-        log = tmp / "add.log"
-        script = f'''
-cg=/tmp/codegraph
-native() {{ printf '%s' "$1"; }}
-codex() {{
-  if [ "$1 $2" = "mcp list" ]; then printf '%s\\n' "$LIST_OUT"; return 0; fi
-  if [ "$1 $2" = "mcp add" ]; then printf '%s\\n' "$3" >> "$ADD_LOG"; return 0; fi
-  return 1
-}}
-{match.group(1)}
-'''
-        env = os.environ.copy() | {"ADD_LOG": str(log), "LIST_OUT": "codegraph-extra: remote"}
-        subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True)
-        assert log.read_text().splitlines() == ["codegraph"]
-        log.unlink()
-        env["LIST_OUT"] = "codegraph: remote"
-        subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True)
-        assert not log.exists(), "已有完整 codegraph 名称时不应重复注册"
-    print("Codex CodeGraph：仅完整名称视为已登记，相似名称不误判")
+        home = tmp / "home"
+        bindir = tmp / "bin"
+        home.mkdir(); bindir.mkdir()
+        cg = bindir / "codegraph"
+        cg.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        cg.chmod(0o755)
+        cfg = home / ".codex/config.toml"
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text('# keep comment\n[mcp_servers.codegraph-extra]\ncommand = "other"\n', encoding="utf-8")
+        safe_path = path_without("codex")
+        env = agents_env(home, PATH=f"{bindir}:{safe_path}", MCPHUB_HOST="", AGENT_SKILLS_NO_CONFIG_WRITE="0")
+        first = subprocess.run(
+            ["bash", str(ROOT / "modules/codegraph/setup.sh"), "--host", "codex"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        assert first.returncode == 0, first.stdout + first.stderr
+        parsed = tomllib.loads(cfg.read_text(encoding="utf-8"))
+        assert "codegraph-extra" in parsed["mcp_servers"] and parsed["mcp_servers"]["codegraph"]["args"] == ["serve", "--mcp"]
+        assert "# keep comment" in cfg.read_text(encoding="utf-8")
+        # 已有完整 codegraph 条目时原样保留、不重复写入
+        cfg.write_text('[mcp_servers.codegraph]\ncommand = "custom-cg"\n', encoding="utf-8")
+        before = cfg.read_bytes()
+        second = subprocess.run(
+            ["bash", str(ROOT / "modules/codegraph/setup.sh"), "--host", "codex"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        assert second.returncode == 0 and cfg.read_bytes() == before
+        # 系统 Python 缺 tomllib 时：有 uv 3.11+ 自动回退；否则报清晰 Python 3.11+ 错误
+        py310_bin = tmp / "py310-bin"
+        py310_bin.mkdir()
+        (py310_bin / "python3").write_text(
+            "#!/bin/sh\n"
+            "if [ \"${1:-}\" = -c ] && printf '%s' \"${2:-}\" | grep -q 'import tomllib'; then exit 1; fi\n"
+            f"exec {shlex.quote(sys.executable)} \"$@\"\n",
+            encoding="utf-8",
+        )
+        (py310_bin / "python3").chmod(0o755)
+        uv_bin = tmp / "uv-bin"
+        uv_bin.mkdir()
+        (uv_bin / "uv").write_text(
+            "#!/bin/sh\n"
+            f"if [ \"$1 $2\" = 'python find' ]; then printf '%s\\n' {shlex.quote(sys.executable)}; exit 0; fi\n"
+            "exit 1\n",
+            encoding="utf-8",
+        )
+        (uv_bin / "uv").chmod(0o755)
+        cfg.unlink()
+        uv_ok = subprocess.run(
+            ["bash", str(ROOT / "modules/codegraph/setup.sh"), "--host", "codex"],
+            env=agents_env(home, PATH=f"{bindir}:{py310_bin}:{uv_bin}:{safe_path}", MCPHUB_HOST="", AGENT_SKILLS_NO_CONFIG_WRITE="0"),
+            capture_output=True, text=True, check=False,
+        )
+        assert uv_ok.returncode == 0 and "codegraph" in tomllib.loads(cfg.read_text())["mcp_servers"], uv_ok.stdout + uv_ok.stderr
+        cfg.unlink()
+        no_toml = subprocess.run(
+            ["bash", str(ROOT / "modules/codegraph/setup.sh"), "--host", "codex"],
+            env=agents_env(home, PATH=f"{bindir}:{py310_bin}:{path_without('codex', 'uv')}", MCPHUB_HOST="", AGENT_SKILLS_NO_CONFIG_WRITE="0"),
+            capture_output=True, text=True, check=False,
+        )
+        assert no_toml.returncode != 0 and "Python 3.11+" in no_toml.stderr, no_toml.stdout + no_toml.stderr
+    print("Codex CodeGraph：无 codex CLI 直接写 TOML，仅完整名称视为已登记，相似名称不误判")
+
+
+def check_runtime_mcp_and_cli_skip():
+    import tomllib
+    script = ROOT / "scripts/migrate-agents-tail.py"
+    with tempfile.TemporaryDirectory(prefix="setup-runtime-mcp-") as d:
+        tmp = pathlib.Path(d)
+        home = tmp / "home"
+        home.mkdir()
+        fake_node = tmp / "node"
+        fake_node.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        fake_node.chmod(0o755)
+        fake_stdio = tmp / "stdio.mjs"
+        fake_stdio.write_text("// stub\n", encoding="utf-8")
+        other_stdio = tmp / "other-stdio.mjs"
+        other_stdio.write_text("// conflict\n", encoding="utf-8")
+        env = agents_env(home, AGENT_RUNTIME_NODE=str(fake_node), AGENT_RUNTIME_STDIO=str(fake_stdio),
+                         AGENT_SKILLS_NO_CONFIG_WRITE="0")
+
+        def reg(host, **extra):
+            return subprocess.run([sys.executable, str(script), "--runtime-mcp", host],
+                                  env=env | extra, capture_output=True, text=True, check=False)
+
+        for host in ("codex", "claude", "antigravity"):
+            r = reg(host)
+            assert r.returncode == 0, f"{host}: {r.stdout}{r.stderr}"
+        assert tomllib.loads((home / ".codex/config.toml").read_text())["mcp_servers"]["agent_runtime"] == {
+            "command": str(fake_node), "args": [str(fake_stdio), "codex"],
+        }
+        assert json.loads((home / ".claude.json").read_text())["mcpServers"]["agent_runtime"] == {
+            "type": "stdio", "command": str(fake_node), "args": [str(fake_stdio), "claude"],
+        }
+        agy_entry = json.loads((home / ".gemini/config/mcp_config.json").read_text())["mcpServers"]["agent_runtime"]
+        assert agy_entry["args"] == [str(fake_stdio), "antigravity"]
+        assert agy_entry["tools"]["runtime_wait"] == {"background": "always", "eager": True}
+        # 兼容旧 claude mcp add 留下的空 env:{}，视作 unchanged 而非冲突
+        (home / ".claude.json").write_text(json.dumps({"mcpServers": {"agent_runtime": {
+            "type": "stdio", "command": str(fake_node), "args": [str(fake_stdio), "claude"], "env": {},
+        }}}))
+        legacy_ok = reg("claude")
+        assert legacy_ok.returncode == 0 and "unchanged: claude agent_runtime" in legacy_ok.stdout
+        # args[0] 经符号链接指向同一 stdio.mjs 时视作 unchanged 而非冲突
+        link_stdio = tmp / "stdio-link.mjs"
+        try:
+            link_stdio.symlink_to(fake_stdio)
+            same_link = reg("claude", AGENT_RUNTIME_STDIO=str(link_stdio))
+            assert same_link.returncode == 0 and "unchanged: claude agent_runtime" in same_link.stdout, same_link.stdout + same_link.stderr
+        except OSError:
+            pass
+        # T3 非链接拷贝路径（Windows 等）：已有 agent_runtime 时二次同步基础 MCP 不得误判为独立配置
+        t3_copy = home / ".t3/userdata/providers/antigravity/prof-copy/config/mcp_config.json"
+        t3_copy.parent.mkdir(parents=True)
+        t3_copy.write_text(json.dumps({"mcpServers": {
+            "web": {"url": "https://old.example.test/mcp/web"},
+            "agent_runtime": agy_entry,
+        }}), encoding="utf-8")
+        agy_file = home / ".gemini/config/mcp_config.json"
+        agy_data = json.loads(agy_file.read_text(encoding="utf-8"))
+        agy_data["mcpServers"]["web"] = {"url": "https://new.example.test/mcp/web"}
+        agy_file.write_text(json.dumps(agy_data, indent=2) + "\n", encoding="utf-8")
+        resync_t3 = reg("antigravity")
+        assert resync_t3.returncode == 0 and "保留 T3 独立 MCP 配置" not in resync_t3.stderr, resync_t3.stdout + resync_t3.stderr
+        assert json.loads(t3_copy.read_text(encoding="utf-8"))["mcpServers"]["web"]["url"] == "https://new.example.test/mcp/web"
+        # 同名异源冲突必须拒写且保留原配置
+        saved_claude = (home / ".claude.json").read_bytes()
+        conflict = reg("claude", AGENT_RUNTIME_STDIO=str(other_stdio))
+        assert conflict.returncode != 0 and (home / ".claude.json").read_bytes() == saved_claude
+
+        # 端到端隔离：agent-runtime/setup.sh 在无 codex/claude/agy 的环境下完成三端配置写入；
+        # claude 冲突时不阻断 codex 与 antigravity。
+        safe_path = path_without("codex", "claude", "agy", "opencode")
+        py310_bin = tmp / "py310-bin"
+        py310_bin.mkdir()
+        py310_stub = py310_bin / "python3"
+        py310_stub.write_text(
+            "#!/bin/sh\n"
+            "if [ \"${1:-}\" = -c ] && printf '%s' \"${2:-}\" | grep -q 'import tomllib'; then exit 1; fi\n"
+            f"exec {shlex.quote(sys.executable)} \"$@\"\n",
+            encoding="utf-8",
+        )
+        py310_stub.chmod(0o755)
+        rt_node = shutil.which("node")
+        rt_deps = ROOT / "agent-runtime/node_modules"
+        if rt_node and rt_deps.is_dir():
+            rt_home = tmp / "rt-home"
+            rt_data = rt_home / ".local/share"
+            rt_dest = rt_data / "agent-skills/agent-runtime"
+            (rt_dest / "lib").mkdir(parents=True)
+            (rt_dest / "gpu-watch").mkdir()
+            (rt_dest / "image-gen").mkdir()
+            for f in (ROOT / "agent-runtime").glob("*.mjs"):
+                shutil.copy2(f, rt_dest / "lib" / f.name)
+            for f in ("package.json", "package-lock.json"):
+                shutil.copy2(ROOT / "agent-runtime" / f, rt_dest / "lib" / f)
+            shutil.copy2(ROOT / "gpu-watch/core.mjs", rt_dest / "gpu-watch/core.mjs")
+            shutil.copy2(ROOT / "image-gen/core.mjs", rt_dest / "image-gen/core.mjs")
+            (rt_dest / "lib/node_modules").symlink_to(rt_deps)
+            rt_bin = tmp / "rt-bin"
+            rt_bin.mkdir()
+            (rt_bin / "node").symlink_to(rt_node)
+            rt_env = agents_env(
+                rt_home, PATH=f"{rt_bin}:{safe_path}", XDG_DATA_HOME=str(rt_data),
+                AGENT_SKILLS_SELECTED_HOSTS="codex,claude,antigravity",
+                AGENT_SKILLS_NO_CONFIG_WRITE="0",
+            )
+            e2e = subprocess.run(
+                ["bash", str(ROOT / "modules/agent-runtime/setup.sh"), "--host", "common"],
+                env=rt_env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+            )
+            assert e2e.returncode == 0, e2e.stdout + e2e.stderr
+            assert "agent_runtime" in tomllib.loads((rt_home / ".codex/config.toml").read_text())["mcp_servers"]
+            assert "agent_runtime" in json.loads((rt_home / ".claude.json").read_text())["mcpServers"]
+            assert "agent_runtime" in json.loads((rt_home / ".gemini/config/mcp_config.json").read_text())["mcpServers"]
+            # claude 存在同名异源冲突时：保留 claude 原配置并报错，但 codex 与 antigravity 照常完成写入
+            (rt_home / ".codex/config.toml").unlink()
+            (rt_home / ".gemini/config/mcp_config.json").unlink()
+            conflict_cfg = json.dumps({"mcpServers": {"agent_runtime": {"command": "/foreign/node", "args": ["other"]}}})
+            (rt_home / ".claude.json").write_text(conflict_cfg, encoding="utf-8")
+            e2e_iso = subprocess.run(
+                ["bash", str(ROOT / "modules/agent-runtime/setup.sh"), "--host", "common"],
+                env=rt_env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+            )
+            assert e2e_iso.returncode != 0, "claude 冲突时不得报成功"
+            assert (rt_home / ".claude.json").read_text(encoding="utf-8") == conflict_cfg
+            assert "agent_runtime" in tomllib.loads((rt_home / ".codex/config.toml").read_text())["mcp_servers"]
+            assert "agent_runtime" in json.loads((rt_home / ".gemini/config/mcp_config.json").read_text())["mcpServers"]
+            # 仅选无需写 MCP 的宿主（如 opencode,pi）时，不依赖 Python 3 也能直接成功退出
+            no_py_bin = tmp / "no-py-bin"
+            no_py_bin.mkdir()
+            for py_name in ("python3", "python", "py"):
+                stub = no_py_bin / py_name
+                stub.write_text("#!/bin/sh\nexit 127\n", encoding="utf-8")
+                stub.chmod(0o755)
+            e2e_no_mcp = subprocess.run(
+                ["bash", str(ROOT / "modules/agent-runtime/setup.sh"), "--host", "common"],
+                env=rt_env | {"PATH": f"{no_py_bin}:{rt_bin}:{safe_path}", "AGENT_SKILLS_SELECTED_HOSTS": "opencode,pi"},
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+            )
+            assert e2e_no_mcp.returncode == 0, e2e_no_mcp.stdout + e2e_no_mcp.stderr
+            # 系统 Python 低于 3.11（缺 tomllib）时：agent-runtime 若有 uv 3.11+ 自动回退；否则仅 codex 报清晰错误且不阻断 claude/antigravity
+            uv_bin = tmp / "uv-bin"
+            uv_bin.mkdir()
+            uv_stub = uv_bin / "uv"
+            uv_stub.write_text(
+                "#!/bin/sh\n"
+                f"if [ \"$1 $2\" = 'python find' ]; then printf '%s\\n' {shlex.quote(sys.executable)}; exit 0; fi\n"
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            uv_stub.chmod(0o755)
+            (rt_home / ".codex/config.toml").unlink()
+            (rt_home / ".claude.json").unlink()
+            (rt_home / ".gemini/config/mcp_config.json").unlink()
+            e2e_uv_fallback = subprocess.run(
+                ["bash", str(ROOT / "modules/agent-runtime/setup.sh"), "--host", "common"],
+                env=rt_env | {"PATH": f"{py310_bin}:{uv_bin}:{rt_bin}:{safe_path}"},
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+            )
+            assert e2e_uv_fallback.returncode == 0, e2e_uv_fallback.stdout + e2e_uv_fallback.stderr
+            assert "agent_runtime" in tomllib.loads((rt_home / ".codex/config.toml").read_text())["mcp_servers"]
+            (rt_home / ".codex/config.toml").unlink()
+            (rt_home / ".claude.json").unlink()
+            (rt_home / ".gemini/config/mcp_config.json").unlink()
+            safe_no_uv = path_without("codex", "claude", "agy", "opencode", "uv")
+            e2e_no_toml = subprocess.run(
+                ["bash", str(ROOT / "modules/agent-runtime/setup.sh"), "--host", "common"],
+                env=rt_env | {"PATH": f"{py310_bin}:{rt_bin}:{safe_no_uv}"},
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+            )
+            assert e2e_no_toml.returncode != 0 and "Python 3.11+" in e2e_no_toml.stderr, e2e_no_toml.stdout + e2e_no_toml.stderr
+            assert "agent_runtime" in json.loads((rt_home / ".claude.json").read_text())["mcpServers"]
+            assert "agent_runtime" in json.loads((rt_home / ".gemini/config/mcp_config.json").read_text())["mcpServers"]
+        # host-only 模式下缺失 codex CLI：同步规则块、审查代理 TOML 与已装 codegraph MCP，重跑幂等并尊重本机偏好
+        cg_bin = tmp / "cg-bin"
+        cg_bin.mkdir()
+        (cg_bin / "codegraph").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (cg_bin / "codegraph").chmod(0o755)
+        codex_home = tmp / "codex-home"
+        codex_home.mkdir()
+        codex_env = agents_env(codex_home, PATH=f"{cg_bin}:{safe_path}", SOURCE_ROOT=str(ROOT),
+                               AGENT_SKILLS_HOST_ONLY="1", MCPHUB_HOST="")
+        codex_skip = subprocess.run(
+            ["bash", str(ROOT / "codex-setup.sh"), "-y"],
+            env=codex_env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        )
+        assert codex_skip.returncode == 0, codex_skip.stdout + codex_skip.stderr
+        assert "SKIP: Codex" in codex_skip.stdout and (codex_home / ".codex/AGENTS.md").is_file()
+        assert "codegraph" in tomllib.loads((codex_home / ".codex/config.toml").read_text())["mcp_servers"]
+        for role in ("consolidation-reviewer", "verification-reviewer", "unslop-reviewer"):
+            assert (codex_home / f".codex/agents/{role}.toml").is_file(), f"缺 {role}.toml"
+        # 尊重本机偏好：CODEX_WRITE_CFG=0 时不得写入任何 Codex 配置；CODEX_AGENTS_TAIL=0 / CODEX_REVIEWER=0 精准跳过对应项
+        pref_home = tmp / "codex-pref-home"
+        pref_home.mkdir()
+        pref_file = pref_home / "prefs.conf"
+        pref_file.write_text("CODEX_WRITE_CFG=0\n", encoding="utf-8")
+        codex_no_write = subprocess.run(
+            ["bash", str(ROOT / "codex-setup.sh"), "-y"],
+            env=agents_env(pref_home, PATH=f"{cg_bin}:{safe_path}", SOURCE_ROOT=str(ROOT),
+                           AGENT_SKILLS_HOST_ONLY="1", AGENT_SKILLS_PREFERENCES=str(pref_file), MCPHUB_HOST=""),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        )
+        assert codex_no_write.returncode == 0 and not (pref_home / ".codex").exists(), codex_no_write.stdout + codex_no_write.stderr
+        pref_file.write_text("CODEX_AGENTS_TAIL=0\nCODEX_REVIEWER=0\nCODEX_MODULES_KNOWN=codegraph\nCODEX_MODULES=\n", encoding="utf-8")
+        codex_partial = subprocess.run(
+            ["bash", str(ROOT / "codex-setup.sh"), "-y"],
+            env=agents_env(pref_home, PATH=f"{cg_bin}:{safe_path}", SOURCE_ROOT=str(ROOT),
+                           AGENT_SKILLS_HOST_ONLY="1", AGENT_SKILLS_PREFERENCES=str(pref_file), MCPHUB_HOST=""),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        )
+        assert codex_partial.returncode == 0, codex_partial.stdout + codex_partial.stderr
+        assert not (pref_home / ".codex/AGENTS.md").exists() and not (pref_home / ".codex/agents").exists()
+        assert not (pref_home / ".codex/config.toml").exists()
+        # 缺 tomllib（Python < 3.11）且无 uv 时：降级仅同步 AGENTS.md，给出清晰提示且不虚报完成 TOML 同步
+        no_toml_home = tmp / "codex-notoml-home"
+        no_toml_home.mkdir()
+        codex_notoml = subprocess.run(
+            ["bash", str(ROOT / "codex-setup.sh"), "-y"],
+            env=agents_env(no_toml_home, PATH=f"{py310_bin}:{path_without('codex', 'uv')}",
+                           SOURCE_ROOT=str(ROOT), AGENT_SKILLS_HOST_ONLY="1", MCPHUB_HOST=""),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        )
+        assert codex_notoml.returncode == 0 and (no_toml_home / ".codex/AGENTS.md").is_file(), codex_notoml.stdout + codex_notoml.stderr
+        assert "缺少 tomllib" in codex_notoml.stdout and not (no_toml_home / ".codex/agents").exists()
+        # Windows Git Bash 缺 codex CLI 时，CODEX_HOME 与脚本路径必须经 npath 转为宿主路径再传给原生 Python
+        win_bin = tmp / "win-bin"
+        win_bin.mkdir()
+        win_log = tmp / "win-py.log"
+        (win_bin / "uname").write_text("#!/bin/sh\necho MINGW64_NT-10.0\n", encoding="utf-8")
+        (win_bin / "cygpath").write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = -u ]; then printf '%s\\n' \"${2#C:}\"; else printf 'C:%s\\n' \"$2\"; fi\n",
+            encoding="utf-8",
+        )
+        (win_bin / "python3").write_text(
+            "#!/bin/sh\n"
+            "if [ \"${1:-}\" = -c ]; then\n"
+            "  case \"${2:-}\" in *resolve*) printf '%s\\n' \"$3\" ;; esac\n"
+            "  exit 0\n"
+            "fi\n"
+            "printf '%s|%s\\n' \"$CODEX_HOME\" \"$1\" >> \"$WIN_PY_LOG\"\n",
+            encoding="utf-8",
+        )
+        for item in win_bin.iterdir():
+            item.chmod(0o755)
+        win_skip = subprocess.run(
+            ["bash", str(ROOT / "codex-setup.sh"), "-y"],
+            env=agents_env(home, PATH=f"{win_bin}:{safe_path}", SOURCE_ROOT=str(ROOT),
+                           AGENT_SKILLS_HOST_ONLY="1", WIN_PY_LOG=str(win_log)),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        )
+        assert win_skip.returncode == 0, win_skip.stdout + win_skip.stderr
+        win_lines = win_log.read_text(encoding="utf-8").splitlines()
+        assert len(win_lines) == 3 and all(line.startswith("C:") and "|C:" in line for line in win_lines), win_lines
+        oc_skip = subprocess.run(
+            ["bash", str(ROOT / "opencode-setup.sh"), "-y"],
+            env=agents_env(home, PATH=safe_path, SOURCE_ROOT=str(ROOT), AGENT_SKILLS_HOST_ONLY="1"),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        )
+        assert oc_skip.returncode == 0 and "SKIP: OpenCode" in oc_skip.stdout, oc_skip.stdout + oc_skip.stderr
+        oc_solo = subprocess.run(
+            ["bash", str(ROOT / "opencode-setup.sh"), "-y"],
+            env=agents_env(home, PATH=safe_path, SOURCE_ROOT=str(ROOT)),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        )
+        assert oc_solo.returncode != 0
+    print("共享调度 MCP 与缺 CLI 跳过：三端直写配置、旧 Claude env 兼容、冲突保护及 host-only 跳过均通过")
 
 
 def check_opencode_compaction_plan():
@@ -2270,7 +2616,8 @@ def check_unified_update():
         assert pref.read_bytes() == before_pref and log.read_bytes() == before_log, '名单未保存时不得执行更新'
         assert '未保存' in failed.stderr
         link_stub.unlink()
-        assert run('-y', FAIL_HOST='opencode').returncode == 23 and log.read_text().splitlines()[-1] == 'opencode:1:0:-y'
+        fail_single = run('-y', FAIL_HOST='opencode')
+        assert fail_single.returncode == 23 and 'opencode:1:0:-y' in log.read_text().splitlines()
         # worker 本就没在跑时，绝不顺手启一个常驻进程
         assert not [line for line in log.read_text().splitlines() if line.startswith('npx ')]
         # 装前在跑时由统一入口收口一次，而不是每个宿主各自重启互相打断
@@ -2280,10 +2627,12 @@ def check_unified_update():
         assert run("--hosts", "opencode,pi", "-y", ALIVE_FLAG=str(flag)).returncode == 0
         restarts = [line for line in log.read_text().splitlines() if line.startswith('npx ')]
         assert restarts == ['npx -y claude-mem@latest restart'], restarts
-        # 宿主中途失败也必须把 worker 恢复回来（EXIT trap），而不是留下一个停掉的记忆后端
+        # 单宿主失败不得阻断其余宿主与公共模块，同时仍传播失败退出码并恢复 worker
         log.unlink(); flag.touch()
-        assert run("--hosts", "opencode,pi", "-y", ALIVE_FLAG=str(flag), FAIL_HOST="pi").returncode == 23
-        restarts = [line for line in log.read_text().splitlines() if line.startswith('npx ')]
+        assert run("--hosts", "opencode,pi", "-y", ALIVE_FLAG=str(flag), FAIL_HOST="opencode").returncode == 23
+        lines_after_fail = log.read_text().splitlines()
+        assert "pi:1:0:-y" in lines_after_fail and "module:opencode,pi" in lines_after_fail, lines_after_fail
+        restarts = [line for line in lines_after_fail if line.startswith('npx ')]
         assert restarts == ['npx -y claude-mem@latest restart'], restarts
         # --hosts all 选中本平台全部宿主（含 Claude 审查角色与 Antigravity 规则），重跑沿用 SHARED_HOSTS=all；Windows 自动跳过 dsh。
         log.unlink()
@@ -3346,6 +3695,7 @@ def main():
     check_base_mcp_routes()
     check_ponytail_hosts_install()
     check_codex_codegraph_exact_name()
+    check_runtime_mcp_and_cli_skip()
     check_external_skip_filter()
     check_opencode_compaction_plan()
     check_opencode_readonly_plans()

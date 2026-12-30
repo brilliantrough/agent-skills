@@ -5,8 +5,8 @@
 # hosts: pi,opencode,codex,dsh,claude,antigravity
 #
 # CLI 本体宿主无关；MCP 注册按宿主分开：opencode 写 opencode.json（配置根与 opencode-setup.sh 一致：
-# OPENCODE_CONFIG_DIR > XDG_CONFIG_HOME/opencode > ~/.config/opencode），codex 用 codex mcp add，
-# antigravity 经 migrate-agents-tail.py --antigravity-mcp 合并 ~/.gemini/config/mcp_config.json 并桥接 T3，
+# OPENCODE_CONFIG_DIR > XDG_CONFIG_HOME/opencode > ~/.config/opencode），codex/claude/antigravity 统一经
+# migrate-agents-tail.py --base-mcp 直接原子写配置文件（无需宿主 CLI 在 PATH 中），
 # Pi 的 mcp.json 由本仓模板提供条目，不需要在这里写。
 # 已有的 remote 或带 url 的 codegraph 条目属用户自定义，不自动改成 local：保留原文件并提示手工处理。
 # 卸载: npm uninstall -g @colbymchenry/codegraph（或删 ~/.local/bin/codegraph），再删对应 MCP 条目。
@@ -173,23 +173,31 @@ p.write_text(json.dumps(json_cfg, indent=2, ensure_ascii=False) + '\n', encoding
 print(f'updated: mcp.codegraph -> {p}')
 PY
     ;;
-  codex)
-    [ "${AGENT_SKILLS_NO_CONFIG_WRITE:-0}" != 1 ] || exit 0
-    listing="$(codex mcp list)" || { echo 'ERROR: 无法核对 Codex MCP 配置，未写入' >&2; exit 1; }
-    if grep -qE '^codegraph([[:space:]:]|$)' <<< "$listing"; then
-      echo "unchanged: codex MCP codegraph 已存在"
-      exit 0
-    fi
-    echo "== 注册 codex MCP =="
-    codex mcp add codegraph -- "$(native "$cg")" serve --mcp || { echo "WARN: CodeGraph MCP 注册失败" >&2; exit 1; }
-    ;;
-  claude|antigravity)
+  codex|claude|antigravity)
     if [ "${AGENT_SKILLS_NO_CONFIG_WRITE:-0}" = 1 ]; then
       echo "跳过: 本次计划未写入配置，不登记 codegraph MCP 条目（CLI 已就绪，可重跑 setup 或手工添加）"
       exit 0
     fi
     here="$(cd "$(dirname "$0")/../.." && pwd)"
-    python3 "$(native "$here/scripts/migrate-agents-tail.py")" --base-mcp "$HOST"
+    py_cmd="python3"
+    if [ "$HOST" = codex ] && ! python3 -c 'import tomllib' 2>/dev/null; then
+      uv_bin="$(command -v uv 2>/dev/null || true)"
+      [ -n "$uv_bin" ] || [ ! -x "$HOME/.local/bin/uv$BIN_EXT" ] || uv_bin="$HOME/.local/bin/uv$BIN_EXT"
+      uv_py=""
+      if [ -n "$uv_bin" ]; then
+        uv_py="$("$uv_bin" python find '>=3.11' 2>/dev/null | tr -d '\r' || true)"
+        if [ -n "$uv_py" ] && [ "$IS_WIN" = 1 ] && command -v cygpath >/dev/null 2>&1; then
+          uv_py="$(cygpath -u "$uv_py")"
+        fi
+      fi
+      if [ -n "$uv_py" ] && "$uv_py" -c 'import tomllib' 2>/dev/null; then
+        py_cmd="$uv_py"
+      else
+        echo 'ERROR: codex codegraph MCP 写入需要 Python 3.11+(tomllib)，请安装后重跑' >&2
+        exit 1
+      fi
+    fi
+    AGENT_SKILLS_INCLUDE_CODEGRAPH=1 "$py_cmd" "$(native "$here/scripts/migrate-agents-tail.py")" --base-mcp "$HOST"
     ;;
   cli|dsh) ;;
   *)

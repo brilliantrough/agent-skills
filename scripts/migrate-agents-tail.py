@@ -159,7 +159,7 @@ def antigravity_skills():
 
 
 PLACEHOLDER_RE = re.compile(r'<[A-Za-z][A-Za-z0-9 _-]*>')
-MANAGED_MCP_NAMES = ('web', 'codegraph', 'claude-mem')
+MANAGED_MCP_NAMES = ('web', 'codegraph', 'claude-mem', 'agent_runtime')
 
 
 def usable_str(value):
@@ -490,7 +490,55 @@ def retire_context_mode(host):
         print('已退役共享 Context Mode MCP，备份：', backup)
 
 
-def codex_mcp(path, raw, additions):
+def same_path(a, b):
+    if not isinstance(a, str) or not isinstance(b, str) or not a or not b:
+        return False
+    if a == b:
+        return True
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return False
+
+
+def runtime_mcp_entry(host, env):
+    runtime = env.get('AGENT_RUNTIME_STDIO')
+    node = env.get('AGENT_RUNTIME_NODE')
+    if not runtime or not node or not os.access(node, os.X_OK) or not Path(runtime).is_file():
+        raise ValueError('agent-runtime 或 Node.js 不可用')
+    if host == 'antigravity':
+        return {
+            'command': node, 'args': [runtime, 'antigravity'], 'timeoutSeconds': -1,
+            'tools': {'runtime_wait': {'background': 'always', 'eager': True}},
+        }
+    if host == 'claude':
+        return {'type': 'stdio', 'command': node, 'args': [runtime, 'claude']}
+    return {'command': node, 'args': [runtime, 'codex']}
+
+
+def same_runtime_args(existing, expected):
+    return (isinstance(existing, list) and len(existing) == len(expected)
+            and same_path(existing[0], expected[0])
+            and existing[1:] == expected[1:])
+
+
+def same_runtime_entry(host, existing, expected):
+    if not isinstance(existing, dict):
+        return False
+    if not same_path(existing.get('command'), expected['command']) or not same_runtime_args(existing.get('args'), expected['args']):
+        return False
+    if host == 'antigravity':
+        return (set(existing) == set(expected)
+                and existing.get('timeoutSeconds') == expected['timeoutSeconds']
+                and existing.get('tools') == expected['tools'])
+    if host == 'claude':
+        return (set(existing) <= {'type', 'command', 'args', 'env'}
+                and existing.get('type', 'stdio') == 'stdio'
+                and existing.get('env', {}) == {})
+    return set(existing) <= {'command', 'args'}
+
+
+def codex_mcp(path, raw, additions, strict=()):
     # Codex 入口已要求 Python 3.11；保留用户的注释和其他表。
     import tomllib
     source = raw.decode('utf-8')
@@ -498,7 +546,12 @@ def codex_mcp(path, raw, additions):
     existing = config.get('mcp_servers', {})
     if not isinstance(existing, dict):
         raise TypeError('mcp_servers 应为 TOML 表')
+    changed = False
     for name, entry in additions.items():
+        if name in strict and name in existing:
+            if same_runtime_entry('codex', existing[name], entry):
+                continue
+            raise ValueError(f'保留已有 {name}，请核对同名 MCP 配置')
         if name in existing or (name == 'web' and 'mcphub-web' in existing):
             continue
         source += f'\n[mcp_servers.{name}]\n'
@@ -508,8 +561,11 @@ def codex_mcp(path, raw, additions):
                 source += f'http_headers = {{ {fields} }}\n'
             else:
                 source += f'{key} = {json.dumps(value, ensure_ascii=False)}\n'
-    tomllib.loads(source)
-    save_mcp(path, raw, source.encode())
+        changed = True
+    if changed:
+        tomllib.loads(source)
+        save_mcp(path, raw, source.encode())
+    return changed
 
 
 def base_servers(host, env, home):
@@ -521,11 +577,37 @@ def base_servers(host, env, home):
             additions['web']['headers'] = headers
     else:
         print('提示：未发现 Web MCP 地址，保留本机配置；可设置 MCPHUB_HOST 后重跑。', file=sys.stderr)
-    if host != 'codex' and env.get('AGENT_SKILLS_SKIP_CODEGRAPH') != '1':
+    if (host != 'codex' or env.get('AGENT_SKILLS_INCLUDE_CODEGRAPH') == '1') and env.get('AGENT_SKILLS_SKIP_CODEGRAPH') != '1':
         command, args = discover_codegraph_cmd(env, home)
         if command:
             additions['codegraph'] = {'command': command, 'args': args}
     return additions
+
+
+def load_json_mcp(host, env, home):
+    p = home / '.gemini/config/mcp_config.json' if host == 'antigravity' else expand_home(env.get('CLAUDE_CONFIG_DIR') or home, home) / '.claude.json'
+    raw = read_target(p)
+    config = json.loads(raw) if raw.strip() else {}
+    if not isinstance(config, dict) or not isinstance(config.get('mcpServers', {}), dict):
+        raise ValueError('需要含 mcpServers 对象的 JSON 配置')
+    return p, raw, config, config.get('mcpServers')
+
+
+def finish_antigravity_mcp(p, env, home):
+    if os.name != 'nt':
+        p.chmod(0o600)
+    backups = Path(env.get('XDG_DATA_HOME') or home / '.local/share') / 'agent-skills/.backups'
+    bridge_t3_antigravity_mcp(home, p, backups)
+
+
+def merge_runtime_mcp(host, servers, env):
+    entry = runtime_mcp_entry(host, env)
+    if 'agent_runtime' in servers:
+        if not same_runtime_entry(host, servers['agent_runtime'], entry):
+            raise ValueError('保留已有 agent_runtime，请核对同名 MCP 配置')
+        return False
+    servers['agent_runtime'] = entry
+    return True
 
 
 def sync_mcp(host):
@@ -543,12 +625,7 @@ def sync_mcp(host):
             codex_mcp(path, read_target(path), additions)
             return 0
         agy = host == 'antigravity'
-        p = home / '.gemini/config/mcp_config.json' if agy else expand_home(env.get('CLAUDE_CONFIG_DIR') or home, home) / '.claude.json'
-        raw = read_target(p)
-        config = json.loads(raw) if raw.strip() else {}
-        if not isinstance(config, dict) or not isinstance(config.get('mcpServers', {}), dict):
-            raise ValueError('需要含 mcpServers 对象的 JSON 配置')
-        orig_servers = config.get('mcpServers')
+        p, raw, config, orig_servers = load_json_mcp(host, env, home)
         servers = dict(orig_servers or {})
         for name, entry in additions.items():
             if name == 'web' and 'mcphub-web' in servers:
@@ -586,18 +663,8 @@ def sync_mcp(host):
                     entry['args'] = mem_args
                     servers['claude-mem'] = entry
 
-        runtime = env.get('AGENT_RUNTIME_STDIO')
-        if agy and runtime:
-            node = env.get('AGENT_RUNTIME_NODE')
-            if not node or not os.access(node, os.X_OK) or not Path(runtime).is_file():
-                raise ValueError('agent-runtime 或 Node.js 不可用')
-            entry = {
-                'command': node, 'args': [runtime, 'antigravity'], 'timeoutSeconds': -1,
-                'tools': {'runtime_wait': {'background': 'always', 'eager': True}},
-            }
-            if 'agent_runtime' in servers and servers['agent_runtime'] != entry:
-                raise ValueError('保留已有 agent_runtime，请核对同名 MCP 配置')
-            servers['agent_runtime'] = entry
+        if agy and env.get('AGENT_RUNTIME_STDIO'):
+            merge_runtime_mcp('antigravity', servers, env)
 
         if not servers and not orig_servers:
             return 0
@@ -605,14 +672,38 @@ def sync_mcp(host):
             config['mcpServers'] = servers
             save_mcp(p, raw, (json.dumps(config, ensure_ascii=False, indent=2) + '\n').encode())
         if agy:
-            if os.name != 'nt':
-                p.chmod(0o600)
-            backups = Path(env.get('XDG_DATA_HOME') or home / '.local/share') / 'agent-skills/.backups'
-            bridge_t3_antigravity_mcp(home, p, backups)
+            finish_antigravity_mcp(p, env, home)
         print(f'{host}: MCP 配置已同步 → {p}')
         return 0
     except (OSError, ValueError, TypeError, ImportError) as e:
         print(f'ERROR: {host} MCP 配置失败，检查配置格式与文件权限（{type(e).__name__}）', file=sys.stderr)
+        return 1
+
+
+def sync_runtime_mcp(host):
+    env = os.environ
+    home = Path(env.get('HOME') or Path.home())
+    if env.get('AGENT_SKILLS_NO_CONFIG_WRITE') == '1':
+        return 0
+    try:
+        if host == 'codex':
+            entry = runtime_mcp_entry('codex', env)
+            path = expand_home(env.get('CODEX_HOME') or home / '.codex', home) / 'config.toml'
+            changed = codex_mcp(path, read_target(path), {'agent_runtime': entry}, strict=('agent_runtime',))
+            print(f'{host}: 已注册 agent_runtime → {path}' if changed else f'unchanged: {host} agent_runtime')
+            return 0
+        p, raw, config, orig_servers = load_json_mcp(host, env, home)
+        servers = dict(orig_servers or {})
+        changed = merge_runtime_mcp(host, servers, env)
+        if changed:
+            config['mcpServers'] = servers
+            save_mcp(p, raw, (json.dumps(config, ensure_ascii=False, indent=2) + '\n').encode())
+        if host == 'antigravity':
+            finish_antigravity_mcp(p, env, home)
+        print(f'{host}: 已注册 agent_runtime → {p}' if changed else f'unchanged: {host} agent_runtime')
+        return 0
+    except (OSError, ValueError, TypeError, ImportError) as e:
+        print(f'ERROR: {host} agent_runtime MCP 注册失败：{e}', file=sys.stderr)
         return 1
 
 
@@ -654,6 +745,7 @@ def main():
     parser.add_argument('--sync-host', choices=HOSTS, help='只同步指定宿主的用户级公共块（目录不存在也创建）')
     parser.add_argument('--antigravity-skills', action='store_true', help='清理旧 skills.json 中重复的共享 Skill 目录条目')
     parser.add_argument('--base-mcp', choices=('codex', 'claude', 'dsh', 'antigravity'))
+    parser.add_argument('--runtime-mcp', choices=('codex', 'claude', 'antigravity'), help='直接写入指定宿主的 agent_runtime MCP 配置')
     parser.add_argument('--antigravity-mcp', action='store_true', help='同步 Antigravity 基础 MCP 配置并桥接 T3 隔离目录')
     parser.add_argument('--antigravity-claude-mem-prep', metavar='NODE', help='规范化全局受管 claude-mem 的 Node 路径，避免官方插件升级死锁')
     parser.add_argument('--apply', action='store_true', help='确认项目不再需要随仓分发公共块，备份后移除')
@@ -673,15 +765,19 @@ def main():
             parser.error('--antigravity-claude-mem-prep 须单独使用')
         return prep_antigravity_claude_mem(args.antigravity_claude_mem_prep)
     if args.base_mcp:
-        if args.projects or args.apply or args.sync_global or args.sync_host or args.antigravity_skills or args.antigravity_mcp:
+        if any(v for k, v in vars(args).items() if k != 'base_mcp'):
             parser.error('--base-mcp 须单独使用')
         return sync_mcp(args.base_mcp)
+    if args.runtime_mcp:
+        if any(v for k, v in vars(args).items() if k != 'runtime_mcp'):
+            parser.error('--runtime-mcp 须单独使用')
+        return sync_runtime_mcp(args.runtime_mcp)
     if args.antigravity_skills:
-        if args.projects or args.apply or args.sync_global or args.sync_host or args.antigravity_mcp:
+        if any(v for k, v in vars(args).items() if k != 'antigravity_skills'):
             parser.error('--antigravity-skills 须单独使用')
         return antigravity_skills()
     if args.antigravity_mcp:
-        if args.projects or args.apply or args.sync_global or args.sync_host:
+        if any(v for k, v in vars(args).items() if k != 'antigravity_mcp'):
             parser.error('--antigravity-mcp 须单独使用')
         return sync_mcp('antigravity')
     if args.sync_host and (args.sync_global or args.apply or args.projects):

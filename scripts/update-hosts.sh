@@ -147,8 +147,8 @@ restore_mem_worker() {
   mem_worker_restore "$mem_settings" 1 || true
 }
 trap restore_mem_worker EXIT
-for host in ${hosts[@]+"${hosts[@]}"}; do
-  echo "== $host 专用配置 =="
+run_host() {
+  local host="$1" prefix=""
   case "$host" in claude|antigravity) python3 "$root/scripts/migrate-agents-tail.py" --retire-context-mode "$host" ;; esac
   case "$host" in
     claude|antigravity)
@@ -158,9 +158,11 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
       fi
       if [ "$host" = claude ]; then
         python3 "$root/scripts/migrate-agents-tail.py" --base-mcp claude
-        continue
+        return 0
       fi
       # 本机已有 claude-mem runtime 与 bun 时，接入官方 Antigravity 原生插件（含 hooks 与 MCP，不重启共享 worker）。
+      local claude_dir mem_cli mem_worker mem_mcp bun_dir node_exec mem_claude_dir
+      local -a mem_env=()
       claude_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
       case "$claude_dir" in "~/"*) claude_dir="$HOME/${claude_dir#\~/}" ;; esac
       mem_cli="$claude_dir/plugins/marketplaces/thedotmack/dist/npx-cli/index.js"
@@ -175,7 +177,6 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
         if [ -n "$node_exec" ]; then
           python3 "$root/scripts/migrate-agents-tail.py" --antigravity-claude-mem-prep "$node_exec"
         fi
-        mem_env=()
         if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
           mem_claude_dir="$claude_dir"
           if [ "$IS_WIN" = 1 ] && command -v cygpath >/dev/null 2>&1; then mem_claude_dir="$(cygpath -m "$mem_claude_dir")"; fi
@@ -183,16 +184,36 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
         fi
         env ${mem_env[@]+"${mem_env[@]}"} node "$mem_cli" antigravity-cli install
       fi
-      # 选装共享调度时由模块在部署成功后一次合并基础项与收件工具。
-      case ",$shared_modules," in
-        *,agent-runtime,*) ;;
-        *) python3 "$root/scripts/migrate-agents-tail.py" --antigravity-mcp ;;
-      esac ;;
+      python3 "$root/scripts/migrate-agents-tail.py" --antigravity-mcp ;;
     *) case "$host" in opencode) prefix=OC ;; pi) prefix=PI ;; dsh) prefix=DSH ;; codex) prefix=CODEX ;; esac
        AGENT_SKILLS_HOST_ONLY=1 AGENT_SKILLS_HOST_PREFIX="$prefix" AGENT_SKILLS_SHARED_MODULES="$shared_modules" \
          AGENT_SKILLS_MEM_RESTART=0 \
          bash "$root/$host-setup.sh" ${flags[@]+"${flags[@]}"} ;;
   esac
+}
+fail_rc=0; failed_items=()
+for host in ${hosts[@]+"${hosts[@]}"}; do
+  echo "== $host 专用配置 =="
+  set +e
+  ( set -euo pipefail; run_host "$host" )
+  rc=$?
+  set -e
+  if [ "$rc" != 0 ]; then
+    echo "ERROR: $host 专用配置失败（退出码 $rc；已记录，继续处理其余宿主）" >&2
+    failed_items+=("$host")
+    [ "$fail_rc" != 0 ] || fail_rc="$rc"
+  fi
 done
+set +e
 AGENT_SKILLS_SELECTED_HOSTS="$selected_hosts" bash "$mod" --host common --selected "$selected"
+mod_rc=$?
+set -e
+if [ "$mod_rc" != 0 ]; then
+  failed_items+=("common-modules")
+  [ "$fail_rc" != 0 ] || fail_rc="$mod_rc"
+fi
+if [ "$fail_rc" != 0 ]; then
+  echo "ERROR: 本次更新有未完成项：${failed_items[*]}（请核对上方输出）" >&2
+  exit "$fail_rc"
+fi
 echo '本次更新完成。'

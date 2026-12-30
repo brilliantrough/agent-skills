@@ -4,12 +4,12 @@
 
 **Windows**：使用原生 Node.js、Windows PowerShell 5.1 和支持 ACL 的本地磁盘。首次启动只给当前账户授予状态目录及子文件的访问权。已有目录权限不符时会拒绝启动，不改原权限。自定义 `AGENT_RUNTIME_DB` 和 `AGENT_RUNTIME_TOKEN_FILE` 必须直接放在 `AGENT_RUNTIME_HOME` 内。`.py` 探针按 `python`、`python3`、`py -3` 查找 Python 3；内置 NVIDIA 查询和 `.sh` 脚本需让服务从 PATH 找到 Git Bash。DSH 仍只支持 Linux/macOS。
 
-选中 Codex、Claude Code 或 Antigravity 时，模块为对应客户端注册用户级 stdio MCP `agent_runtime`，提供 `later`、`gpu_watch` 和 [image_gen](../../image-gen/README.md)。生图在 MCP 子进程完成，不进入调度队列。安装前先准备好客户端；保留同名异源配置并报错。重启客户端后可直接说“30 分钟后提醒我看日志”。无需模型填写会话 ID。
+选中 Codex、Claude Code 或 Antigravity 时，模块直接向对应配置文件写入用户级 stdio MCP `agent_runtime`（无需预先安装对应 CLI），提供 `later`、`gpu_watch` 和 [image_gen](../../image-gen/README.md)。生图在 MCP 子进程完成，不进入调度队列。保留同名异源配置并报错，且单宿主冲突不阻断其余宿主。重启客户端后可直接说“30 分钟后提醒我看日志”，无需模型填写会话 ID。
 
 | 宿主 | 到期后如何收件 |
 | --- | --- |
 | Codex | 服务调用 `codex queue --thread`，命令确认目标线程后才从收件箱移除。服务的 PATH 必须能找到支持 queue 的 Codex。Windows 可用 `codex.exe` 或 npm 全局安装的官方 CLI，提醒正文限 14000 个 UTF-16 码元。离线时等待原线程恢复。 |
-| Claude Code | 需要本机会话消息和会话保存，Windows 注册需 `claude.exe`。找不到会话日志时拒绝新建任务（包括 `--no-session-persistence`）。接收器核对父进程登记，在原会话日志看到对应入站消息后才确认。切换会话后若提示身份变化，请重新连接 MCP。 |
+| Claude Code | 需要本机会话消息和会话保存。找不到会话日志时拒绝新建任务（包括 `--no-session-persistence`）。接收器核对父进程登记，在原会话日志看到对应入站消息后才确认。切换会话后若提示身份变化，请重新连接 MCP。 |
 | agy | 在顶层交互会话排程或恢复等待后调用一次 `runtime_wait`，允许它在后台运行。每次只收一条，仍有待办时重挂。未挂载时消息保留。确认点为写出工具结果，不保证模型已回复；非交互模式可能合并输出。 |
 | DSH | 未选模块时沿用 `pi2dsh` 本地提醒。选中时原生 DSH 插件读取 session ID 与项目 cwd，提供 `/later`、`/gpu-watch` 及 `later`、`gpu_watch` 工具。事件进入 DSH 会话日志后确认，忙时按 `steer` 实时引导；自定义探针只由用户输入 `/gpu-watch trust` 授权。 |
 
