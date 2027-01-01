@@ -2,14 +2,14 @@
 
 [返回根 README](../README.md) · [安装与多宿主配置](../guides/setup-and-hosts.md) · [Pi 宿主配置](../pi/README.md) · [OpenCode V2 分发](../opencode/README.md)
 
-## Skills（本仓 55 个）
+## Skills（本仓 56 个）
 
-仓库按 `skills/{base,research,accel,kb,ppt}/` 五个目录分组管理，五组共 55 个，默认 base 37 个；`research`（7 个）、`accel`（7 个）、`kb`（3 个）与 `ppt`（1 个）在统一入口 `setup.sh` 中按需勾选。目录分组直接决定同步策略：
+仓库按 `skills/{base,research,accel,kb,ppt}/` 五个目录分组管理，五组共 56 个，默认 base 37 个；`research`（8 个）、`accel`（7 个）、`kb`（3 个）与 `ppt`（1 个）在统一入口 `setup.sh` 中按需勾选。目录分组直接决定同步策略：
 
 | 组别 | 数量 | 同步与漂移保护策略 | 职责边界 |
 | --- | ---: | --- | --- |
 | `base` | 37 | 默认必装，随仓库刷新；本地未回流改动先整目录备份至 `~/.local/share/agent-skills/.backups/` | 通用工作流编排、先例选型、工程质量防线、项目记忆、技术写作与前端视觉规范 |
-| `research` | 7 | 可选安装；选中后随仓库刷新，本地漂移先备份 | 科研实验设计（DOE）、多保真统计标定、PyTorch 性能剖析、基准耗时外推与空卡监测 |
+| `research` | 8 | 可选安装；选中后随仓库刷新，本地漂移先备份 | 论文实验路线图与常驻评议、科研实验设计（DOE）、多保真统计标定、PyTorch 性能剖析、基准耗时外推与空卡监测 |
 | `accel` | 7 | 可选安装；选中后随仓库刷新，本地漂移先备份 | 跨厂商算力栈不变方法论 + 多厂商 `references/<vendor>.md` 并存；单机状态隔离至 `.agents/host-profile.md` |
 | `kb` | 3 | 可选安装；随仓库覆盖刷新（不备份） | 跨课题算力 SDK／8-bit 量化公共知识库与课题组实验室共享实战配方台账 |
 | `ppt` | 1 | 可选安装（默认跳过）；选中后备份漂移并自动置备独立运行环境 | 南京大学演示文稿双主题模板（原生可编辑 PPTX 与交互式 HTML） |
@@ -27,7 +27,7 @@
 | Skill | 调用方式 | 核心职责与机制 |
 | --- | --- | --- |
 | [`goal-run`](base/goal-run/SKILL.md) | 显式主力 / 自动发现 | 前置高密度规约对齐 → `M0` 可执行评测/验证基座先行 → 无人值守推进全部开发或实验里程碑直至验收通过 |
-| [`goal-explore`](base/goal-explore/SKILL.md) | 显式主力 / 自动发现 | 终极指标与领域方法论已知、真实瓶颈待实验揭示时的自治寻优：决策树校准 → `M0` 测量标尺对齐 → 单假设 `Keep / Revert / Prune` 循环收敛 |
+| [`goal-explore`](base/goal-explore/SKILL.md) | 显式主力 / 自动发现 | 终极指标与领域方法论已知、真实瓶颈待实验揭示时的自治寻优：决策树校准 → `M0` 测量标尺对齐 → 单假设 `Record / Keep / Revert / Prune` 循环收敛（科研课题衔接 `paper-exp-strategy` 宏观路线图与 `exp-reviewer`） |
 | [`plan-execute`](base/plan-execute/SKILL.md) | 显式主力 / 自动发现 | 宿主无关的规划与执行分离协作：日常中小迭代复用常驻可写执行体，大工程走 1 轮只读审方案＋委派落地＋主会话反审闭环；推荐 Orca 跨模型互补，同时兼容单宿主原生可恢复 Subagent 与 T3 Code（细则见 `references/{orca,native-subagent,t3}.md`） |
 | [`plan-brief`](base/plan-brief/SKILL.md) | 按需显式 / 自动发现 | 大型架构演进、长程移植与跨会话交接计划书：显式标注战争迷雾（Fog of War）、锁定共享接口契约并以最小垂直切片起步 |
 | [`steady-do`](base/steady-do/SKILL.md) | 自动发现 | 常规开发主入口：按影响半径分流单会话局部直通（Fast-Path）与跨模块开发（Standard Flow，衔接 `prior-art`、`grilling` 与 Tidy First），支持事件唤醒续跑 |
@@ -83,12 +83,13 @@ MIT 许可，上游原件保持不改（归属见 [NOTICE](../NOTICE.md)），�
 
 ---
 
-## 二、科研与算法性能组（`research`，7 个）
+## 二、科研与算法性能组（`research`，8 个）
 
 | Skill | 适用场景与工具链锚点 |
 | --- | --- |
+| [`paper-exp-strategy`](research/paper-exp-strategy/SKILL.md) | 论文导向科研探索战略：系统先例移植、六类功能角色与证据晋级漏斗（`Tier 0 / 1 / 2-D / 2-S / 3A / 3B / 3C`）、单一宏观路线图 `docs/EXPERIMENT_ROADMAP.md` 与会话级常驻只读 `exp-reviewer` 算力分档评议 |
 | [`exp-workflow`](research/exp-workflow/SKILL.md) | 科研实验全周期编排（假设构建、单点 Probe、有界 Batch、DOE 消融/Pareto 矩阵与整模 Preflight 门禁），原生衔接 `Hydra`、`Optuna`（ASHA/Hyperband）、`MLflow`/`W&B`/`SwanLab` 与 `Slurm`/`pueue` |
-| [`pytorch-perf-tuning`](research/pytorch-perf-tuning/SKILL.md) | PyTorch 训练、推理与评测性能剖析：基于 `triton.testing.do_bench`、Perfetto Trace Processor SQL、Meta `HTA`、`nsys stats` / `msprof_analyze`、Amdahl 定律、Roofline 算术强度与 Little's Law 定位并消解关键路径瓶颈 |
+| [`pytorch-perf-tuning`](research/pytorch-perf-tuning/SKILL.md) | PyTorch 训练、推理与评测性能剖析：训练前置 L0/L1/L2 分流、四象限真假饱和判别与统一卡时 ROI 门禁，结合 `triton.testing.do_bench`、Perfetto Trace Processor SQL、Meta `HTA`、`nsys stats` / `msprof_analyze`、Amdahl 定律与 Roofline 算术强度闭环调优并分级验收 |
 | [`eval-time-estimate`](research/eval-time-estimate/SKILL.md) | 全量 Benchmark 耗时分层外推：优先复用评测框架原生 `--limit` 与 `FlopCounterMode`，分离 JIT/编译冷启动开销与预热稳态吞吐，禁止自动启动全量跑批 |
 | [`exp-calibration`](research/exp-calibration/SKILL.md) | 多保真评估代理与加速实现统计等效校准：基于 `scipy.stats` 执行配对/Welch 双单侧检验（TOST）、非劣效界值 $\Delta$ 判定、共同随机数（CRN）小样本精确 Student-$t$ 最小可检测效应（MDE）与学习曲线秩反转审计 |
 | [`kernel-worker`](research/kernel-worker/SKILL.md) | 有界 PyTorch 热点算子的薄委派入口：封装真实张量负载、数值容差与计量契约、独立工作区及预算，按需衔接独立领域库 `kernel-knowledge` |
@@ -146,7 +147,7 @@ MIT 许可，上游原件保持不改（归属见 [NOTICE](../NOTICE.md)），�
   - **OpenCode V2**：`opencode.json` 原生 `agents.<role>.model = "codex-newapi/gpt-6.3-astra#high"`；
   - **DSH**：`cordis.patch.json` 专用委派工具 `verification_review` / `consolidation_review` / `unslop_review`；
   - **Codex（≥0.158.0）**：`~/.codex/agents/*.toml`（`model = "gpt-6.3-astra"`，沿用父会话 provider 与沙箱边界）；
-  - **Claude Code**：`skills-sync.sh` 随 `base` 组部署 `~/.claude/agents/*.md`。
+  - **Claude Code**：`skills-sync.sh` 随 `base` 组部署 `~/.claude/agents/{consolidation,verification,unslop}-reviewer.md`；选中 `research` 组安装 `paper-exp-strategy` 时另按需部署 `~/.claude/agents/exp-reviewer.md`。
 - **本机角色漏装巡检**：运行 `bash scripts/verify-subagents.sh` 只读核查当前已选宿主的审查角色完整性（加 `--apply` 调用既有安装器补齐）。
 
 ---

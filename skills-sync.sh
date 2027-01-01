@@ -328,7 +328,7 @@ if [ "$CAN_LINK" != 1 ]; then
   done
 fi
 
-# Claude Code 的三类独立审查代理;有差异先备份再写,链接写入目标。
+# Claude Code 独立审查与评议代理;有差异先备份再写,链接写入目标。
 # 公共模式只在明确选择(AGENT_SKILLS_CLAUDE_ROLES=1)时写,不因发现目录触发。
 if [ "$COMMON" = 1 ]; then
   [ "$CLAUDE_ROLES" = 1 ] && claude_agents="$claude_home/agents" || claude_agents=""
@@ -337,12 +337,13 @@ elif [ -z "${AGENTS_TAIL_HOST:-}" ] && [ "$antigravity" != 1 ] && { [ -d "$HOME/
 else
   claude_agents=""
 fi
-for claude_role in consolidation-reviewer verification-reviewer unslop-reviewer; do
+for claude_role in consolidation-reviewer verification-reviewer unslop-reviewer exp-reviewer; do
   [ -n "$claude_agents" ] || break
   case "$claude_role" in
     consolidation-reviewer) claude_skill=consolidator ;;
     verification-reviewer) claude_skill=verification ;;
     unslop-reviewer) claude_skill=unslop-changes ;;
+    exp-reviewer) claude_skill=paper-exp-strategy ;;
   esac
   claude_agent_src="$source_root/templates/claude/agents/$claude_role.md"
   claude_agent="$claude_agents/$claude_role.md"

@@ -7,7 +7,7 @@ description: "PyTorch 与机器学习实验全周期：从可证伪假设、单�
 
 科学实验是**以最小可证伪代价驱动假设空间坍缩的反馈环（Information Gain per Compute Unit）**。无论单点探针、局部张量回放还是多阶段因子矩阵，每组运行都必须绑定一个待区分的竞争解释与明确的证伪边界；实验规模由问题可识别性决定，执行路径在批跑前清零可避免的系统浪费。
 
-遵循 [`goal-first`](../../base/goal-first/SKILL.md)：先核对既有项目画像、实验记录与领域知识库（如量化基线查 `kb-8bit-quantization`），从当前证据缺口切入。若终极指标与方法论已定、但具体性能或收敛瓶颈需经多轮无人值守“观察—诊断—Keep/Revert”逐步揭示，转交 [`goal-explore`](../../base/goal-explore/SKILL.md)。
+遵循 [`goal-first`](../../base/goal-first/SKILL.md)：先核对既有项目画像、实验记录与领域知识库（如量化基线查 `kb-8bit-quantization`），从当前证据缺口切入。面向论文全局选题、先例移植、宏观路线图维护与常驻立项评议，先衔接 [`paper-exp-strategy`](../paper-exp-strategy/SKILL.md)；若终极指标与方法论已定、但具体性能或收敛瓶颈需经多轮无人值守“观察—诊断—Keep/Revert”逐步揭示，转交 [`goal-explore`](../../base/goal-explore/SKILL.md)。
 
 ## Phase 1: 问题锐化与实验尺度选型（Problem & Hypothesis Sharpening）
 

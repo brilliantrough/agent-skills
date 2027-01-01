@@ -1,6 +1,6 @@
 ---
 name: pytorch-perf-tuning
-description: "PyTorch 训练、推理与评测性能剖析调优：基于端到端墙钟、Trace 时间线与 Roofline 定位 Host-Bound、同步停顿、访存或算力瓶颈并闭环验证。Use before long training/sweeps or when optimizing PyTorch latency, throughput, or memory."
+description: "PyTorch 训练、推理与评测性能剖析调优：训练前置 L0/L1/L2 分流与真假饱和判别、统一卡时 ROI 门禁、Trace 时间线与 Roofline 瓶颈归因及分级无 Profiler 验收。Use before long training/sweeps or when optimizing PyTorch latency, throughput, or memory."
 ---
 
 # PyTorch Performance Tuning
@@ -13,9 +13,9 @@ PyTorch 性能优化是**沿动态转移的关键路径（Shifting Critical Path
 
 在长训练、大批量评测或超参扫描启动前，先明确收益账本与不变语义：
 
-- **核算投入产出比（ROI）**：按 `剩余运行次数 × 单次可省墙钟 > 开发验证 + 冷编译/捕获开销` 设定调优预算。模型结构、算子链与形状范围均未改变的已验加速路径直接复用，不重复跑剖析矩阵。
+- **核算投入产出比与训练三档分流（ROI & Triage Gate）**：纯速度优化须满足统一卡时 $\text{ROI}_{\text{card-h}} > 3$（解 OOM 不受此限）；结构、形状分布、算子链与环境均未变的已验路径走 **L0 复用直通**，不重复跑剖析矩阵（公式、Fail-Safe 与阈值见 [training.md §0](references/training.md#0-训练前置三档分流l0--l1--l2四象限真假饱和与-roi-门禁)）。
 - **锁定执行契约与场景口径**：保持算法定义、dtype、归约统计组与评分协议不变；将“执行组织优化”与“近似算法改动（如伪量化改真低比特算术）”严格分账。
-  - **训练负载**（`Data → Forward → Loss → Backward → Comm → Optimizer`）：先读 [training.md](references/training.md)；当单卡 `microbatch` 沿用默认值且显存有余量时，优先在固定全局有效 batch 下测试翻倍 `microbatch`、减半梯度累积步数。
+  - **训练负载**（`Data → Forward → Loss → Backward → Comm → Optimizer`）：先按 [training.md §0](references/training.md#0-训练前置三档分流l0--l1--l2四象限真假饱和与-roi-门禁) 执行 **L0 / L1 / L2 分流**，以四象限指纹区分**真饱和**与**自插算法制造的假饱和／空窗击穿／显存挤压**；L1a 优先拿完原生五项免写核底座。
   - **推理与服务负载**：先读 [inference.md](references/inference.md)，区分单请求串行延迟、闭环并发吞吐与开环时限内有效完成率（**Goodput** / TTFT / TPOT）。
 - **采集无 Profiler 分阶段基线**：在代表性真实输入上分列模型加载、离线准备、冷编译／预热与稳态执行（生成任务拆开 Prefill 与 Decode），同时记录按底层 `untyped_storage().data_ptr()` 去重后的显存 `allocated`、`reserved` 与峰值。
 
@@ -69,12 +69,12 @@ PyTorch 性能优化是**沿动态转移的关键路径（Shifting Critical Path
 1. **数值与反向梯度门禁**：在目标设备核对真实形状（含尾批）的逐元素误差、有符号零偏与算子实际命中覆盖；训练路径按 [training.md](references/training.md#6-数值契约与无-profiler-整步验收) 执行同入口短程 `A/AA/B`：
    - 训练前向一致但反向梯度错误，即使单核更快也必须回退；梯度正确但整步无净收益，同样回退。
    - 涉及长程训练非劣效或 TOST 等效裁决时交接 [`exp-calibration`](../exp-calibration/SKILL.md)。
-2. **无 Profiler 交错测速**：
+2. **无 Profiler 分级交错测速**：
    - 算子微基准统一采用带 L2 清刷的 `triton.testing.do_bench` 或 `torch.utils.benchmark.Timer`（见 [checklist.md](references/checklist.md)）；
-   - 晋升裁决以关闭 Profiler 后的真实入口交错复测（`ABBA`）墙钟为准，分报冷编译／捕获开销与暖态吞吐，多模块组合在共同入口实测而不相乘独立加速比，保留代码改动执行 [`verification`](../../base/verification/SKILL.md)。
-3. **关键路径重判与准出**：每次实质提速后重测阶段耗时并复查 [六维瓶颈诊断与准出证据](references/checklist.md#1-六维瓶颈诊断与准出证据)，逐轴给出“保留实测值／无收益排除依据／阻塞与重开条件”，仅在三类明确出口停止：**达标且无剩余低成本浪费**、**预算耗尽或遇硬阻塞暂停**、**用户明确停止**。
+   - 晋升裁决以关闭 Profiler 后的真实入口墙钟为准，按 [training.md §6](references/training.md#6-数值契约与无-profiler-整步验收) 分级测速：**量级提速（`>1.5×`）**采用不对称短窗避免慢基线耗尽预算，**中小幅提速（`1.05×–1.5×`）**跑完整 `ABBA` 交错对照，**微幅（`<5%`）**默认不立项。分报冷编译／捕获开销与暖态吞吐，组合改动在共同入口实测，保留代码执行 [`verification`](../../base/verification/SKILL.md)。
+3. **关键路径重判与止损准出**：每次实质提速后重测阶段耗时并复查 [六维瓶颈诊断与准出证据](references/checklist.md#1-六维瓶颈诊断与准出证据)，逐轴给出“保留实测值／无收益排除依据／阻塞与重开条件”。命中任一出口即止损结束：**已达标／训练进入真饱和（如自插算法相对原生步时比 $r \le 1.25\times$ 且无低成本浪费）**、**单项可省低于 $\max(3\%, 2\times \text{A/A 波动})$ 或 ROI 不回本**、**预算耗尽／硬阻塞**或**用户明确停止**。
 
-- [ ] 数值／反向梯度契约与无 Profiler 真实入口 `ABBA` 净收益验证均已通过（无净收益候选已干净回退）。
+- [ ] 数值／反向梯度契约与无 Profiler 真实入口分级净收益验证均已通过（无净收益候选已干净回退）。
 - [ ] 已在最新关键路径上完成重判并逐项核销 [checklist.md](references/checklist.md#1-六维瓶颈诊断与准出证据) 六个维度，清晰交代冷暖成本与停止依据。
 
 ## Rejected framings
@@ -82,4 +82,5 @@ PyTorch 性能优化是**沿动态转移的关键路径（Shifting Critical Path
 - **拿到首个局部提速，或以“已启用 Graph / 已写自定义核”为由提前结束**：局部加速会触发瓶颈漂移；不重测全链阶段墙钟就无法确认整体等待是否真正缩短。
 - **把开启 Profiler 时的总墙钟、跨流 Kernel Duration 累加和或高 GPU 利用率当作加速证据**：Profiler 注入同步开销，并发流时长相加会重复计时，高利用率与高功耗也可能消耗在无效 padding 或重复重算上。
 - **将热路径每步 `.item()` / `isnan` 纯诊断断言视为不可动铁律，或一刀切误删 `GradScaler`**：只报错不自愈的同步检查应移除／降频并披露风险，而驱动动态缩放跳步的异步语义机制必须保留。
+- **把流覆盖率 `>90%` 或 SMI 利用率 `99%` 当作真饱和免检，或对慢基线无条件跑 `2×25` 步 ABBA**：自插低效访存核可制造高覆盖、低矩阵算力的假饱和；而高耗时慢基线硬凑长窗 ABBA 会引发预算倒挂，须按 L0/L1/L2 与分级测速裁决。
 - **手写脆弱的 `Event` 裸循环测带宽核，或把各模块的独立加速倍数直接相乘**：无 L2 Cache 清刷的短循环会因缓存命中虚报带宽收益；局部加速存在重叠，只能在共同真实入口测组合墙钟。

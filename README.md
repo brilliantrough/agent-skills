@@ -70,12 +70,12 @@ bash setup.sh --hosts all      # 选中当前平台支持的全部宿主
 
 ## 自动生效的后台机制（无需手动调用）
 
-安装完成后，仓库其余原语（五组共 55 个，默认 base 37 个）与写入宿主用户级指令的公共规范（[AGENTS.tail.md](AGENTS.tail.md)）均由 Agent 按任务上下文自动挂载，日常直接描述业务或科研目标即可：
+安装完成后，仓库其余原语（五组共 56 个，默认 base 37 个）与写入宿主用户级指令的公共规范（[AGENTS.tail.md](AGENTS.tail.md)）均由 Agent 按任务上下文自动挂载，日常直接描述业务或科研目标即可：
 
 - **先例调研与深模块开发**：提出非平凡新模块时自动触发 `prior-art` 联网检索成熟库与标准并给出 `Adopt / Wrap / Build` 裁决；日常编码按影响半径自动走 `steady-do`（局部修改单会话 Fast-Path 直通，跨模块走垂直切片与 Tidy First），独立子问题自动经 `multi-agent` 并发勘察或配对双同伴直连协同。
 - **上下文隔离去冗余与独立功能验证**：代码改动默认执行**标准质量档**——自动复用会话常驻只读 `unslop-reviewer` 清除投机防御与非语义热路径断言，随后交由独立 `verification-reviewer` 基于真实公开接缝与可失败反例复核（低风险局部小改可随时声明“这次用轻量档”免除双审直通）。
 - **专业团队语域与跨会话记忆**：所有中文技术文档与回复自动遵循 `readable-docs`，直用标准学科与系统工程术语、结论前置（BLUF），排斥苍白口水化稀释、自造黑话与模板套话；日常进展由 `claude-mem` 与 `Magic Context` 自动捕获并跨会话召回。
-- **科研、算力与视觉专项（按选装组自动挂载）**：覆盖 `exp-workflow` / `exp-calibration` / `pytorch-perf-tuning` 科研实验与性能剖析体系、`accel-*` 跨厂商算力栈（CUDA / MUSA / Ascend / ROCm 等）、`kb-*` 实验室知识台账及 `personal-ui-taste` 现代前端原语规范。
+- **科研、算力与视觉专项（按选装组自动挂载）**：覆盖 `paper-exp-strategy` / `exp-workflow` / `exp-calibration` / `pytorch-perf-tuning` 论文实验路线图、常驻评议与性能剖析体系、`accel-*` 跨厂商算力栈（CUDA / MUSA / Ascend / ROCm 等）、`kb-*` 实验室知识台账及 `personal-ui-taste` 现代前端原语规范。
 
 ---
 
@@ -83,7 +83,7 @@ bash setup.sh --hosts all      # 选中当前平台支持的全部宿主
 
 | 专题文档 | 涵盖内容 |
 | --- | --- |
-| **[Skill 全量目录与分组规范](skills/README.md)** | 五组 55 项 Skill 完整索引、分组刷新与漂移备份策略、三类独立审查角色路由、外部前端设计档位（`core` / `full`）及 `nju-ppt` / `kernel-knowledge` 接入 |
+| **[Skill 全量目录与分组规范](skills/README.md)** | 五组 56 项 Skill 完整索引、分组刷新与漂移备份策略、独立审查角色路由、外部前端设计档位（`core` / `full`）及 `nju-ppt` / `kernel-knowledge` 接入 |
 | **[安装、凭据与多宿主配置指南](guides/setup-and-hosts.md)** | 六端宿主架构定位、单宿主安装命令、`preferences.conf` 偏好持久化、网关与 6 类 API 密钥初始化、Windows Git Bash 适配、Codex 配置与字段级隐私保留合并 |
 | **[Pi 宿主配置与扩展说明](pi/README.md)** | Pi 模型与重试配置、外部扩展包清单、无边框 Atelier/Zentui UI、原生 MCP、`agent-bus`、`/later` 与 `/goal` 独立审查续跑协议 |
 | **[OpenCode V2 插件与配置说明](opencode/README.md)** | OpenCode V2 目录包加载、`--plugins-only` / `--check`、旧版迁移、`claude-mem` worker / `Magic Context` / `codegraph` 配置与 Release 发布流程 |

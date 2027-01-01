@@ -48,4 +48,4 @@ npu-smi info -t memory -i "$CARD" -c "$CHIP"
 | 算力单元利用率低、HBM 带宽利用率逼近硬件上限 | **Memory-Bandwidth-Bound**（低算术强度逐元素链或小批量权重读取） | 用 `triton.testing.do_bench` 结合形状字节数核算有效带宽；融合中间读写或在契约内扩批 |
 | AICore 低而 AIVector 持续高企（如在线伪量化） | 动态统计归约、舍入与反量化向量算子链主导（后续 GEMM 仍跑原浮点精度） | 拆分“统计定标链”与“矩阵乘”耗时；融合逐投影统计与舍入核 |
 | 多卡仅单卡交替繁忙，其余卡显存已占但计算空闲 | `device_map` 顺序分层放置（无跨批流水线）或慢 rank 数据断供 | 对齐多卡时间轴核查阶段顺序；有独立批次时评估有界流水重叠 |
-| 利用率与功耗双高，但有效 `tokens/s` 偏低 | 长尾序列造成高比例无效 padding、重复重算或未走原生 FlashAttention/SDPA | 统计有效 token 占比与算子实际派发列表，切换动态分桶或 Varlen Packing |
+| 利用率与功耗双高，但有效 `tokens/s` 偏低 | 假饱和（自插大量访存型碎核填满流致 GPU SMI `>99%` 但矩阵算力塌陷）、长尾无效 padding、重复重算或未走原生 FlashAttention/SDPA | 旁路 SMI 无法区分真饱和与假饱和；采 2–3 步极短 Trace 核对有效矩阵单元占比、总核数与实际派发列表（详见 [training.md §0](training.md#0-训练前置三档分流l0--l1--l2四象限真假饱和与-roi-门禁)） |

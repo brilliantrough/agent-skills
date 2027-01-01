@@ -1,6 +1,6 @@
 ---
 name: goal-explore
-description: "经验假设驱动的无人值守探索循环：先校准紧致 M0 观测基座与方法论决策树、写入《探索策略蓝图》，获授权后迭代 Observe—Diagnose—Act—Verify—Keep/Revert 直至收敛。Use for goal-explore、未知瓶颈探索调优、无人值守性能/根因探索。"
+description: "经验假设驱动的无人值守探索循环：先校准紧致 M0 观测基座与方法论决策树、写入《探索策略蓝图》（科研课题衔接 paper-exp-strategy 路线图与 exp-reviewer），获授权后迭代 Observe—Diagnose—Act—Verify—Keep/Revert 直至收敛。Use for goal-explore、未知瓶颈探索调优、科研波次探索、无人值守性能/根因探索。"
 ---
 
 # Goal Explore：经验假设驱动的无人值守探索循环
@@ -13,6 +13,7 @@ description: "经验假设驱动的无人值守探索循环：先校准紧致 M0
 
 读取项目 `AGENTS.md`（含 `user-discipline`）、架构画像与目标入口代码，查清硬件拓扑与独占条件；用 [`problem-framing`](../problem-framing/SKILL.md) 与 [`goal-first`](../goal-first/SKILL.md) 锁定目标不变量，并按领域挂载诊断原语（不硬编码跨组依赖）：
 
+- **论文科研探索**：面向论文实验或仓库存在 `docs/EXPERIMENT_ROADMAP.md` 时，挂载 `paper-exp-strategy`，先读既有宏观路线图、功能角色（`Tier 0 / 1 / 2 / 3*`）与已证伪归档，不另建孤立探索体系。
 - **PyTorch 训练／推理性能**：挂载 `pytorch-perf-tuning` 与 `eval-time-estimate`（Amdahl 热点归因、trace 时间线、分层试跑耗时外推）；独立算子委派用 `kernel-worker`；硬件 SDK 查 `kb-accel-sdk` 或 `accel-*`。
 - **代理指标／数值等价／量化误差**：挂载 `exp-calibration`（TOST 等效检验、MDE 与多保真筛选校准）、`exp-workflow` 与 `kb-8bit-quantization`。
 - **并发勘察**：跨多子系统时按 [`multi-agent`](../multi-agent/SKILL.md) 开 2–4 路只读子代理（或 **2-Peer Reciprocal Coordination** 分析↔探针配对）摸清基线命令与候选瓶颈。
@@ -31,7 +32,9 @@ description: "经验假设驱动的无人值守探索循环：先校准紧致 M0
 
 ## 阶段 2：写入《探索策略蓝图》与一键启动门禁（Hard Gate）
 
-将上述共识写入单一精悍文档 `docs/plans/YYYY-MM-DD-<slug>-explore.md`（《探索策略蓝图》），含：① 目标、预算与单枝/全局停止准则；② `M0` 观测与校准命令；③ **方法论决策树**四列表；④ Pre-authorized / Escalate-only 边界与硬件串行纪律；⑤ **前沿态势（动态更新区）**；同时初始化实验记录 `decisions.tsv`（或沿用仓库既有实验台账，列含 `round | hypothesis | change | metric_before | metric_after | correctness | status(Keep/Revert/Prune) | ref | next_branch`）。
+将上述共识写入单一精悍文档 `docs/plans/YYYY-MM-DD-<slug>-explore.md`（《探索策略蓝图》），含：① 目标、预算与单枝/全局停止准则（科研课题须标明对应的 `docs/EXPERIMENT_ROADMAP.md` 槽位，区分底座取证轮与假设试探轮）；② `M0` 观测与校准命令；③ **方法论决策树**四列表；④ Pre-authorized / Escalate-only 边界与硬件串行纪律；⑤ **前沿态势（动态更新区）**；同时初始化实验记录 `decisions.tsv`（或沿用仓库既有实验台账，列含 `round | hypothesis | change | metric_before | metric_after | correctness | status(Record/Keep/Revert/Prune) | ref | next_branch`）。
+
+- **科研立项评议（存在宏观路线图时）**：在 Hard Gate 前，将本波蓝图交会话级常驻 `exp-reviewer`（规范见 `paper-exp-strategy` 的 `references/exp-reviewer.md`）按算力分档评议，获 `APPROVE` / `APPROVE WITH NOTES` 后再交用户授权；重算力分支若被判 `REVISE` / `REJECT`，调整尺度或解耦设计后复审。
 
 - **跨模型蓝图互审**：处于 Orca 受管环境时，按 [`plan-execute`](../plan-execute/SKILL.md)（见 [references/orca.md](../plan-execute/references/orca.md)）向本机 `opencode`／`pi` 发起 **1 轮只读**跨模型蓝图互审（查 `M0` 信噪比、决策树盲区与边界漏洞，无阻塞即放行；只读互审不争抢独占硬件，也不授权改动代码），唤醒收敛后再交用户拍板。
 - **Hard Gate（启动确认）**：认可方案不等于启动。展示蓝图路径与启动命令后等待：
@@ -52,9 +55,10 @@ description: "经验假设驱动的无人值守探索循环：先校准紧致 M0
 2. **Diagnose（鉴别分叉）**：匹配《方法论决策树》；需区分竞争解释时先跑最小鉴别探针。遇到树外异常时，先做只读诊断分诊：若不影响共享基准与安全边界，记录解除条件、挂起该支并继续不受影响的授权分支；若污染全局前提且无法隔离，立即熔断上报。
 3. **Act（单变量最小改动与核实既有检查的真实用途）**：只做一个可归因的 Pre-authorized 改动。调整既有校验前先追踪消费者（Chesterton's Fence）；剥离或降频纯诊断守卫须记录到风险清单；独立算子热点按预授权交 `kernel-worker`。
 4. **Verify（正确性＋主指标同口径双验）**：按 `M0` 契约实跑正确性断言与主指标；长作业用后台事件或 `later` 唤醒（不 `sleep`/轮询）。
-5. **Keep / Revert / Prune + Re-anchor**：
-   - 正确性全过、达到蓝图的保留条件，且净改善超过误差带或达到 MDE → 标记 **Keep** 并固化提交/快照；否则标记 **Revert** 撤回本轮代码试探（保留 `decisions.tsv` 阴性记录防重踩）。
-   - 同一分支连续 `3 轮` 无净收益或命中放弃判据即 **Prune**，不凑轮数；主线进入边际收益平台期且预算充裕时，可开 1 条独立反直觉 **Moonshot** 假设支线经同一 `M0` 验真。
+5. **Record / Keep / Revert / Prune + Re-anchor**：
+   - **`Tier 0/1` 取证轮**（基座校准、官方对照基线与诊断遥测）：结果与遥测完整归档记为 **`Record`**，不按 `Keep/Revert` 丢弃对照数据。
+   - **优化／假设试探轮（`Tier 2-D/2-S` 及性能调优）**：正确性全过、达到蓝图的保留条件，且净改善超过误差带或达到 MDE → 标记 **Keep** 并固化提交/快照；否则标记 **Revert** 撤回本轮代码试探（保留 `decisions.tsv` 阴性证伪记录，避免重复试错）。
+   - 同一分支连续 `3 轮` 无净收益或命中放弃判据即 **Prune**，不凑轮数；主线进入边际收益平台期或出现高潜灵感且预算充裕时，可开 1 条独立反直觉 **Moonshot / `Tier 2-S`** 轻量假设支线经同一 `M0` 验真。若循环中拟动态开启蓝图外的新重算力分支或升格至 `Tier 3*` 全量验证，须先经同一常驻 `exp-reviewer` 复审（超出预授权预算时交用户确认）。
    - 原位刷新蓝图《前沿态势》；目标未达且仍有预算内授权候选时，**直接执行下一次探针**。
 
 ### 四类收口出口与交付标准
@@ -66,7 +70,7 @@ description: "经验假设驱动的无人值守探索循环：先校准紧致 M0
 3. **预算耗尽**：达到最大轮数或算力/时间上限。
 4. **触发熔断或越界上报**：共享参考失效、全局异常不可隔离或剩余可行解均需 Escalate-only 授权；单枝三次回退不是全局熔断。
 
-退出迭代环后，先检查是否还能验收：若因用户叫停、预算耗尽、参考失效或缺授权退出，即使已有 `Keep` 也不启动清理、全量验证或复核，保留现场如实报待验项。若授权、预算与参考均有效且含 `Keep` 改动，依次执行 [`unslop-changes`](../unslop-changes/SKILL.md) → 全量验证与 lint → [`verification`](../verification/SKILL.md) `verification-reviewer` 独立复核，最后经 [`readable-docs`](../readable-docs/SKILL.md) 交付一页**《前沿态势报告》**：① 相对 `M0` 的实测净收益与复现命令；② **证伪与剪枝清单**（阴性结果及证据）；③ 命中出口与剩余边界；④ 下一步最高价值突破口；⑤ **守卫／校验改动与风险清单**（如有改动必填，交人类最终裁决）。
+退出迭代环后，先检查是否还能验收：若因用户叫停、预算耗尽、参考失效或缺授权退出，即使已有 `Keep` 也不启动清理、全量验证或复核，保留现场如实报待验项。若授权、预算与参考均有效且含 `Keep` 改动，依次执行 [`unslop-changes`](../unslop-changes/SKILL.md) → 全量验证与 lint → [`verification`](../verification/SKILL.md) `verification-reviewer` 独立复核，最后经 [`readable-docs`](../readable-docs/SKILL.md) 交付一页**《前沿态势报告》**：① 相对 `M0` 的实测净收益与复现命令；② **证伪与剪枝清单**（阴性结果及证据）；③ 命中出口与剩余边界；④ 下一步最高价值突破口；⑤ **守卫／校验改动与风险清单**（如有改动必填，交人类最终裁决）。若本波关联 `docs/EXPERIMENT_ROADMAP.md`，无论哪类出口结束，均须同步将各槽位最新状态（`Verified / Partial / Falsified-Archived`）、1–2 句高层结论与详报链接回写宏观路线图（`decisions.tsv` 留存过程细节，路线图只维护宏观定位）。
 
 - [ ] 每轮 `Keep` 改动均越过 `M0` 标定的 `MDE`/误差带且正确性全过，阴性证伪记录与《守卫／校验改动与风险清单》完整可查。
 

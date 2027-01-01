@@ -296,6 +296,8 @@ for r, ds, fs in os.walk("."):
             except (UnicodeDecodeError, OSError):
                 pass
 bad = []
+# 非 skill 的固定角色标识（如 research/paper-exp-strategy 的常驻评议角色）不按悬空 exp-* skill 报错
+NON_SKILL_EXP_REFS = {"exp-reviewer"}
 for name, (group, d) in skills.items():
     main = os.path.join(d, "SKILL.md")
     raw = open(main, encoding="utf-8").read()
@@ -351,7 +353,7 @@ for name, (group, d) in skills.items():
                     if jm:
                         bad.append(f"{p}:{i}: 含明文禁用作坊黑话 {jm.group(0)!r}；按 readable-docs 改为精确技术动作与标准术语")
         for ref in set(re.findall(r"`((?:exp|kb|accel)-[a-z0-9]+(?:-[a-z0-9]+)*)`", t)):
-            if ref not in skills:
+            if ref not in skills and ref not in NON_SKILL_EXP_REFS:
                 bad.append(f"{p}: 提到技能 `{ref}`，但 skills/ 下没有；改成现有技能名，或去掉反引号说明它是外部能力")
 print("\n".join(bad))
 PY
