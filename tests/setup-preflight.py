@@ -1709,9 +1709,15 @@ def check_multi_agent_auto_trigger():
         assert "trust-pyramid/references/quality-recipes.md#1-注释与临时补丁" in text
     perf_skill = (ROOT / "skills/research/pytorch-perf-tuning/SKILL.md").read_text(encoding="utf-8")
     perf_train = (ROOT / "skills/research/pytorch-perf-tuning/references/training.md").read_text(encoding="utf-8")
+    perf_rev = (ROOT / "skills/research/pytorch-perf-tuning/references/perf-reviewer.md").read_text(encoding="utf-8")
+    perf_cues = (ROOT / "skills/research/pytorch-perf-tuning/references/code-hotspot-cues.md").read_text(encoding="utf-8")
+    perf_inf = (ROOT / "skills/research/pytorch-perf-tuning/references/inference.md").read_text(encoding="utf-8")
     assert "GradScaler" in perf_skill and "GradScaler" in perf_train
-    assert all(k in perf_skill for k in ("L0", "L1", "L2", "不对称短窗", "假饱和"))
-    assert all(k in perf_train for k in ("L0 复用直通", "四象限", "假饱和", r"\text{ROI}_{\text{card-h}}", "不对称短窗"))
+    assert all(k in perf_skill for k in ("L0", "L1", "L2", "不对称短窗", "假饱和", "perf-reviewer", "code-hotspot-cues.md"))
+    assert all(k in perf_train for k in ("L0 复用直通", "四象限", "假饱和", r"\text{ROI}_{\text{card-h}}", "不对称短窗", "②c"))
+    assert all(k in perf_rev for k in ("OPTIMIZE_FIRST", "PASS WITH NOTES", "BLOCKED", "范式指纹", "code-hotspot-cues.md"))
+    assert all(k in perf_cues for k in ("enforce_eager=True", "graph-replay.md", "perf-reviewer.md"))
+    assert "enforce_eager=True" in perf_inf and "KV Cache 静态显存占位错觉" in perf_inf
     # 基线与交付都指向同一份领域清单，避免只在收尾列出未执行的建议。
     perf_axes = "references/checklist.md#1-六维瓶颈诊断与准出证据"
     opening, closing = perf_skill.split("## Phase 5: 端到端验收与迭代重判", 1)
@@ -1778,13 +1784,13 @@ def check_multi_agent_auto_trigger():
     exp_wf = (ROOT / "skills/research/exp-workflow/SKILL.md").read_text(encoding="utf-8")
     assert "优化够用即停" not in exp_wf and "已确认的纯诊断同步阻塞" in exp_wf
     assert "自主补齐最小参数透传" in exp_wf and "紧邻下一阶段的启动边界" in exp_wf
-    assert all(k in exp_wf for k in ("Hydra", "Optuna", "Sub-MDE Indifference Zone", "paper-exp-strategy"))
+    assert all(k in exp_wf for k in ("Hydra", "Optuna", "Sub-MDE Indifference Zone", "paper-exp-strategy", "perf-reviewer"))
     paper_strat = (ROOT / "skills/research/paper-exp-strategy/SKILL.md").read_text(encoding="utf-8")
     exp_rev = (ROOT / "skills/research/paper-exp-strategy/references/exp-reviewer.md").read_text(encoding="utf-8")
     assert all(k in paper_strat for k in ("EXPERIMENT_ROADMAP.md", "Tier 0", "Tier 2-S", "Tier 3A", "exp-reviewer", "../../base/goal-explore/SKILL.md"))
     assert all(k in exp_rev for k in ("APPROVE WITH NOTES", "REVISE", "REJECT", "../../../base/prior-art/SKILL.md"))
     ge_text = (ROOT / "skills/base/goal-explore/SKILL.md").read_text(encoding="utf-8")
-    assert all(k in ge_text for k in ("paper-exp-strategy", "EXPERIMENT_ROADMAP.md", "exp-reviewer", "Record"))
+    assert all(k in ge_text for k in ("paper-exp-strategy", "EXPERIMENT_ROADMAP.md", "exp-reviewer", "perf-reviewer", "Record"))
     exp_cal = (ROOT / "skills/research/exp-calibration/SKILL.md").read_text(encoding="utf-8")
     assert "定胜负级" in exp_cal and "淘汰级／筛选级出现了待定胜负的候选时" not in exp_cal
     assert "scipy.stats" in exp_cal and "TOST Equivalence" in exp_cal

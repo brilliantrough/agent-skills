@@ -35,7 +35,7 @@ description: "经验假设驱动的无人值守探索循环：先校准紧致 M0
 将上述共识写入单一精悍文档 `docs/plans/YYYY-MM-DD-<slug>-explore.md`（《探索策略蓝图》），含：① 目标、预算与单枝/全局停止准则（科研课题须标明对应的 `docs/EXPERIMENT_ROADMAP.md` 槽位，区分底座取证轮与假设试探轮）；② `M0` 观测与校准命令；③ **方法论决策树**四列表；④ Pre-authorized / Escalate-only 边界与硬件串行纪律；⑤ **前沿态势（动态更新区）**；同时初始化实验记录 `decisions.tsv`（或沿用仓库既有实验台账，列含 `round | hypothesis | change | metric_before | metric_after | correctness | status(Record/Keep/Revert/Prune) | ref | next_branch`）。
 
 - **科研立项评议（存在宏观路线图时）**：在 Hard Gate 前，将本波蓝图交会话级常驻 `exp-reviewer`（规范见 `paper-exp-strategy` 的 `references/exp-reviewer.md`）按算力分档评议，获 `APPROVE` / `APPROVE WITH NOTES` 后再交用户授权；重算力分支若被判 `REVISE` / `REJECT`，调整尺度或解耦设计后复审。
-
+- **范式效率预审声明（`perf-reviewer`，新范式或结构变更后批跑前触发）**：若本波拟在同一代码结构下批量运行多组参数或对照臂，在蓝图中标明该训练／推理／仿真范式是首次运行／结构变更（须在阶段 3 批跑前经 `pytorch-perf-tuning` 的常驻实测审查者 **`perf-reviewer`** 在授权空闲设备上实跑短窗、观测 GPU/NPU 利用率并整改通过）还是复用已放行范式（免重复审查），并明确短跑授权设备范围。
 - **跨模型蓝图互审**：处于 Orca 受管环境时，按 [`plan-execute`](../plan-execute/SKILL.md)（见 [references/orca.md](../plan-execute/references/orca.md)）向本机 `opencode`／`pi` 发起 **1 轮只读**跨模型蓝图互审（查 `M0` 信噪比、决策树盲区与边界漏洞，无阻塞即放行；只读互审不争抢独占硬件，也不授权改动代码），唤醒收敛后再交用户拍板。
 - **Hard Gate（启动确认）**：认可方案不等于启动。展示蓝图路径与启动命令后等待：
   - Pi 用 `/goal goal-explore 按 docs/plans/...-explore.md 从 M0 执行`，OpenCode V2 等原生宿主用 `/goal 按 docs/plans/...-explore.md 从 M0 执行`。收到指向已确认蓝图的启动指令后，重读蓝图直接从 `M0` 或最近检查点启动。
@@ -46,8 +46,8 @@ description: "经验假设驱动的无人值守探索循环：先校准紧致 M0
 
 进入阶段 3 后，已授权且就绪的工作**禁止中途停下请示**；可逆不等于获准，触及 Escalate-only 或禁区立即停止该动作，不换入口绕行。
 
-### 迭代前先过 `M0` 门禁
-运行未改码的 `M0` 基线测量与 `exp-calibration` 标定，记录基线方差/`MDE` 与首个瓶颈信号。若 `M0` 报错或噪声带过大无法分辨候选，允许在预授权内修紧一次观测基座；仍不可信则立即停机上报证据，绝不盲跑后续改动。
+### 迭代前先过 `M0` 与范式效率门禁
+运行未改码的 `M0` 基线测量与 `exp-calibration` 标定，记录基线方差/`MDE` 与首个瓶颈信号；若本波将对新执行范式（或结构变更后的脚本）展开同构批量运行且尚未过审，先经 **`perf-reviewer`** 执行有界真机短跑与设备利用率审查，整改通过后再铺开后续分片与对照臂（同结构后续调参组直接复用已放行范式，不重复审查；若当前宿主尚未安装该角色，显式披露并由主会话执行同等有界短跑与设备利用率观测）。若 `M0` 报错或噪声带过大无法分辨候选，允许在预授权内修紧一次观测基座；仍不可信则立即停机上报证据，绝不盲跑后续改动。
 
 ### 核心迭代环（单轮单假设、独占硬件串行）
 

@@ -337,13 +337,14 @@ elif [ -z "${AGENTS_TAIL_HOST:-}" ] && [ "$antigravity" != 1 ] && { [ -d "$HOME/
 else
   claude_agents=""
 fi
-for claude_role in consolidation-reviewer verification-reviewer unslop-reviewer exp-reviewer; do
+for claude_role in consolidation-reviewer verification-reviewer unslop-reviewer exp-reviewer perf-reviewer; do
   [ -n "$claude_agents" ] || break
   case "$claude_role" in
     consolidation-reviewer) claude_skill=consolidator ;;
     verification-reviewer) claude_skill=verification ;;
     unslop-reviewer) claude_skill=unslop-changes ;;
     exp-reviewer) claude_skill=paper-exp-strategy ;;
+    perf-reviewer) claude_skill=pytorch-perf-tuning ;;
   esac
   claude_agent_src="$source_root/templates/claude/agents/$claude_role.md"
   claude_agent="$claude_agents/$claude_role.md"

@@ -44,17 +44,19 @@ description: "PyTorch 与机器学习实验全周期：从可证伪假设、单�
 
 单次廉价局部探针允许简陋实现；凡进入真实模型批量预研（含小数据集参数矩阵）或高成本整模运行，先调用 [`pytorch-perf-tuning`](../pytorch-perf-tuning/SKILL.md) 在真实代表样本上完成就绪核验：
 
-1. **剥离已确认的纯诊断同步阻塞**：排查重复模型加载、逐样本 Python 循环及热路径每步 `.item()` / `isnan` / `isinf` 等 **Hot-Path Synchronous Assertions**：
+1. **新范式批前效率实测（`perf-reviewer`）**：同一代码结构拟批量运行多组参数或对照臂，且当前训练／推理／仿真范式首次运行或发生结构变更时，批跑前先交常驻 **`perf-reviewer`**（规范见 [`pytorch-perf-tuning/references/perf-reviewer.md`](../pytorch-perf-tuning/references/perf-reviewer.md)）在授权空闲设备上实跑短窗、观测 GPU/NPU 利用率并按建议整改至放行；同结构后续调参直接复用，不重复过审（宿主尚未安装该角色时显式披露并由主会话执行同等有界短跑与设备利用率观测）。
+2. **剥离已确认的纯诊断同步阻塞**：排查重复模型加载、逐样本 Python 循环及热路径每步 `.item()` / `isnan` / `isinf` 等 **Hot-Path Synchronous Assertions**：
    - 先顺着结果消费者核实用途，保留承担正常控制流语义的异步机制（如 AMP `GradScaler` 溢出跳步）；
    - 确认属只报错不修复的非语义诊断守卫后，在授权范围内移除、降频抽检或迁入 debug 开关，并在放行记录中单列《守卫改动与风险清单》交用户裁决。
-2. **锁定同算法数值参考**：将执行加速对照与算法消融解耦，核对 mask、padding 独立性、统计归约轴、KV 状态读写与梯度；涉及带舍入差异的加速核或跨设备并跑时，衔接 [`exp-calibration`](../exp-calibration/SKILL.md) 验证非劣效或 TOST 等效。
-3. **实时设备预检（Device Preflight）**：
+3. **锁定同算法数值参考**：将执行加速对照与算法消融解耦，核对 mask、padding 独立性、统计归约轴、KV 状态读写与梯度；涉及带舍入差异的加速核或跨设备并跑时，衔接 [`exp-calibration`](../exp-calibration/SKILL.md) 验证非劣效或 TOST 等效。
+4. **实时设备预检（Device Preflight）**：
    - 启动前实查 `nvidia-smi` / `npu-smi` / `mthreads-smi` 的显存与计算进程占用，显式绑定 `CUDA_VISIBLE_DEVICES` / `ASCEND_RT_VISIBLE_DEVICES` 等物理隔离变量。
    - 高成本长跑在现有任务记录记明模型与源码版本、数值校验结论、短测墙钟、整批耗时预估（复杂多任务外推用 [`eval-time-estimate`](../eval-time-estimate/SKILL.md)）及日志路径。
 
+- [ ] 新范式或结构变更后的同构批跑已过 `perf-reviewer` 真机短跑审查（或已明确复用既有放行范式）。
 - [ ] 在线执行路径保持原算法数学语义，热路径纯诊断同步阻塞已清理并附《守卫改动与风险清单》。
 - [ ] 已核实目标设备实时空闲并显式绑定 `*_VISIBLE_DEVICES`，无隐式抢占共享卡风险。
-- [ ] 批跑前已完成真实入口冒烟计时与整批成本估算，实测瓶颈无可廉价回收的明显浪费。
+- [ ] 批跑前已完成真实入口冒烟计时与整批耗时/成本估算。
 
 ## Phase 4: 无人值守调度与证据判读（Execution, Unattended Scheduling & Evidence Interpretation）
 

@@ -130,10 +130,16 @@ assert.match(await read("codex-setup.sh"), /for _role in consolidation-reviewer 
 assert.match(await read("skills-sync.sh"), /verification-reviewer\) claude_skill=verification ;;/);
 assert.match(await read("skills-sync.sh"), /unslop-reviewer\) claude_skill=unslop-changes ;;/);
 assert.match(await read("skills-sync.sh"), /exp-reviewer\) claude_skill=paper-exp-strategy ;;/);
+assert.match(await read("skills-sync.sh"), /perf-reviewer\) claude_skill=pytorch-perf-tuning ;;/);
 assert.match(await read("skills-sync.sh"), /for claude_role in consolidation-reviewer verification-reviewer unslop-reviewer/);
 const expRevTpl = await read("templates/claude/agents/exp-reviewer.md");
 assert.match(expRevTpl, /paper-exp-strategy\/references\/exp-reviewer\.md/);
 assert.match(expRevTpl, /严格只读/);
+const perfRevTpl = await read("templates/claude/agents/perf-reviewer.md");
+assert.match(perfRevTpl, /pytorch-perf-tuning\/references\/perf-reviewer\.md/);
+assert.match(perfRevTpl, /pytorch-perf-tuning\/references\/code-hotspot-cues\.md/);
+assert.match(perfRevTpl, /OPTIMIZE_FIRST/);
+assert.doesNotMatch(perfRevTpl, /草稿/);
 assert.match(await read("opencode-setup.sh"), /for role in \('consolidation-reviewer', 'verification-reviewer', 'unslop-reviewer'\)/);
 // 与 scripts/check.sh 第 4 节同一规则：路径变量拼接不能写成 /home/<x>/ 形态
 assert.doesNotMatch(await read("scripts/verify-subagents.sh"), /\/home\/[a-z]+\//);
@@ -167,10 +173,13 @@ try {
   const claudeAgent = join(claudeHome, ".claude/agents/verification-reviewer.md");
   const claudeUnslop = join(claudeHome, ".claude/agents/unslop-reviewer.md");
   const claudeExpRev = join(claudeHome, ".claude/agents/exp-reviewer.md");
+  const claudePerfRev = join(claudeHome, ".claude/agents/perf-reviewer.md");
   assert.equal(readFileSync(claudeAgent, "utf8"), await read("templates/claude/agents/verification-reviewer.md"));
   assert.equal(readFileSync(claudeUnslop, "utf8"), await read("templates/claude/agents/unslop-reviewer.md"));
   assert.equal(existsSync(claudeExpRev), false, "paper-exp-strategy skill 缺失时不得安装 exp-reviewer");
+  assert.equal(existsSync(claudePerfRev), false, "pytorch-perf-tuning skill 缺失时不得安装 perf-reviewer");
   await mkdir(join(tmp, "live/paper-exp-strategy"), { recursive: true });
+  await mkdir(join(tmp, "live/pytorch-perf-tuning"), { recursive: true });
   await writeFile(claudeAgent, "local\n");
   await writeFile(claudeUnslop, "local-unslop\n");
   run(claudeHarness, { TS: "second" });
@@ -179,16 +188,20 @@ try {
   assert.equal(readFileSync(claudeUnslop, "utf8"), await read("templates/claude/agents/unslop-reviewer.md"));
   assert.equal(readFileSync(`${claudeUnslop}.bak-second`, "utf8"), "local-unslop\n");
   assert.equal(readFileSync(claudeExpRev, "utf8"), expRevTpl);
+  assert.equal(readFileSync(claudePerfRev, "utf8"), perfRevTpl);
   await rm(claudeAgent);
   await rm(claudeUnslop);
   await rm(claudeExpRev);
+  await rm(claudePerfRev);
   await rm(join(tmp, "live/verification"), { recursive: true });
   await rm(join(tmp, "live/unslop-changes"), { recursive: true });
   await rm(join(tmp, "live/paper-exp-strategy"), { recursive: true });
+  await rm(join(tmp, "live/pytorch-perf-tuning"), { recursive: true });
   run(claudeHarness, { TS: "third" });
   assert.equal(existsSync(claudeAgent), false, "verification skill 缺失时不得经 consolidator 目录安装角色");
   assert.equal(existsSync(claudeUnslop), false, "unslop-changes skill 缺失时不得安装 unslop-reviewer");
   assert.equal(existsSync(claudeExpRev), false, "paper-exp-strategy skill 移除后不得继续安装 exp-reviewer");
+  assert.equal(existsSync(claudePerfRev), false, "pytorch-perf-tuning skill 移除后不得继续安装 perf-reviewer");
 
   const codexSrc = await read("codex-setup.sh");
   const codexSyncFn = codexSrc.match(/^sync_codex_reviewers\(\) \{\n[\s\S]*?^\}$/m)[0];
